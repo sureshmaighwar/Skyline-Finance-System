@@ -1,0 +1,131 @@
+# Commands runbook (Finance)
+
+Short, sequence-based log of commands used on this codebase.
+
+[001] `pip install -r requirements.txt` — Install Python dependencies for the Django API.
+
+[002] `cd frontend && npm install` — Install React/Vite frontend dependencies.
+
+[003] `cd frontend && npm run build` — Production build; output goes to `frontend/build/` for Whitenoise/collectstatic.
+
+[004] `python manage.py migrate` — Apply migrations (creates `core_currency` and `core_detailedtransactionlog` only).
+
+[005] `python manage.py skyline_seed_egp` — Insert/ensure fixed EGP currency row.
+
+[006] `python manage.py collectstatic --noinput` — Collect built frontend assets into `staticfiles/` (used by `start.bat` / `start.sh`).
+
+[007] `python manage.py runserver 0.0.0.0:8000` — Run API + served SPA after build/collectstatic.
+
+[008] `cd frontend && npm run dev` — Vite dev server on port 3000 with `/api` proxied to Django on 8000.
+
+[009] `python manage.py inspectdb` — Regenerate/refine reflected models against the real PostgreSQL schema (do not alter legacy tables).
+
+[010] `python manage.py inspectdb reservations users` — Inspect specific legacy tables when aligning `core/models.py` field names and types.
+
+[011] Open `DOCS/index.html` in a browser — View the animated documentation portal (local file or static server).
+
+[012] `npx --yes serve DOCS -p 5555` — Optional: serve the `DOCS` folder over HTTP for markdown + portal preview (run from repo parent or adjust path).
+
+[013] `python -m pip install --upgrade pip` — Upgrade pip **via the venv interpreter** (use when bare `pip install --upgrade pip` errors on Windows while modifying pip).
+
+[014] `python -c "import django; import psycopg2"` — Quick sanity check after `pip install -r requirements.txt` (confirms Django + PostgreSQL driver import on the active venv, e.g. Python 3.13 + `psycopg2-binary` wheel).
+
+[015] `python manage.py check` — Validate Django config and models after aligning `core/models.py` with `real_schema.txt`.
+
+[016] `python manage.py ensure_finance_admin --email <email> --password <password>` — Create or update a finance-system super-admin backed by `users` + `users_profile`.
+
+[017] `cd frontend && npm run build` — Rebuild the Django-served SPA after fixing same-origin API base handling.
+
+[018] `python manage.py collectstatic --noinput` — Refresh collected static assets after the frontend rebuild.
+
+[019] `cd frontend && npm install @tanstack/react-query framer-motion lucide-react zod sonner clsx tailwind-merge @hookform/resolvers` — Add frontend state, motion, icon, validation, toast, and utility dependencies for the finance UI redesign.
+
+[020] `cd frontend && npm install -D tailwindcss postcss autoprefixer @tailwindcss/vite` — Add Tailwind CSS tooling and the Vite plugin for the redesigned frontend styling system.
+
+[021] `cd frontend && npm run build` — Build the redesigned finance frontend and verify the production bundle compiles successfully.
+
+[022] `python manage.py collectstatic --noinput` — Publish the rebuilt finance frontend assets for Django-served pages.
+
+[019] .venv\Scripts\python.exe manage.py collectstatic --noinput - Refresh collected static assets using the repo virtualenv on Windows.
+
+[023] `.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000` - Restart the local Django dev server on Windows so API checks can run against a live app.
+
+[024] `.venv\Scripts\python.exe manage.py shell -c "from core.models import UserType, User, UsersProfile, Reservation ..."` - Inspect available user types, existing role/profile data, and reservation fields before choosing a safe demo-user type.
+
+[025] `.venv\Scripts\python.exe -` - Run an inline Django ORM script that creates or updates the receptionist, accounting team, and accounting head demo users with a known test password.
+
+[026] `.venv\Scripts\python.exe -` - Run an inline API verification script that logs in all four accounts and calls only the allowed read-only dashboard endpoints with bearer tokens.
+
+[027] `npm run build` — Attempted frontend build verification after login form fix; shell wrapper on Windows hit a path-quoting parser issue in this workspace.
+
+[028] `npm run build` — Attempted frontend build verification after dashboard/search/report fixes; the same Windows shell-wrapper parser issue blocked command execution in this workspace.
+
+[029] `.venv\Scripts\python.exe manage.py check` — Validate Django settings/models while debugging receptionist transaction save failures.
+
+[030] `.venv\Scripts\python.exe manage.py shell -c "from django.db import connection; ... transactions_log ..."` — Inspect `transactions_log` database columns against the unmanaged Django model.
+
+[031] `.venv\Scripts\python.exe manage.py shell -c "from core.models import TransactionType; ..."` — List allowed transaction type rows after a `transaction_types_type_check` insert failure.
+
+[032] `.venv\Scripts\python.exe manage.py shell -c "from core import services; ... create_receptionist_transaction ..."` — Reproduce and verify receptionist payment creation with rollback-safe ORM checks.
+
+[033] `.venv\Scripts\python.exe manage.py check` — Validate Django settings/models after adding receptionist payment transaction filters.
+
+[034] `.venv\Scripts\python.exe manage.py shell -c "from rest_framework.test import APIRequestFactory; ... MyTransactionsView ..."` — Smoke test the receptionist payment transactions endpoint with pagination.
+
+[035] `npm run build` — Attempted frontend build verification for the new receptionist payments page; Windows shell-wrapper path quoting blocked command startup.
+
+[036] `.venv\Scripts\python.exe manage.py shell -c "from rest_framework.test import APIRequestFactory; ... ordering='amount_desc' ..."` — Smoke test filtered/sorted receptionist payment transactions endpoint.
+
+[037] `.venv\Scripts\python.exe manage.py check` — Validate Django models/settings after adding payment clearance model and APIs.
+
+[038] `.venv\Scripts\python.exe manage.py migrate` — Apply `core.0003_payment_clearance` and create only `core_paymentclearance`.
+
+[039] `.venv\Scripts\python.exe manage.py shell -c "from rest_framework.test import APIRequestFactory; ... PaymentClearanceToggleView ..."` — Rollback-safe smoke test for Team check, Head approve, dropdowns, and totals.
+
+[040] `npm --prefix frontend run build` — Build the React frontend after clearance workflow dashboard integration.
+
+[041] `.venv\Scripts\python.exe manage.py collectstatic --noinput` — Collect the rebuilt frontend assets for Django/Whitenoise serving.
+
+[042] `.venv\Scripts\python.exe manage.py check` — Validate Django config after adding clearance report export endpoint.
+
+[043] `.venv\Scripts\python.exe manage.py shell -c "from rest_framework.test import APIRequestFactory; ... PaymentClearanceExportCsvView ..."` — Smoke test clearance report preview filters and selected-column CSV export.
+
+[044] `npm --prefix frontend run build` — Build the frontend after adding Accounting Team report preview/export modal.
+
+[045] `.venv\Scripts\python.exe manage.py collectstatic --noinput` — Collect rebuilt assets for the report preview/export changes.
+
+[046] `.venv\Scripts\python.exe manage.py shell -c "from rest_framework.test import APIRequestFactory; ... action='uncheck' ..."` — Rollback-safe smoke test for Team check then uncheck with mandatory reason.
+
+[047] `npm --prefix frontend run build` — Build the frontend after fixing nested report/uncheck modal stacking.
+
+[048] `.venv\Scripts\python.exe manage.py collectstatic --noinput` — Collect rebuilt assets for the modal stacking fix.
+
+[049] `python manage.py migrate && python manage.py check && npm --prefix frontend run build` — Attempt full verification after Head clearance/currency updates; blocked because the active Python environment did not have Django installed.
+
+[050] `npm --prefix "e:\Project's\Sky-Line-Tours\Finance-System\Finance\frontend" run build` — Build the React frontend after Head approval and currency form updates.
+
+[051] `python -m compileall "e:\Project's\Sky-Line-Tours\Finance-System\Finance\core"` — Compile backend Python modules for syntax validation without requiring Django imports.
+
+[052] `npm --prefix "e:\Project's\Sky-Line-Tours\Finance-System\Finance\frontend" run build` — Rebuild frontend after the final Head clearance read-only UI adjustment.
+
+[053] `python -m compileall "e:\Project's\Sky-Line-Tours\Finance-System\Finance\core" && npm --prefix "e:\Project's\Sky-Line-Tours\Finance-System\Finance\frontend" run build` — Verify backend syntax and frontend build after adding Accounting Head approval filters.
+
+[054] `npm --prefix "e:\Project's\Sky-Line-Tours\Finance-System\Finance\frontend" run build` — Build frontend after compact search/clear/custom filter drawers were applied across dashboards.
+
+[055] `python -m compileall "e:\Project's\Sky-Line-Tours\Finance-System\Finance\core" && npm --prefix "e:\Project's\Sky-Line-Tours\Finance-System\Finance\frontend" run build` — Verify audited payment edit/delete/view actions and bulk approval UI.
+
+[056] `python -m compileall "e:\Project's\Sky-Line-Tours\Finance-System\Finance\core" && npm --prefix "e:\Project's\Sky-Line-Tours\Finance-System\Finance\frontend" run build` — Verify idempotent Head approval fix and listing-only refresh buttons.
+
+[057] `python -m compileall "e:\Project's\Sky-Line-Tours\Finance-System\Finance\core" && npm --prefix "e:\Project's\Sky-Line-Tours\Finance-System\Finance\frontend" run build` — Verify Accounting Head audited payment create/edit/delete actions.
+
+[058] `npm --prefix frontend run build && python manage.py check` — Verify selection-mode and Head approval reversal changes; frontend build passed, global Python lacked Django.
+
+[059] `.venv\Scripts\python.exe manage.py check` — Run Django system checks through the project virtual environment after Head clearance workflow updates.
+
+[060] `npm --prefix frontend run build && .venv\Scripts\python.exe manage.py check` — Verify bulk check/uncheck selection-mode fixes for Team and Head dashboards.
+
+[061] `python manage.py migrate core && python manage.py ensure_ceo_user && npm --prefix frontend run build` — Apply CEO clearance workflow migration, seed CEO user, and build frontend.
+
+[062] `.venv\Scripts\python.exe manage.py migrate core && .venv\Scripts\python.exe manage.py ensure_ceo_user && npm --prefix frontend run build` — Re-run CEO migration/seed; hide Head clearance stage filters (queue tabs scope listing).
+
+[063] Documentation: added `DOCS/PROJECT-DEEP-DIVE.md`, `DOCS/GITHUB-REPOSITORY.md`, root `LICENSE` (MIT), updated `ARCHITECTURE-AND-FILE-MAP.md`, `README.md` files, `DOCS/index.html` portal cards.
