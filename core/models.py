@@ -1,0 +1,406 @@
+"""
+ORM models: reflected legacy PostgreSQL tables (managed=False) plus two new tables.
+
+Schema is aligned with `real_schema.txt` (inspectdb). Do not alter legacy DDL via Django.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.contrib.auth.base_user import AbstractBaseUser
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+
+class Building(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    building_name = models.CharField(max_length=255)
+    building_number = models.CharField(max_length=20)
+    area = models.BigIntegerField()
+    address = models.CharField(max_length=500)
+
+    class Meta:
+        managed = False
+        db_table = "buildings"
+
+
+class RoomType(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    type = models.CharField(max_length=100, unique=True)
+
+    class Meta:
+        managed = False
+        db_table = "room_type"
+
+
+class RoomStatus(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    status = models.CharField(max_length=50, unique=True)
+
+    class Meta:
+        managed = False
+        db_table = "room_status"
+
+
+class UserType(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    type = models.CharField(max_length=50, unique=True)
+
+    class Meta:
+        managed = False
+        db_table = "user_types"
+
+
+class TransactionSource(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    source = models.CharField(max_length=100, unique=True)
+
+    class Meta:
+        managed = False
+        db_table = "transaction_sources"
+
+
+class TransactionType(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    type = models.CharField(max_length=100, unique=True)
+
+    class Meta:
+        managed = False
+        db_table = "transaction_types"
+
+
+class Platform(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    name = models.CharField(max_length=100, unique=True)
+    description = models.TextField(blank=True, null=True)
+    joining_date = models.DateField(blank=True, null=True)
+    deactivation_date = models.DateField(blank=True, null=True)
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=4)
+    usd_exchange_rate = models.DecimalField(max_digits=10, decimal_places=4)
+    is_active = models.BooleanField()
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "platforms"
+
+
+class CancelationReason(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    reason = models.CharField(max_length=255)
+    category = models.CharField(max_length=50, blank=True, null=True)
+    is_refundable = models.BooleanField()
+    default_refund_rate = models.DecimalField(max_digits=3, decimal_places=2, blank=True, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "cancelation_reasons"
+
+
+class Room(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    room_name = models.CharField(max_length=255, blank=True, null=True)
+    room_number = models.CharField(max_length=20, unique=True)
+    building = models.ForeignKey(Building, models.DO_NOTHING, blank=True, null=True, db_column="building_id")
+    floor_number = models.IntegerField()
+    capacity = models.IntegerField()
+    max_beds = models.IntegerField(blank=True, null=True)
+    area_m2 = models.DecimalField(max_digits=5, decimal_places=1)
+    bathrooms = models.IntegerField(blank=True, null=True)
+    room_type = models.ForeignKey(RoomType, models.DO_NOTHING, blank=True, null=True, db_column="room_type_id")
+    room_status = models.ForeignKey(RoomStatus, models.DO_NOTHING, blank=True, null=True, db_column="room_status_id")
+    websites_price_per_night = models.DecimalField(max_digits=10, decimal_places=2)
+    is_available = models.BooleanField()
+    activation_date = models.DateTimeField(blank=True, null=True)
+    deactivation_date = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "rooms"
+
+
+class User(AbstractBaseUser):
+    """
+    Legacy `public.users` row. `last_login` maps to DB column `creationdate` (account creation time).
+    Do not rely on Django updating this field as a session last-login timestamp.
+    """
+
+    last_login = models.DateTimeField(_("last login"), blank=True, null=True, db_column="creationdate")
+    password = models.CharField(_("password"), max_length=128, db_column="password_hash")
+
+    firstname = models.CharField(max_length=100)
+    middlename = models.CharField(max_length=100, blank=True, null=True)
+    lastname = models.CharField(max_length=100)
+    email = models.EmailField(unique=True, max_length=255)
+    nationality = models.CharField(max_length=100, blank=True, null=True)
+    preferred_language = models.CharField(max_length=10, blank=True, null=True)
+    mobile = models.CharField(max_length=20, blank=True, null=True)
+    user_type = models.ForeignKey(
+        UserType,
+        models.DO_NOTHING,
+        blank=True,
+        null=True,
+        db_column="user_type_id",
+        related_name="users",
+    )
+    username = models.CharField(max_length=150, unique=True, blank=True, null=True)
+    is_active = models.BooleanField()
+    is_verified = models.BooleanField()
+    auth_provider = models.CharField(max_length=20)
+    product_announcement_opt_in = models.BooleanField()
+
+    USERNAME_FIELD = "email"
+    REQUIRED_FIELDS = ["firstname", "lastname"]
+
+    class Meta:
+        managed = False
+        db_table = "users"
+
+    def __str__(self) -> str:
+        return self.email
+
+    def get_full_name(self) -> str:
+        parts = [self.firstname or "", self.middlename or "", self.lastname or ""]
+        return " ".join(p for p in parts if p).strip()
+
+    @property
+    def is_staff(self) -> bool:
+        return self.effective_role == "admin"
+
+    @property
+    def is_superuser(self) -> bool:
+        return self.effective_role == "admin"
+
+    @property
+    def effective_role(self) -> str:
+        profile = getattr(self, "profile", None)
+        if profile is not None and profile.role:
+            return str(profile.role).lower()
+        return ""
+
+    def has_perm(self, perm: str, obj: object | None = None) -> bool:
+        return self.is_staff
+
+    def has_module_perms(self, app_label: str) -> bool:
+        return self.is_staff
+
+
+class UsersProfile(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    phone = models.CharField(max_length=20)
+    avatar = models.CharField(max_length=100, blank=True, null=True)
+    currency_preference = models.CharField(max_length=3)
+    language = models.CharField(max_length=5)
+    bio = models.TextField()
+    timezone = models.CharField(max_length=64)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+    user = models.OneToOneField(User, models.DO_NOTHING, db_column="user_id", related_name="profile")
+    role = models.CharField(max_length=30)
+
+    class Meta:
+        managed = False
+        db_table = "users_profile"
+
+
+class Reservation(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(User, models.DO_NOTHING, blank=True, null=True, db_column="user_id", related_name="reservations")
+    room = models.ForeignKey(Room, models.DO_NOTHING, db_column="room_id", related_name="reservations")
+    platform = models.ForeignKey(
+        Platform,
+        models.DO_NOTHING,
+        blank=True,
+        null=True,
+        db_column="platform_id",
+        related_name="reservations",
+    )
+    creation_date = models.DateTimeField()
+    check_in = models.DateField()
+    check_out = models.DateField()
+    notes = models.TextField(blank=True, null=True)
+    total_payment = models.DecimalField(max_digits=10, decimal_places=2)
+    actually_paid = models.DecimalField(max_digits=10, decimal_places=2)
+    confirmed = models.BooleanField()
+    confirmation_date = models.DateTimeField(blank=True, null=True)
+    confirmed_by = models.CharField(max_length=100, blank=True, null=True)
+    cancelation_reason = models.ForeignKey(
+        CancelationReason,
+        models.DO_NOTHING,
+        blank=True,
+        null=True,
+        db_column="cancelation_reason_id",
+    )
+    canceled = models.BooleanField()
+    cancelation_date = models.DateTimeField(blank=True, null=True)
+    canceled_by = models.CharField(max_length=100, blank=True, null=True)
+    cancelation_note = models.TextField(blank=True, null=True)
+    cancelation_policy_rate = models.DecimalField(max_digits=3, decimal_places=2, blank=True, null=True)
+    hold = models.BooleanField()
+    holding_date = models.DateTimeField(blank=True, null=True)
+    held_by = models.CharField(max_length=100, blank=True, null=True)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+    ota_source = models.CharField(max_length=32, blank=True, null=True)
+    ota_reservation_id = models.CharField(max_length=64, blank=True, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "reservations"
+        unique_together = (("ota_source", "ota_reservation_id"),)
+
+
+class TransactionsLog(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    reservation = models.ForeignKey(
+        Reservation,
+        models.DO_NOTHING,
+        db_column="reservation_id",
+        related_name="transactions",
+    )
+    transaction_type = models.ForeignKey(
+        TransactionType,
+        models.DO_NOTHING,
+        db_column="transaction_type_id",
+    )
+    transaction_source = models.ForeignKey(
+        TransactionSource,
+        models.DO_NOTHING,
+        blank=True,
+        null=True,
+        db_column="transaction_source_id",
+    )
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    payment_method = models.CharField(max_length=50, blank=True, null=True)
+    payment_reference = models.CharField(max_length=100, blank=True, null=True)
+    transaction_status = models.CharField(max_length=20)
+    gateway_response = models.JSONField(blank=True, null=True)
+    processed_by = models.BigIntegerField(blank=True, null=True)
+    processed_at = models.DateTimeField(blank=True, null=True)
+    notes = models.TextField(blank=True, null=True)
+    creation_date = models.DateTimeField()
+    created_by = models.CharField(max_length=100, blank=True, null=True)
+    updated_at = models.DateTimeField()
+    updated_by = models.CharField(max_length=100, blank=True, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "transactions_log"
+
+
+class PaymentClearance(models.Model):
+    PENDING_TEAM = "pending_team"
+    APPROVED_TEAM = "approved_team"
+    PENDING_HEAD = "pending_head"
+    APPROVED_HEAD = "approved_head"
+    REJECTED = "rejected"
+    CEO_APPROVED = "ceo_approved"
+    CEO_REJECTED = "ceo_rejected"
+    RETURNED_TO_HEAD = "returned_to_head"
+
+    CLEARANCE_STATUS_CHOICES = (
+        (PENDING_TEAM, "Pending Team"),
+        (APPROVED_TEAM, "Approved Team"),
+        (PENDING_HEAD, "Pending Head"),
+        (APPROVED_HEAD, "Approved Head"),
+        (REJECTED, "Rejected"),
+        (CEO_APPROVED, "CEO Approved"),
+        (CEO_REJECTED, "CEO Rejected"),
+        (RETURNED_TO_HEAD, "Returned to Head"),
+    )
+
+    transaction_log = models.ForeignKey(
+        TransactionsLog,
+        models.CASCADE,
+        db_column="transaction_log_id",
+        related_name="clearance_records",
+        db_constraint=False,
+    )
+    is_cleared = models.BooleanField(default=False)
+    clearance_status = models.CharField(
+        max_length=30,
+        choices=CLEARANCE_STATUS_CHOICES,
+        default=PENDING_TEAM,
+    )
+    payer_name = models.CharField(max_length=150, blank=True)
+    payee_name = models.CharField(max_length=150, blank=True)
+    cleared_at = models.DateTimeField(blank=True, null=True)
+    uncheck_reason = models.TextField(blank=True, null=True)
+    cleared_by_team_id = models.BigIntegerField(blank=True, null=True)
+    cleared_by_head_id = models.BigIntegerField(blank=True, null=True)
+    head_received_from_name = models.CharField(max_length=150, blank=True)
+    head_received_at = models.DateTimeField(blank=True, null=True)
+    ceo_comment = models.TextField(blank=True, null=True)
+    ceo_rejection_reason = models.TextField(blank=True, null=True)
+    ceo_approved_at = models.DateTimeField(blank=True, null=True)
+    ceo_approved_by_id = models.BigIntegerField(blank=True, null=True)
+    head_resubmission_count = models.IntegerField(default=0)
+    history = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_paymentclearance"
+        unique_together = (("transaction_log",),)
+        indexes = [
+            models.Index(fields=["clearance_status"], name="paymentclearance_status_idx"),
+            models.Index(fields=["is_cleared"], name="paymentclearance_cleared_idx"),
+            models.Index(fields=["updated_at"], name="paymentclearance_updated_idx"),
+        ]
+
+
+class Currency(models.Model):
+    code = models.CharField(max_length=10, unique=True)
+    name = models.CharField(max_length=100)
+    arabic_name = models.CharField(max_length=100, blank=True)
+    conversion_rate_to_egp = models.DecimalField(max_digits=10, decimal_places=4)
+    is_fixed = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="currencies_created",
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_currency"
+
+
+class DetailedTransactionLog(models.Model):
+    parent_transaction_log = models.ForeignKey(
+        TransactionsLog,
+        models.CASCADE,
+        db_column="parent_transaction_log_id",
+        related_name="splits",
+        db_constraint=False,
+    )
+    split_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    split_currency_code = models.CharField(max_length=10)
+    split_currency_rate = models.DecimalField(max_digits=10, decimal_places=4)
+    split_type = models.CharField(max_length=50)
+    description = models.TextField(blank=True)
+    is_settled = models.BooleanField(default=False)
+    settled_at = models.DateTimeField(null=True, blank=True)
+    settled_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        db_column="settled_by_id",
+        related_name="splits_settled",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_detailedtransactionlog"

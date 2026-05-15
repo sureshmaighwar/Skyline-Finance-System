@@ -1,0 +1,238 @@
+"""DRF serializers."""
+
+from __future__ import annotations
+
+from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+
+from core.models import Currency, PaymentClearance, User
+
+
+class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    @classmethod
+    def get_token(cls, user: User):
+        token = super().get_token(user)
+        token["role"] = user.effective_role
+        token["user_type_id"] = user.user_type_id
+        ut = getattr(user, "user_type", None)
+        token["user_type"] = ut.type if ut is not None else None
+        return token
+
+
+class CurrencySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Currency
+        fields = (
+            "id",
+            "code",
+            "name",
+            "arabic_name",
+            "conversion_rate_to_egp",
+            "is_fixed",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "is_fixed", "created_at", "updated_at")
+
+
+class CurrencyWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Currency
+        fields = ("name", "arabic_name", "conversion_rate_to_egp")
+
+
+class CurrencyUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Currency
+        fields = ("name", "arabic_name", "conversion_rate_to_egp", "is_active")
+
+
+class SplitRowSerializer(serializers.Serializer):
+    split_amount = serializers.DecimalField(max_digits=10, decimal_places=2)
+    split_currency_code = serializers.CharField(max_length=10)
+    split_currency_rate = serializers.DecimalField(max_digits=10, decimal_places=4)
+    split_type = serializers.CharField(max_length=50, default="general")
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ReceptionistTransactionSerializer(serializers.Serializer):
+    reservation_id = serializers.IntegerField()
+    transaction_type = serializers.CharField(max_length=32)
+    currency_code = serializers.CharField(max_length=10)
+    currency_rate = serializers.DecimalField(max_digits=14, decimal_places=4, required=False)
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2)
+    payment_reference = serializers.CharField(required=False, allow_blank=True, default="")
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+    idempotency_key = serializers.CharField(required=False, allow_blank=True, default="")
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True, default="")
+
+
+class DropdownUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ("id", "firstname", "lastname", "email", "full_name")
+
+    def get_full_name(self, obj: User) -> str:
+        return obj.get_full_name()
+
+
+class PaymentClearanceListSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    transaction_id = serializers.IntegerField()
+    reservation_id = serializers.IntegerField()
+    amount = serializers.CharField()
+    payment_method = serializers.CharField(allow_blank=True, allow_null=True)
+    transaction_type = serializers.CharField(allow_blank=True, allow_null=True)
+    transaction_status = serializers.CharField()
+    currency_code = serializers.CharField(allow_blank=True, allow_null=True)
+    currency_rate = serializers.CharField(allow_blank=True, allow_null=True)
+    processed_at = serializers.CharField(allow_blank=True, allow_null=True)
+    clearance = serializers.DictField()
+
+
+class PaymentClearanceToggleSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=("check", "uncheck"))
+    payer_id = serializers.IntegerField(required=False)
+    payee_id = serializers.IntegerField(required=False)
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+
+    def validate(self, attrs: dict) -> dict:
+        action = attrs.get("action")
+        if action == "check" and not attrs.get("payee_id"):
+            raise serializers.ValidationError("Payee is required when checking a payment.")
+        if action == "uncheck" and len(str(attrs.get("reason") or "").strip()) < 10:
+            raise serializers.ValidationError("A reversal reason of at least 10 characters is required.")
+        return attrs
+
+
+class CEOActionSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=("approve", "reject", "comment"))
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+    comment = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+
+    def validate(self, attrs: dict) -> dict:
+        action = attrs.get("action")
+        if action == "reject":
+            reason = str(attrs.get("reason") or "").strip()
+            if len(reason) < 10:
+                raise serializers.ValidationError({"reason": "A rejection reason of at least 10 characters is required."})
+        if action == "comment":
+            comment = str(attrs.get("comment") or attrs.get("reason") or "").strip()
+            if len(comment) < 10:
+                raise serializers.ValidationError({"comment": "A comment of at least 10 characters is required."})
+        return attrs
+
+
+class CEOBulkActionSerializer(serializers.Serializer):
+    clearance_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, max_length=100)
+    action = serializers.ChoiceField(choices=("approve", "reject", "comment"))
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+    comment = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+
+    def validate(self, attrs: dict) -> dict:
+        action = attrs.get("action")
+        if action == "reject":
+            reason = str(attrs.get("reason") or "").strip()
+            if len(reason) < 10:
+                raise serializers.ValidationError({"reason": "A rejection reason of at least 10 characters is required."})
+        if action == "comment":
+            comment = str(attrs.get("comment") or attrs.get("reason") or "").strip()
+            if len(comment) < 10:
+                raise serializers.ValidationError({"comment": "A comment of at least 10 characters is required."})
+        return attrs
+
+
+class HeadResubmitToCEOSerializer(serializers.Serializer):
+    note = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+
+
+class PaymentClearanceBulkToggleSerializer(serializers.Serializer):
+    clearance_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, max_length=100)
+    action = serializers.ChoiceField(choices=("check", "uncheck"))
+    payer_id = serializers.IntegerField(required=False)
+    payee_id = serializers.IntegerField(required=False)
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
+
+    def validate(self, attrs: dict) -> dict:
+        action = attrs.get("action")
+        if action == "check" and not attrs.get("payee_id"):
+            raise serializers.ValidationError("Payee is required for bulk approval.")
+        if action == "uncheck" and len(str(attrs.get("reason") or "").strip()) < 10:
+            raise serializers.ValidationError("A reversal reason of at least 10 characters is required.")
+        return attrs
+
+
+class PaymentUpdateSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    payment_method = serializers.ChoiceField(choices=("Cash", "Instapay", "Others", "Booking.com"), required=False)
+    currency_code = serializers.CharField(max_length=10, required=False)
+    currency_rate = serializers.DecimalField(max_digits=14, decimal_places=4, required=False)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    reason = serializers.CharField(trim_whitespace=True)
+
+    def validate_reason(self, value: str) -> str:
+        if len(value.strip()) < 10:
+            raise serializers.ValidationError("A reason of at least 10 characters is required.")
+        return value.strip()
+
+
+class PaymentDeleteSerializer(serializers.Serializer):
+    reason = serializers.CharField(trim_whitespace=True)
+
+    def validate_reason(self, value: str) -> str:
+        if len(value.strip()) < 10:
+            raise serializers.ValidationError("A delete reason of at least 10 characters is required.")
+        return value.strip()
+
+
+class PaymentTotalsQuerySerializer(serializers.Serializer):
+    range_type = serializers.ChoiceField(choices=("daily", "weekly", "monthly", "yearly", "custom"), required=False, default="daily")
+    start_date = serializers.DateField(required=False)
+    end_date = serializers.DateField(required=False)
+    clearance_status = serializers.ChoiceField(
+        choices=[choice[0] for choice in PaymentClearance.CLEARANCE_STATUS_CHOICES],
+        required=False,
+    )
+
+
+class AdminUserCreateSerializer(serializers.Serializer):
+    firstname = serializers.CharField(max_length=100)
+    lastname = serializers.CharField(max_length=100)
+    email = serializers.EmailField()
+    mobile = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    password = serializers.CharField(write_only=True, min_length=8)
+    user_type_id = serializers.IntegerField()
+    role = serializers.ChoiceField(
+        choices=["receptionist", "accounting_team", "accounting_head", "admin"],
+    )
+    is_active = serializers.BooleanField(default=True)
+
+
+class AdminUserUpdateSerializer(serializers.Serializer):
+    firstname = serializers.CharField(max_length=100, required=False)
+    lastname = serializers.CharField(max_length=100, required=False)
+    email = serializers.EmailField(required=False)
+    mobile = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    user_type_id = serializers.IntegerField(required=False)
+    role = serializers.ChoiceField(
+        choices=["receptionist", "accounting_team", "accounting_head", "admin"],
+        required=False,
+    )
+    is_active = serializers.BooleanField(required=False)
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    new_password = serializers.CharField(write_only=True, min_length=8)
+
+
+class DailyReportSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    include_settled_only = serializers.BooleanField(default=False)
+    column_selection = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class ColumnConfigSerializer(serializers.Serializer):
+    columns = serializers.ListField(child=serializers.CharField())
