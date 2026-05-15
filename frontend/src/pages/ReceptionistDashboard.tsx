@@ -1,0 +1,818 @@
+import { useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { CalendarDays, Eye, Filter, Mail, Phone, RefreshCw, Search, Settings2, Wallet, X } from "lucide-react";
+import { toast } from "sonner";
+
+import api from "../api";
+import { apiData, apiDataWithMessage } from "../envelope";
+import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
+import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, Textarea } from "../components/ui";
+import { formatCurrency } from "../lib/utils";
+
+type SearchResult = {
+  id: number;
+  reservation_id_display: string;
+  room_name: string;
+  room_number: string;
+  check_in: string;
+  check_out: string;
+  total_payment: string;
+  actually_paid: string;
+  platform_name: string;
+  user_email: string;
+  user_phone: string;
+  user_name: string;
+  canceled: boolean;
+};
+
+type Currency = {
+  id: number;
+  code: string;
+  name: string;
+  conversion_rate_to_egp: string;
+  is_fixed: boolean;
+};
+
+type ReservationSearchResponse = {
+  count: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  results: SearchResult[];
+};
+
+type ColumnKey =
+  | "reservation"
+  | "guest"
+  | "room"
+  | "stay"
+  | "remaining"
+  | "status"
+  | "platform"
+  | "email"
+  | "phone"
+  | "total_payment"
+  | "actually_paid";
+
+const receptionistColumnStorageKey = "skyline_receptionist_visible_columns";
+const defaultVisibleColumns: ColumnKey[] = ["reservation", "guest", "room", "stay", "remaining", "status"];
+
+const columnLabels: Record<ColumnKey, string> = {
+  reservation: "Reservation",
+  guest: "Guest",
+  room: "Room",
+  stay: "Stay",
+  remaining: "Remaining",
+  status: "Status",
+  platform: "Platform",
+  email: "Email",
+  phone: "Phone",
+  total_payment: "Total Payment",
+  actually_paid: "Already Paid",
+};
+
+const transactionSchema = z.object({
+  reservation_id: z.number().positive("Select a reservation first."),
+  transaction_type: z.string().min(1, "Select a transaction type."),
+  currency_code: z.string().min(1, "Select a currency."),
+  currency_rate: z.string().min(1, "Currency rate is required."),
+  amount: z.string().min(1, "Enter an amount."),
+  notes: z.string().optional(),
+});
+
+type TxForm = z.infer<typeof transactionSchema>;
+
+function sanitizeDecimalInput(value: string, maxDecimals = 2): string {
+  const normalized = value.replace(/,/g, ".").replace(/[^\d.]/g, "");
+  if (!normalized) return "";
+
+  const hasDecimal = normalized.includes(".");
+  const [integerPartRaw = "", ...decimalParts] = normalized.split(".");
+  const integerPart = integerPartRaw.replace(/^0+(?=\d)/, "");
+  const decimalPart = decimalParts.join("").slice(0, maxDecimals);
+
+  if (hasDecimal) {
+    return `${integerPart || "0"}.${decimalPart}`;
+  }
+  return integerPart;
+}
+
+function formatRate(value: string | number | null | undefined): string {
+  const numeric = Number(value ?? 0);
+  if (!Number.isFinite(numeric)) {
+    return "0.00";
+  }
+  return numeric.toFixed(2);
+}
+
+function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === "object" && error !== null && "response" in error) {
+    const data = (error as { response?: { data?: { error?: unknown; message?: unknown } } }).response?.data;
+    if (typeof data?.error === "string" && data.error) return data.error;
+    if (typeof data?.message === "string" && data.message) return data.message;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
+function isReservationSearchReady(value: string): boolean {
+  const q = value.trim();
+  if (!q) return true;
+
+  const digits = q.replace(/[^\d]/g, "");
+  if (q.includes("@")) return q.length >= 3;
+  if (digits.length >= 3) return true;
+  return q.length >= 2;
+}
+
+function readInitialVisibleColumns(): ColumnKey[] {
+  if (typeof window === "undefined") {
+    return defaultVisibleColumns;
+  }
+
+  try {
+    const raw = window.sessionStorage.getItem(receptionistColumnStorageKey);
+    if (!raw) return defaultVisibleColumns;
+    const parsed = JSON.parse(raw) as string[];
+    const valid = parsed.filter((item): item is ColumnKey => item in columnLabels);
+    return valid.length ? valid : defaultVisibleColumns;
+  } catch {
+    return defaultVisibleColumns;
+  }
+}
+
+export default function ReceptionistDashboard() {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "available" | "canceled">("all");
+  const [ordering, setOrdering] = useState("latest");
+  const [page, setPage] = useState(1);
+  const [selectedReservation, setSelectedReservation] = useState<SearchResult | null>(null);
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [showColumnOptions, setShowColumnOptions] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(() => readInitialVisibleColumns());
+
+  const transactionForm = useForm<TxForm>({
+    resolver: zodResolver(transactionSchema),
+    defaultValues: {
+      reservation_id: 0,
+      transaction_type: "Cash",
+      currency_code: "EGP",
+      currency_rate: "1.00",
+      amount: "",
+      notes: "",
+    },
+  });
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedSearchTerm(searchTerm.trim()), 360);
+    return () => window.clearTimeout(timeout);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearchTerm, statusFilter, ordering]);
+
+  useEffect(() => {
+    window.sessionStorage.setItem(receptionistColumnStorageKey, JSON.stringify(visibleColumns));
+  }, [visibleColumns]);
+
+  const code = transactionForm.watch("currency_code");
+  const currencyRate = transactionForm.watch("currency_rate");
+  const amount = transactionForm.watch("amount");
+  const searchReady = isReservationSearchReady(debouncedSearchTerm);
+
+  const currenciesQuery = useQuery({
+    queryKey: ["currencies"],
+    queryFn: async () => apiData<Currency[]>(await api.get("/api/config/currencies/")),
+  });
+
+  const reservationsQuery = useQuery({
+    queryKey: ["reservation-search", debouncedSearchTerm, statusFilter, ordering, page],
+    enabled: searchReady,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+    queryFn: async () =>
+      apiData<ReservationSearchResponse>(
+        await api.get("/api/reservations/search/", {
+          params: {
+            q: debouncedSearchTerm || undefined,
+            status: statusFilter,
+            ordering,
+            page,
+            limit: 20,
+          },
+        }),
+      ),
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (values: TxForm) =>
+      apiDataWithMessage<{ transaction_id: number }>(
+        await api.post("/api/transactions/receptionist/", {
+          reservation_id: Number(values.reservation_id),
+          transaction_type: values.transaction_type,
+          currency_code: values.currency_code,
+          amount: values.amount,
+          notes: values.notes,
+        }),
+      ),
+    onSuccess: ({ message }) => {
+      toast.success(message || "Transaction recorded.");
+      transactionForm.reset({
+        reservation_id: selectedReservation?.id || 0,
+        transaction_type: "Cash",
+        currency_code: transactionForm.getValues("currency_code"),
+        currency_rate: transactionForm.getValues("currency_rate"),
+        amount: "",
+        notes: "",
+      });
+      void reservationsQuery.refetch();
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to record transaction."));
+    },
+  });
+
+  const results = searchReady ? reservationsQuery.data?.results || [] : [];
+  const activeCurrency = currenciesQuery.data?.find((item) => item.code === code);
+  const totalPages = searchReady ? reservationsQuery.data?.total_pages || 1 : 1;
+  const outstandingBalance = useMemo(() => {
+    if (!selectedReservation) return 0;
+    return Number(selectedReservation.total_payment || 0) - Number(selectedReservation.actually_paid || 0);
+  }, [selectedReservation]);
+  const enteredAmount = Number(amount || 0);
+  const paymentValidationMessage = useMemo(() => {
+    if (!selectedReservation) return "";
+    if (outstandingBalance <= 0) return "This reservation is already fully paid. No additional payment can be captured.";
+    if (amount && enteredAmount > outstandingBalance) {
+      return `Amount cannot exceed the remaining balance of ${formatCurrency(outstandingBalance)}.`;
+    }
+    return "";
+  }, [amount, enteredAmount, outstandingBalance, selectedReservation]);
+  const canSavePayment = Boolean(selectedReservation) && outstandingBalance > 0 && enteredAmount > 0 && enteredAmount <= outstandingBalance;
+
+  useEffect(() => {
+    if (!activeCurrency) return;
+    transactionForm.setValue("currency_rate", formatRate(activeCurrency.conversion_rate_to_egp), { shouldValidate: true });
+  }, [activeCurrency, transactionForm]);
+
+  useEffect(() => {
+    if (!selectedReservation?.id) return;
+    const refreshed = results.find((item) => item.id === selectedReservation.id);
+    if (refreshed && refreshed !== selectedReservation) {
+      setSelectedReservation(refreshed);
+    }
+  }, [results, selectedReservation]);
+
+  function pickRow(reservation: SearchResult) {
+    if (reservation.canceled) {
+      toast.error("Canceled reservations cannot be used for payment capture.");
+      return;
+    }
+    setSelectedReservation(reservation);
+    transactionForm.setValue("reservation_id", reservation.id, { shouldValidate: true });
+    toast.success(`Reservation ${reservation.reservation_id_display} loaded into the payment form.`);
+  }
+
+  function unloadReservation() {
+    setSelectedReservation(null);
+    transactionForm.reset({
+      reservation_id: 0,
+      transaction_type: "Cash",
+      currency_code: "EGP",
+      currency_rate: "1.00",
+      amount: "",
+      notes: "",
+    });
+    toast.success("Loaded reservation cleared from the payment form.");
+  }
+
+  function clearFilters() {
+    setSearchTerm("");
+    setDebouncedSearchTerm("");
+    setStatusFilter("all");
+    setOrdering("latest");
+    setPage(1);
+  }
+
+  const activeFilterCount = [
+    statusFilter !== "all" ? statusFilter : "",
+    ordering !== "latest" ? ordering : "",
+  ].filter(Boolean).length;
+
+  function resetVisibleColumns() {
+    setVisibleColumns(defaultVisibleColumns);
+  }
+
+  function toggleColumn(column: ColumnKey) {
+    setVisibleColumns((previous) => {
+      if (previous.includes(column)) {
+        const next = previous.filter((item) => item !== column);
+        return next.length ? next : previous;
+      }
+      return [...previous, column];
+    });
+  }
+
+  function renderColumnValue(reservation: SearchResult, column: ColumnKey) {
+    const remaining = Number(reservation.total_payment || 0) - Number(reservation.actually_paid || 0);
+    switch (column) {
+      case "reservation":
+        return (
+          <div>
+            <div className="font-semibold text-slate-900">{reservation.reservation_id_display}</div>
+            <div className="text-xs text-slate-500">Room {reservation.room_number || "—"}</div>
+          </div>
+        );
+      case "guest":
+        return (
+          <div>
+            <div className="font-medium text-slate-800">{reservation.user_name || reservation.user_email}</div>
+            <div className="text-xs text-slate-500">{reservation.user_phone || reservation.user_email}</div>
+          </div>
+        );
+      case "room":
+        return <span className="text-slate-700">{reservation.room_name || "—"}</span>;
+      case "stay":
+        return (
+          <div className="text-slate-700">
+            <div>{reservation.check_in.slice(0, 10)}</div>
+            <div className="text-xs text-slate-500">{reservation.check_out.slice(0, 10)}</div>
+          </div>
+        );
+      case "remaining":
+        return (
+          <div className="text-slate-700">
+            <div className="font-medium text-slate-900">{formatCurrency(remaining)}</div>
+            <div className="text-xs text-slate-500">Pending</div>
+          </div>
+        );
+      case "status":
+        return (
+          <Badge className={reservation.canceled ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}>
+            {reservation.canceled ? "Canceled" : "Available"}
+          </Badge>
+        );
+      case "platform":
+        return <span className="text-slate-700">{reservation.platform_name || "Direct"}</span>;
+      case "email":
+        return <span className="break-all text-slate-700">{reservation.user_email || "—"}</span>;
+      case "phone":
+        return <span className="text-slate-700">{reservation.user_phone || "—"}</span>;
+      case "total_payment":
+        return <span className="font-medium text-slate-900">{formatCurrency(reservation.total_payment)}</span>;
+      case "actually_paid":
+        return <span className="font-medium text-slate-900">{formatCurrency(reservation.actually_paid)}</span>;
+      default:
+        return "—";
+    }
+  }
+
+  const desktopColumns = [...visibleColumns.map((column) => columnLabels[column]), "Action"];
+
+  return (
+    <DashboardLayout
+      role="receptionist"
+      title="Reception Desk"
+      subtitle="Search reservations in real time, tailor the listing view, and record guest payments with guided finance inputs."
+      actions={
+        <DashboardPageActions>
+          <Badge className="border-amber-200 bg-amber-50 text-amber-700">Payments highlighted for capture</Badge>
+        </DashboardPageActions>
+      }
+    >
+      <div className="grid min-w-0 gap-6 2xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
+        <Card className="min-w-0 overflow-hidden">
+          <SectionHeader
+            title="Reservation Search"
+            description="Type reservation ID, guest email, phone number, guest name, room, or source. Adjust columns and filters in real time."
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="border-slate-200 bg-slate-50 text-slate-600">
+                  {!searchReady && debouncedSearchTerm
+                    ? "Keep typing..."
+                    : reservationsQuery.isFetching
+                      ? "Updating..."
+                      : `${reservationsQuery.data?.count ?? results.length} result(s)`}
+                </Badge>
+                <Badge className="border-indigo-200 bg-indigo-50 text-indigo-700">{visibleColumns.length} visible column(s)</Badge>
+                <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => void reservationsQuery.refetch()}>
+                  <RefreshCw className="h-4 w-4" />
+                  Refresh listing
+                </Button>
+              </div>
+            }
+          />
+
+          <CompactFilterBar
+            searchValue={searchTerm}
+            searchPlaceholder="Search reservation ID, guest email, phone, room, source, or guest name"
+            onSearchChange={setSearchTerm}
+            onClear={clearFilters}
+            onOpenFilters={() => setFilterDrawerOpen(true)}
+            activeFilterCount={activeFilterCount}
+          />
+
+          <div className="space-y-4 px-4 pb-4 sm:px-6 sm:pb-6">
+            <div className="hidden">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  className="h-12 rounded-2xl border-slate-200 bg-white pl-11 pr-12"
+                  placeholder="Search by reservation ID, guest email, phone, room, source, or guest name"
+                />
+                {searchTerm ? (
+                  <button
+                    type="button"
+                    className="absolute right-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    onClick={() => setSearchTerm("")}
+                    aria-label="Clear reservation search"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <Field label="Status">
+                  <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | "available" | "canceled")}>
+                    <option value="all">All reservations</option>
+                    <option value="available">Available only</option>
+                    <option value="canceled">Canceled only</option>
+                  </Select>
+                </Field>
+
+                <Field label="Order by">
+                  <Select value={ordering} onChange={(event) => setOrdering(event.target.value)}>
+                    <option value="latest">Latest stay first</option>
+                    <option value="oldest">Oldest stay first</option>
+                    <option value="guest_asc">Guest A-Z</option>
+                    <option value="guest_desc">Guest Z-A</option>
+                    <option value="reservation_desc">Highest reservation ID</option>
+                    <option value="reservation_asc">Lowest reservation ID</option>
+                  </Select>
+                </Field>
+
+                <div className="flex items-end">
+                  <Button variant="ghost" className="w-full border border-slate-200 bg-white" onClick={() => setShowColumnOptions((prev) => !prev)}>
+                    <Settings2 className="h-4 w-4" />
+                    {showColumnOptions ? "Hide columns" : "Choose columns"}
+                  </Button>
+                </div>
+
+                <div className="flex items-end">
+                  <Button variant="ghost" className="w-full border border-slate-200 bg-white" onClick={clearFilters}>
+                    <Filter className="h-4 w-4" />
+                    Clear filters
+                  </Button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span>
+                  {debouncedSearchTerm
+                    ? searchReady
+                      ? `Showing matches for "${debouncedSearchTerm}"`
+                      : "Keep typing to trigger live search"
+                    : "Showing reservations from the database"}
+                </span>
+                <span className="rounded-full bg-white px-2 py-1 text-slate-600 shadow-sm">Live search</span>
+              </div>
+            </div>
+
+            {showColumnOptions ? (
+              <Card className="border-dashed p-4 shadow-none">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900">Listing preview options</p>
+                    <p className="mt-1 text-sm text-slate-500">Choose which columns stay visible. Changes apply instantly and remain for this session only.</p>
+                  </div>
+                  <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={resetVisibleColumns}>
+                    <Eye className="h-4 w-4" />
+                    Reset columns
+                  </Button>
+                </div>
+
+                <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {(Object.keys(columnLabels) as ColumnKey[]).map((column) => {
+                    const checked = visibleColumns.includes(column);
+                    return (
+                      <label key={column} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                        <input type="checkbox" checked={checked} onChange={() => toggleColumn(column)} />
+                        {columnLabels[column]}
+                      </label>
+                    );
+                  })}
+                </div>
+              </Card>
+            ) : null}
+
+            <div>
+              {!searchReady && debouncedSearchTerm ? (
+                <EmptyState
+                  title="Search term is too short"
+                  description="Type at least 2 characters for general search, or 3 digits for phone/number-heavy lookups."
+                />
+              ) : reservationsQuery.isLoading ? (
+                <SkeletonRows rows={6} />
+              ) : results.length ? (
+                <>
+                  <div className="md:hidden space-y-3">
+                    {results.map((reservation) => {
+                      const remaining = Number(reservation.total_payment || 0) - Number(reservation.actually_paid || 0);
+                      const isSelected = selectedReservation?.id === reservation.id;
+                      return (
+                        <Card key={reservation.id} className={reservation.canceled ? "border-rose-200 bg-rose-50/40" : isSelected ? "border-indigo-200 bg-indigo-50/40" : ""}>
+                          <div className="space-y-4 p-4">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-base font-semibold text-slate-900">{reservation.reservation_id_display}</p>
+                                <p className="text-sm text-slate-500">{reservation.room_name || `Room ${reservation.room_number || "—"}`}</p>
+                              </div>
+                              {renderColumnValue(reservation, "status")}
+                            </div>
+
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              {visibleColumns
+                                .filter((column) => !["reservation", "status"].includes(column))
+                                .map((column) => (
+                                  <div key={column} className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                                    <p className="text-xs uppercase tracking-[0.2em] text-slate-400">{columnLabels[column]}</p>
+                                    <div className="mt-2 text-sm">{renderColumnValue(reservation, column)}</div>
+                                  </div>
+                                ))}
+                            </div>
+
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <p className="text-xs text-slate-500">Remaining balance: {formatCurrency(remaining)}</p>
+                              <Button
+                                type="button"
+                                className="w-full sm:w-auto"
+                                variant={isSelected ? "secondary" : "primary"}
+                                onClick={() => pickRow(reservation)}
+                                disabled={reservation.canceled}
+                              >
+                                {reservation.canceled ? "Unavailable" : isSelected ? "Selected" : "Load reservation"}
+                              </Button>
+                            </div>
+                          </div>
+                        </Card>
+                      );
+                    })}
+                  </div>
+
+                  <div className="hidden min-w-0 md:block">
+                    <DataTable columns={desktopColumns} scrollClassName="max-h-[60vh] overflow-auto" stickyHeader>
+                      {results.map((reservation) => {
+                        const isSelected = selectedReservation?.id === reservation.id;
+                        return (
+                          <tr
+                            key={reservation.id}
+                            className={
+                              reservation.canceled
+                                ? "bg-rose-50/60"
+                                : isSelected
+                                  ? "bg-indigo-50/70"
+                                  : "hover:bg-slate-50/80"
+                            }
+                          >
+                            {visibleColumns.map((column) => (
+                              <td key={`${reservation.id}-${column}`} className="max-w-[220px] px-4 py-3 text-slate-700">
+                                {renderColumnValue(reservation, column)}
+                              </td>
+                            ))}
+                            <td className="px-4 py-3">
+                              <Button
+                                type="button"
+                                className="w-auto"
+                                variant={isSelected ? "secondary" : "primary"}
+                                onClick={() => pickRow(reservation)}
+                                disabled={reservation.canceled}
+                              >
+                                {reservation.canceled ? "Unavailable" : isSelected ? "Selected" : "Load"}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </DataTable>
+                  </div>
+
+                  <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+                </>
+              ) : (
+                <EmptyState
+                  title="No reservation matched"
+                  description="Try a shorter keyword, email fragment, phone digits, room name, source, or a reservation identifier."
+                />
+              )}
+            </div>
+          </div>
+        </Card>
+
+        <Card className="min-w-0 overflow-hidden">
+          <SectionHeader
+            title="Transaction Form"
+            description="The highlighted stay details are read-only and come from the selected reservation."
+            action={
+              selectedReservation ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Reservation linked</Badge>
+                  <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={unloadReservation}>
+                    Unload
+                  </Button>
+                </div>
+              ) : null
+            }
+          />
+
+          <div className="space-y-6 px-4 pb-4 sm:px-6 sm:pb-6">
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2 2xl:grid-cols-1">
+              <Card className="border-amber-200 bg-amber-50 p-4 shadow-none">
+                <div className="flex items-center gap-3">
+                  <Wallet className="h-4 w-4 text-amber-600" />
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.24em] text-amber-700">Room Name</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">{selectedReservation?.room_name || "Waiting for selection"}</p>
+                  </div>
+                </div>
+              </Card>
+              <Card className="border-amber-200 bg-amber-50 p-4 shadow-none">
+                <div className="flex items-center gap-3">
+                  <Search className="h-4 w-4 text-amber-600" />
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.24em] text-amber-700">Reservation ID</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">{selectedReservation?.reservation_id_display || "Waiting for selection"}</p>
+                  </div>
+                </div>
+              </Card>
+              <Card className="border-amber-200 bg-amber-50 p-4 shadow-none">
+                <div className="flex items-center gap-3">
+                  <CalendarDays className="h-4 w-4 text-amber-600" />
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.24em] text-amber-700">Check in</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">{selectedReservation?.check_in.slice(0, 10) || "—"}</p>
+                  </div>
+                </div>
+              </Card>
+              <Card className="border-amber-200 bg-amber-50 p-4 shadow-none">
+                <div className="flex items-center gap-3">
+                  <CalendarDays className="h-4 w-4 text-amber-600" />
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.24em] text-amber-700">Check out</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">{selectedReservation?.check_out.slice(0, 10) || "—"}</p>
+                  </div>
+                </div>
+              </Card>
+            </div>
+
+            {selectedReservation ? (
+              <div className="grid min-w-0 gap-3 sm:grid-cols-3 2xl:grid-cols-1">
+                <Card className="p-4 shadow-none">
+                  <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Guest</p>
+                  <p className="mt-2 text-sm font-medium text-slate-900">{selectedReservation.user_name || selectedReservation.user_email}</p>
+                </Card>
+                <Card className="p-4 shadow-none">
+                  <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Email</p>
+                  <p className="mt-2 break-all text-sm text-slate-700">{selectedReservation.user_email}</p>
+                </Card>
+                <Card className="p-4 shadow-none">
+                  <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Phone</p>
+                  <p className="mt-2 text-sm text-slate-700">{selectedReservation.user_phone || "—"}</p>
+                </Card>
+              </div>
+            ) : null}
+
+            <form className="grid min-w-0 gap-4 sm:grid-cols-2 2xl:grid-cols-1" onSubmit={transactionForm.handleSubmit((values) => saveMutation.mutate(values))}>
+              <Field label="Transaction type" error={transactionForm.formState.errors.transaction_type?.message}>
+                <Select highlight {...transactionForm.register("transaction_type")}>
+                  <option value="Cash">Cash</option>
+                  <option value="Instapay">Instapay</option>
+                  <option value="Others">Others</option>
+                </Select>
+              </Field>
+
+              <Field label="Currency" error={transactionForm.formState.errors.currency_code?.message}>
+                <Select highlight {...transactionForm.register("currency_code")}>
+                  {(currenciesQuery.data || []).map((currency) => (
+                    <option key={currency.id} value={currency.code}>
+                      {currency.code} — {currency.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field
+                label="Currency rate"
+                hint="Fixed from finance configuration. Reception staff cannot override this rate."
+                error={transactionForm.formState.errors.currency_rate?.message}
+              >
+                <Input highlight value={currencyRate} readOnly disabled />
+              </Field>
+
+              <Field label="Amount" error={transactionForm.formState.errors.amount?.message}>
+                <Input
+                  highlight
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={(event) =>
+                    transactionForm.setValue("amount", sanitizeDecimalInput(event.target.value, 2), { shouldValidate: true, shouldDirty: true })
+                  }
+                />
+              </Field>
+
+              <div className="sm:col-span-2 2xl:col-span-1">
+                <Field label="Internal notes">
+                  <Textarea placeholder="Optional operational notes for accounting context" {...transactionForm.register("notes")} />
+                </Field>
+              </div>
+
+              {selectedReservation ? (
+                <>
+                  <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 2xl:col-span-1">
+                    Selected reservation outstanding view: total <strong>{formatCurrency(selectedReservation.total_payment)}</strong>, paid{" "}
+                    <strong>{formatCurrency(selectedReservation.actually_paid)}</strong>, remaining{" "}
+                    <strong>{formatCurrency(outstandingBalance)}</strong>.
+                  </div>
+                  {paymentValidationMessage ? (
+                    <div className="sm:col-span-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 2xl:col-span-1">
+                      {paymentValidationMessage}
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="sm:col-span-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 2xl:col-span-1">
+                  Select a reservation from the live search list before saving a transaction.
+                </div>
+              )}
+
+              <div className="sm:col-span-2 2xl:col-span-1">
+                <Button type="submit" className="w-full sm:w-auto" loading={saveMutation.isPending} disabled={!canSavePayment}>
+                  Save payment
+                </Button>
+              </div>
+            </form>
+          </div>
+        </Card>
+      </div>
+
+      <Drawer
+        open={filterDrawerOpen}
+        onClose={() => setFilterDrawerOpen(false)}
+        title="Custom reservation filters"
+        description="Pick only the filters you need. Changes auto-apply to live reservation search."
+      >
+        <div className="space-y-5">
+          <div>
+            <p className="text-sm font-medium text-slate-700">Shortcut filters</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => setStatusFilter("available")}>
+                Available only
+              </Button>
+              <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => setStatusFilter("canceled")}>
+                Canceled only
+              </Button>
+              <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => setOrdering("latest")}>
+                Latest stays
+              </Button>
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Status">
+              <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | "available" | "canceled")}>
+                <option value="all">All reservations</option>
+                <option value="available">Available only</option>
+                <option value="canceled">Canceled only</option>
+              </Select>
+            </Field>
+            <Field label="Order by">
+              <Select value={ordering} onChange={(event) => setOrdering(event.target.value)}>
+                <option value="latest">Latest stay first</option>
+                <option value="oldest">Oldest stay first</option>
+                <option value="guest_asc">Guest A-Z</option>
+                <option value="guest_desc">Guest Z-A</option>
+                <option value="reservation_desc">Highest reservation ID</option>
+                <option value="reservation_asc">Lowest reservation ID</option>
+              </Select>
+            </Field>
+          </div>
+          <Button variant="ghost" className="w-full border border-slate-200 bg-white" onClick={() => setShowColumnOptions((prev) => !prev)}>
+            <Settings2 className="h-4 w-4" />
+            {showColumnOptions ? "Hide columns" : "Choose visible columns"}
+          </Button>
+          <Button variant="ghost" className="w-full border border-slate-200 bg-white" onClick={clearFilters}>
+            <Filter className="h-4 w-4" />
+            Clear all filters
+          </Button>
+        </div>
+      </Drawer>
+    </DashboardLayout>
+  );
+}

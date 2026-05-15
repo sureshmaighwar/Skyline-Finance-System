@@ -1,0 +1,154 @@
+import type { ReactNode } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import AdminDashboard from "./pages/AdminDashboard";
+import HeadDashboard from "./pages/HeadDashboard";
+import CEODashboard from "./pages/CEODashboard";
+import LoginPage from "./pages/LoginPage";
+import ReceptionistDashboard from "./pages/ReceptionistDashboard";
+import ReceptionistPaymentsPage from "./pages/ReceptionistPaymentsPage";
+import TeamDashboard from "./pages/TeamDashboard";
+import { type AppRole, normalizeRole } from "./lib/utils";
+
+type StoredUser = {
+  id?: number;
+  email?: string;
+  firstname?: string;
+  lastname?: string;
+  role?: string;
+};
+
+function readUser(): StoredUser | null {
+  try {
+    const raw = localStorage.getItem("skyline_user");
+    if (!raw) return null;
+    return JSON.parse(raw) as StoredUser;
+  } catch {
+    return null;
+  }
+}
+
+function readRole(): AppRole | null {
+  return normalizeRole(readUser()?.role);
+}
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const token = localStorage.getItem("skyline_access");
+  if (!token) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+}
+
+function RequireRole({ role, children }: { role: AppRole; children: ReactNode }) {
+  const currentRole = readRole();
+  if (!currentRole) {
+    return <Navigate to="/login" replace />;
+  }
+  if (currentRole !== role) {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+}
+
+function RoleHome() {
+  const role = readRole();
+  if (role === "receptionist") return <Navigate to="/dashboard/receptionist" replace />;
+  if (role === "accounting_team") return <Navigate to="/dashboard/accounting-team" replace />;
+  if (role === "accounting_head") return <Navigate to="/dashboard/accounting-head" replace />;
+  if (role === "ceo") return <Navigate to="/dashboard/ceo" replace />;
+  if (role === "admin") return <Navigate to="/dashboard/admin/users" replace />;
+  return <Navigate to="/login" replace />;
+}
+
+function NotFound() {
+  return (
+    <div className="flex min-h-screen items-center justify-center px-6">
+      <div className="max-w-md rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-lg">
+        <p className="text-sm font-semibold uppercase tracking-[0.32em] text-indigo-500">404</p>
+        <h1 className="mt-3 text-3xl font-semibold text-slate-900">Page not found</h1>
+        <p className="mt-3 text-sm text-slate-500">
+          The requested route does not exist or your role does not have access to it.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/"
+        element={
+          <RequireAuth>
+            <RoleHome />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/receptionist"
+        element={
+          <RequireAuth>
+            <RequireRole role="receptionist">
+              <ReceptionistDashboard />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/receptionist/payments"
+        element={
+          <RequireAuth>
+            <RequireRole role="receptionist">
+              <ReceptionistPaymentsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <TeamDashboard />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/ceo"
+        element={
+          <RequireAuth>
+            <RequireRole role="ceo">
+              <CEODashboard />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-head"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_head">
+              <HeadDashboard />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/admin/users"
+        element={
+          <RequireAuth>
+            <RequireRole role="admin">
+              <AdminDashboard />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route path="/receptionist" element={<Navigate to="/dashboard/receptionist" replace />} />
+      <Route path="/accounting" element={<Navigate to="/dashboard/accounting-team" replace />} />
+      <Route path="/head" element={<Navigate to="/dashboard/accounting-head" replace />} />
+      <Route path="/admin" element={<Navigate to="/dashboard/admin/users" replace />} />
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  );
+}
