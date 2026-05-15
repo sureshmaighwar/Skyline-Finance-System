@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+/staticfiles/
+/frontend/build/
+/frontend/node_modules/
+/var/
+.cursor/
+cursor/
