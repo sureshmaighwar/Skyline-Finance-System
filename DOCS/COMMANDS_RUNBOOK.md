@@ -129,3 +129,5 @@ Short, sequence-based log of commands used on this codebase.
 [062] `.venv\Scripts\python.exe manage.py migrate core && .venv\Scripts\python.exe manage.py ensure_ceo_user && npm --prefix frontend run build` — Re-run CEO migration/seed; hide Head clearance stage filters (queue tabs scope listing).
 
 [063] Documentation: added `DOCS/PROJECT-DEEP-DIVE.md`, `DOCS/GITHUB-REPOSITORY.md`, root `LICENSE` (MIT), updated `ARCHITECTURE-AND-FILE-MAP.md`, `README.md` files, `DOCS/index.html` portal cards.
+
+[064] Map repo to X: subst before git when path apostrophe breaks PowerShell wrappers; layered commits via C:\\PROGRA~1\\Git\\cmd\\git.exe and -F .git_tmp_msg.txt; pushed main upstream.
