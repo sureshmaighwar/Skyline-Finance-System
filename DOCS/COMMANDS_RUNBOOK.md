@@ -131,3 +131,5 @@ Short, sequence-based log of commands used on this codebase.
 [063] Documentation: added `DOCS/PROJECT-DEEP-DIVE.md`, `DOCS/GITHUB-REPOSITORY.md`, root `LICENSE` (MIT), updated `ARCHITECTURE-AND-FILE-MAP.md`, `README.md` files, `DOCS/index.html` portal cards.
 
 [064] Map repo to X: subst before git when path apostrophe breaks PowerShell wrappers; layered commits via C:\\PROGRA~1\\Git\\cmd\\git.exe and -F .git_tmp_msg.txt; pushed main upstream.
+
+[065] `pip install -r requirements.txt && python manage.py migrate` — SecurityAuditLog migration, SimpleJWT blacklist, Argon2; review `DOCS/SECURITY-GUIDE.md`.

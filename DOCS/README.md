@@ -23,6 +23,7 @@
 | Roles → permissions | [**Roles and permissions**](ROLES-AND-PERMISSIONS.md) |
 | Commands we ran | [**Commands runbook**](COMMANDS_RUNBOOK.md) |
 | **New GitHub repo:** description text & topics | [**GitHub repository (private)**](GITHUB-REPOSITORY.md) |
+| Lock down auth, CSRF, CSP, audit | [**Security guide**](SECURITY-GUIDE.md) |
 | UI patterns (React) | [**Frontend UI guide**](FRONTEND-UI-GUIDE.md) |
 | Visual animated hub | [**index.html**](index.html) |
 
