@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { type AxiosRequestConfig, type AxiosError } from "axios";
 
 function resolveApiBase(): string {
   const configured = (import.meta.env.VITE_API_BASE || "").trim();
@@ -14,8 +14,6 @@ function resolveApiBase(): string {
       ["localhost", "127.0.0.1"].includes(configuredUrl.hostname) &&
       ["localhost", "127.0.0.1"].includes(currentUrl.hostname);
 
-    // When the SPA is served by Django itself, prefer same-origin requests and
-    // ignore mismatched localhost/127.0.0.1 env values to avoid CORS preflights.
     if (configuredUrl.origin === currentUrl.origin || isLoopbackPair) {
       return "";
     }
@@ -29,28 +27,45 @@ function resolveApiBase(): string {
 const api = axios.create({
   baseURL: resolveApiBase(),
   headers: { "Content-Type": "application/json" },
+  withCredentials: true,
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("skyline_access");
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
+api.defaults.xsrfCookieName = "csrftoken";
+api.defaults.xsrfHeaderName = "X-CSRFToken";
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error?.response?.status === 401) {
-      localStorage.removeItem("skyline_access");
-      localStorage.removeItem("skyline_refresh");
-      localStorage.removeItem("skyline_user");
+  async (error: AxiosError) => {
+    const original = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const status = error.response?.status;
 
-      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-        window.location.href = "/login";
+    if (status === 401 && original && !original._retry) {
+      const url = String(original.url || "");
+      if (
+        url.includes("/api/auth/login/") ||
+        url.includes("/api/auth/refresh/") ||
+        url.includes("/api/auth/csrf/") ||
+        url.includes("/api/auth/me/")
+      ) {
+        return Promise.reject(error);
+      }
+      original._retry = true;
+      try {
+        await api.post("/api/auth/refresh/", {});
+        return api(original);
+      } catch {
+        try {
+          sessionStorage.removeItem("skyline_user");
+        } catch {
+          /* ignore */
+        }
+        if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+          window.location.href = "/login";
+        }
+        return Promise.reject(error);
       }
     }
+
     return Promise.reject(error);
   },
 );

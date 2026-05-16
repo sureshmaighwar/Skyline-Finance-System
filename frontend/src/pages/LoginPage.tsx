@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import { ArrowRight, Eye, EyeOff, Landmark, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -20,6 +20,10 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const nav = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    void api.get("/api/auth/csrf/").catch(() => undefined);
+  }, []);
   const {
     register,
     handleSubmit,
@@ -36,17 +40,22 @@ export default function LoginPage() {
     try {
       const res = await api.post("/api/auth/login/", values);
       const { data, message } = apiDataWithMessage<{
-        access: string;
-        refresh: string;
+        access?: string;
+        refresh?: string;
         user: { role?: string };
       }>(res);
-      if (!data?.access) {
+      if (!data?.user) {
         toast.error("Unexpected login response.");
         return;
       }
-      localStorage.setItem("skyline_access", data.access);
-      localStorage.setItem("skyline_refresh", data.refresh);
-      localStorage.setItem("skyline_user", JSON.stringify(data.user));
+      try {
+        localStorage.removeItem("skyline_access");
+        localStorage.removeItem("skyline_refresh");
+        localStorage.removeItem("skyline_user");
+      } catch {
+        /* ignore */
+      }
+      sessionStorage.setItem("skyline_user", JSON.stringify(data.user));
       toast.success(message || "Signed in successfully.");
       const role = (data.user?.role || "").toLowerCase();
       if (role === "receptionist") nav("/dashboard/receptionist");

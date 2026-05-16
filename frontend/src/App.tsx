@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import AdminDashboard from "./pages/AdminDashboard";
 import HeadDashboard from "./pages/HeadDashboard";
@@ -7,6 +8,7 @@ import LoginPage from "./pages/LoginPage";
 import ReceptionistDashboard from "./pages/ReceptionistDashboard";
 import ReceptionistPaymentsPage from "./pages/ReceptionistPaymentsPage";
 import TeamDashboard from "./pages/TeamDashboard";
+import { bootstrapSession } from "./authSession";
 import { type AppRole, normalizeRole } from "./lib/utils";
 
 type StoredUser = {
@@ -19,7 +21,7 @@ type StoredUser = {
 
 function readUser(): StoredUser | null {
   try {
-    const raw = localStorage.getItem("skyline_user");
+    const raw = sessionStorage.getItem("skyline_user");
     if (!raw) return null;
     return JSON.parse(raw) as StoredUser;
   } catch {
@@ -32,8 +34,30 @@ function readRole(): AppRole | null {
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const token = localStorage.getItem("skyline_access");
-  if (!token) return <Navigate to="/login" replace />;
+  const [ready, setReady] = useState(false);
+  const [authed, setAuthed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    bootstrapSession().then((ok) => {
+      if (!cancelled) {
+        setAuthed(ok);
+        setReady(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Checking session…
+      </div>
+    );
+  }
+  if (!authed) return <Navigate to="/login" replace />;
   return <>{children}</>;
 }
 

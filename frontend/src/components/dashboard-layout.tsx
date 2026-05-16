@@ -3,6 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { BriefcaseBusiness, ChevronLeft, CreditCard, Crown, LayoutDashboard, LogOut, Menu, ReceiptText, ShieldUser, Users } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
+import api from "../api";
+import { resetAuthBootstrap } from "../authSession";
 import { Badge, Button } from "./ui";
 import { type AppRole, cn, formatRoleLabel } from "../lib/utils";
 
@@ -89,9 +91,20 @@ export function DashboardLayout({
 
       <div className="border-t border-white/10 px-3 py-4">
         <button
+          type="button"
           className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
-          onClick={() => {
-            localStorage.clear();
+          onClick={async () => {
+            try {
+              await api.post("/api/auth/logout/");
+            } catch {
+              /* still clear client state */
+            }
+            resetAuthBootstrap();
+            try {
+              sessionStorage.removeItem("skyline_user");
+            } catch {
+              /* ignore */
+            }
             window.location.href = "/login";
           }}
         >
