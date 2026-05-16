@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from django.contrib.auth.password_validation import validate_password
+
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from core.models import Currency, PaymentClearance, User
+from core.sanitization import strip_html_tags
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -66,6 +69,12 @@ class ReceptionistTransactionSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
     idempotency_key = serializers.CharField(required=False, allow_blank=True, default="")
     reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True, default="")
+
+    def validate_notes(self, value: str) -> str:
+        return strip_html_tags(value)
+
+    def validate_reason(self, value: str) -> str:
+        return strip_html_tags(value)
 
 
 class DropdownUserSerializer(serializers.ModelSerializer):
@@ -173,10 +182,13 @@ class PaymentUpdateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True)
     reason = serializers.CharField(trim_whitespace=True)
 
+    def validate_notes(self, value: str) -> str:
+        return strip_html_tags(value or "")
+
     def validate_reason(self, value: str) -> str:
         if len(value.strip()) < 10:
             raise serializers.ValidationError("A reason of at least 10 characters is required.")
-        return value.strip()
+        return strip_html_tags(value.strip())
 
 
 class PaymentDeleteSerializer(serializers.Serializer):
@@ -203,12 +215,16 @@ class AdminUserCreateSerializer(serializers.Serializer):
     lastname = serializers.CharField(max_length=100)
     email = serializers.EmailField()
     mobile = serializers.CharField(max_length=20, required=False, allow_blank=True)
-    password = serializers.CharField(write_only=True, min_length=8)
+    password = serializers.CharField(write_only=True, min_length=10)
     user_type_id = serializers.IntegerField()
     role = serializers.ChoiceField(
         choices=["receptionist", "accounting_team", "accounting_head", "admin"],
     )
     is_active = serializers.BooleanField(default=True)
+
+    def validate_password(self, value: str) -> str:
+        validate_password(value)
+        return value
 
 
 class AdminUserUpdateSerializer(serializers.Serializer):
@@ -225,7 +241,11 @@ class AdminUserUpdateSerializer(serializers.Serializer):
 
 
 class ResetPasswordSerializer(serializers.Serializer):
-    new_password = serializers.CharField(write_only=True, min_length=8)
+    new_password = serializers.CharField(write_only=True, min_length=10)
+
+    def validate_new_password(self, value: str) -> str:
+        validate_password(value)
+        return value
 
 
 class DailyReportSerializer(serializers.Serializer):

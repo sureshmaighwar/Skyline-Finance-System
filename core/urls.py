@@ -11,8 +11,10 @@ router.register(r"admin/users", views.AdminUserViewSet, basename="admin-users")
 
 urlpatterns = [
     path("health/", views.HealthView.as_view()),
+    path("auth/csrf/", views.CsrfCookieView.as_view()),
     path("auth/login/", views.LoginView.as_view()),
     path("auth/refresh/", views.RefreshView.as_view()),
+    path("auth/logout/", views.LogoutView.as_view()),
     path("auth/me/", views.MeView.as_view()),
     path("reservations/search/", views.ReservationSearchView.as_view()),
     path("users/dropdown/receptionists/", views.ReceptionistDropdownView.as_view()),

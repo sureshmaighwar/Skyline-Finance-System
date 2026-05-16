@@ -404,3 +404,44 @@ class DetailedTransactionLog(models.Model):
     class Meta:
         managed = True
         db_table = "core_detailedtransactionlog"
+
+
+class SecurityAuditLog(models.Model):
+    """Append-only security and financial audit events (managed table only)."""
+
+    ACTION_AUTH_LOGIN = "auth.login"
+    ACTION_AUTH_LOGIN_FAIL = "auth.login_fail"
+    ACTION_AUTH_LOGOUT = "auth.logout"
+    ACTION_AUTH_REFRESH = "auth.refresh"
+    ACTION_AUTH_LOCKOUT = "auth.lockout"
+    ACTION_PERMISSION_DENIED = "auth.permission_denied"
+    ACTION_FINANCIAL = "financial.mutation"
+
+    user = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        db_column="user_id",
+        related_name="security_audit_logs",
+    )
+    actor_label = models.CharField(max_length=254, blank=True, help_text="Masked identifier if user FK cannot be set")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=512, blank=True)
+    action = models.CharField(max_length=80, db_index=True)
+    resource_type = models.CharField(max_length=80, blank=True)
+    resource_id = models.CharField(max_length=64, blank=True)
+    success = models.BooleanField(default=True)
+    detail = models.TextField(blank=True)
+    before_snapshot = models.TextField(blank=True)
+    after_snapshot = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_securityauditlog"
+        ordering = ("-created_at",)
+
+    def delete(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        """Prevent deletion (append-only)."""
+        raise NotImplementedError("SecurityAuditLog rows are append-only.")

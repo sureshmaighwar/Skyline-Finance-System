@@ -8,6 +8,9 @@ from datetime import datetime
 from decimal import Decimal
 from io import BytesIO, StringIO
 
+from django.conf import settings
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.db import IntegrityError, transaction as db_transaction
 from django.db.models import Q
 from django.http import FileResponse, HttpResponse
@@ -15,15 +18,18 @@ from django.utils import timezone
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from rest_framework.viewsets import ViewSet
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.models import (
     Currency,
     DetailedTransactionLog,
     PaymentClearance,
     Reservation,
+    SecurityAuditLog,
     TransactionsLog,
     User,
     UsersProfile,
@@ -60,6 +66,9 @@ from core.serializers import (
     SplitRowSerializer,
 )
 from core import services
+from core.audit import write_audit
+from core.auth_cookies import attach_jwt_cookies, clear_jwt_cookies
+from core.login_security import clear_login_failures, is_account_locked, record_login_failure
 from core.utils import fail, ok
 
 
@@ -124,37 +133,132 @@ class HealthView(APIView):
         )
 
 
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class CsrfCookieView(APIView):
+    """Ensures csrftoken cookie is set for SPA clients (read by JS from document.cookie)."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [AnonRateThrottle]
+
+    def get(self, request: Request) -> Response:
+        return ok({"csrf": "cookie"}, message="CSRF cookie set")
+
+
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [AnonRateThrottle]
 
     def post(self, request: Request) -> Response:
+        email_raw = (request.data.get("email") or request.data.get("username") or "").strip()
+        locked, lock_msg = is_account_locked(email_raw)
+        if locked:
+            write_audit(
+                action=SecurityAuditLog.ACTION_AUTH_LOCKOUT,
+                request=request,
+                actor_label=email_raw[:254],
+                success=False,
+                detail="login blocked by lockout policy",
+            )
+            return fail("locked", lock_msg or "Account temporarily locked.", status=429, details={})
+
         ser = CustomTokenObtainPairSerializer(data=request.data)
         if not ser.is_valid():
+            record_login_failure(email_raw)
+            write_audit(
+                action=SecurityAuditLog.ACTION_AUTH_LOGIN_FAIL,
+                request=request,
+                actor_label=email_raw[:254],
+                success=False,
+                detail=str(ser.errors),
+            )
             return fail("unauthorized", "Invalid credentials.", status=401, details=ser.errors)
+
+        clear_login_failures(email_raw)
         user = ser.user
         ut = getattr(user, "user_type", None)
-        payload = {
-            **dict(ser.validated_data),
-            "user": {
-                "id": user.id,
-                "firstname": user.firstname,
-                "lastname": user.lastname,
-                "email": user.email,
-                "role": user.effective_role,
-                "user_type": ut.type if ut is not None else None,
-            },
+        access = ser.validated_data["access"]
+        refresh = ser.validated_data["refresh"]
+
+        user_payload = {
+            "id": user.id,
+            "firstname": user.firstname,
+            "lastname": user.lastname,
+            "email": user.email,
+            "role": user.effective_role,
+            "user_type": ut.type if ut is not None else None,
         }
-        return ok(payload, message="Logged in")
+        data_out: dict = {"user": user_payload}
+        if getattr(settings, "EXPOSE_JWT_IN_LOGIN_JSON", False):
+            data_out["access"] = access
+            data_out["refresh"] = refresh
+
+        resp = ok(data_out, message="Logged in")
+        attach_jwt_cookies(resp, access, refresh)
+        write_audit(
+            action=SecurityAuditLog.ACTION_AUTH_LOGIN,
+            request=request,
+            user=user,
+            success=True,
+            detail="session established",
+        )
+        return resp
 
 
 class RefreshView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [AnonRateThrottle]
 
     def post(self, request: Request) -> Response:
-        ser = TokenRefreshSerializer(data=request.data)
+        payload: dict = dict(request.data) if hasattr(request.data, "keys") else {}
+        if not payload.get("refresh"):
+            ref = request.COOKIES.get(getattr(settings, "JWT_REFRESH_COOKIE_NAME", "skyline_refresh"))
+            if ref:
+                payload["refresh"] = ref
+        ser = TokenRefreshSerializer(data=payload)
         if not ser.is_valid():
             return fail("unauthorized", "Invalid refresh token.", status=401, details=ser.errors)
-        return ok(dict(ser.validated_data), message="Refreshed")
+
+        access = ser.validated_data["access"]
+        new_refresh = ser.validated_data.get("refresh")
+        data_out: dict = {}
+        if getattr(settings, "EXPOSE_JWT_IN_LOGIN_JSON", False):
+            data_out["access"] = access
+            if new_refresh:
+                data_out["refresh"] = new_refresh
+
+        resp = ok(data_out, message="Refreshed")
+        if new_refresh:
+            attach_jwt_cookies(resp, access, new_refresh)
+        else:
+            attach_jwt_cookies(resp, access, None)
+        return resp
+
+
+class LogoutView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AnonRateThrottle]
+
+    def post(self, request: Request) -> Response:
+        refresh = (request.data.get("refresh") if isinstance(request.data, dict) else None) or request.COOKIES.get(
+            getattr(settings, "JWT_REFRESH_COOKIE_NAME", "skyline_refresh")
+        )
+        if refresh:
+            try:
+                token = RefreshToken(refresh)
+                token.blacklist()
+            except Exception:
+                pass
+        uid = getattr(request.user, "pk", None) if getattr(request.user, "is_authenticated", False) else None
+        write_audit(
+            action=SecurityAuditLog.ACTION_AUTH_LOGOUT,
+            request=request,
+            user=request.user if uid else None,
+            success=True,
+            detail="logout",
+        )
+        resp = ok(message="Logged out")
+        clear_jwt_cookies(resp)
+        return resp
 
 
 class MeView(APIView):
