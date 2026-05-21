@@ -63,8 +63,8 @@ const schema = z
       .string()
       .optional()
       .refine((value) => !value?.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()), "Enter a valid email."),
-    room_id: z.coerce.number().positive("Select a room."),
-    platform_id: z.coerce.number().optional(),
+    room_id: z.number().positive("Select a room."),
+    platform_id: z.number().optional(),
     check_in: z.string().min(1, "Check-in date is required."),
     check_out: z.string().min(1, "Check-out date is required."),
     currency: z.string().min(1, "Select currency."),
@@ -280,7 +280,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
   return (
     <>
       <Modal open={open} onClose={onClose} maxWidthClass="max-w-3xl" title="" showHeader={false}>
-        <div className="-mx-4 -mt-4 mb-6 rounded-t-3xl bg-gradient-to-br from-indigo-950 via-indigo-900 to-indigo-800 px-5 py-5 text-white sm:-mx-6 sm:-mt-6 sm:px-6">
+        <div className="-mx-4 -mt-4 mb-6 rounded-t-3xl bg-linear-to-br from-indigo-950 via-indigo-900 to-indigo-800 px-5 py-5 text-white sm:-mx-6 sm:-mt-6 sm:px-6">
           <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-indigo-200">New reservation</p>
           <h2 className="mt-1 text-2xl font-semibold tracking-tight">Create reservation</h2>
           <p className="mt-2 max-w-xl text-sm text-indigo-100">
@@ -458,7 +458,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
       <AnimatePresence>
         {roomPickerOpen ? (
           <motion.div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

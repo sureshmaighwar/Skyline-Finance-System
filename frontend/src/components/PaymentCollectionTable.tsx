@@ -34,7 +34,7 @@ function OtherPaymentsCell({ rows }: { rows: OtherPaymentRow[] | undefined }) {
   }
 
   return (
-    <ul className="min-w-[12rem] max-w-md space-y-2">
+    <ul className="min-w-48 max-w-md space-y-2">
       {rows.map((row, index) => {
         const note = (row.notes || "").trim().replace(/\s+/g, " ");
         return (

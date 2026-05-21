@@ -472,7 +472,7 @@ export default function ReceptionistPaymentsPage() {
       case "processed":
         return <span className="text-slate-500">{formatDateTime(row.processed_at)}</span>;
       case "notes":
-        return <span className="max-w-[12rem] truncate text-slate-600">{row.notes?.trim() || "—"}</span>;
+        return <span className="max-w-48 truncate text-slate-600">{row.notes?.trim() || "—"}</span>;
       case "actions":
         return renderPaymentActions(row, "table");
       default:
