@@ -1,0 +1,13 @@
+{
+  "version": 1.1,
+  "atDirectives": [
+    {
+      "name": "theme",
+      "description": "Tailwind CSS v4 theme configuration block."
+    },
+    {
+      "name": "import",
+      "description": "Tailwind CSS v4 import (e.g. tailwindcss)."
+    }
+  ]
+}

@@ -65,6 +65,17 @@ const columnLabels: Record<ColumnKey, string> = {
 const defaultColumns: ColumnKey[] = ["clearance", "transaction", "reservation", "method", "amount", "status", "processed"];
 const defaultReportColumns: ColumnKey[] = ["clearance", "transaction", "reservation", "method", "amount", "currency", "status", "processed", "payer", "payee"];
 const pageSize = 20;
+
+function readSortState(ordering: string): { field: string; direction: "asc" | "desc" } {
+  const parts = ordering.split("_");
+  const direction = parts[parts.length - 1];
+  const field = parts.slice(0, -1).join("_") || "processed";
+  return {
+    field,
+    direction: direction === "asc" ? "asc" : "desc",
+  };
+}
+
 const storageKey = "skyline_team_clearance_columns";
 const reportColumnStorageKey = "skyline_team_clearance_report_columns";
 
@@ -392,10 +403,7 @@ export default function TeamDashboard() {
     .map((row) => row.id);
   const selectedTeamUncheckIds = selectedRows.filter((row) => row.clearance.clearance_status === "approved_team").map((row) => row.id);
   const totalPages = clearanceQuery.data?.total_pages || 1;
-  const sortState = useMemo(() => {
-    const [field, direction] = filters.ordering.split("_");
-    return { field, direction: direction === "asc" ? "asc" : "desc" };
-  }, [filters.ordering]);
+  const sortState = useMemo(() => readSortState(filters.ordering), [filters.ordering]);
 
   function clearFilters() {
     setFilters({

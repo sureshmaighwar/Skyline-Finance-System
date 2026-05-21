@@ -6,6 +6,7 @@ venv/
 /staticfiles/
 /frontend/build/
 /frontend/node_modules/
+frontend/tsconfig.tsbuildinfo
 /var/
 .cursor/
 cursor/
