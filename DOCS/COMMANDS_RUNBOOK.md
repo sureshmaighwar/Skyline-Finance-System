@@ -135,3 +135,4 @@ Short, sequence-based log of commands used on this codebase.
 [065] `pip install -r requirements.txt && python manage.py migrate` — SecurityAuditLog migration, SimpleJWT blacklist, Argon2; review `DOCS/SECURITY-GUIDE.md`.
 
 [066] `.venv\Scripts\python.exe manage.py migrate core` — Apply `0007_receptionist_transaction_meta` (`core_receptionisttransactionmeta` for receptionist soft-hide). Then `npm --prefix frontend run build` for receptionist dashboard (current-stay list, new reservation modal, payment collection stats, 30-minute edit/hide).
+[67] git add/commit/push PaymentCollectionTable desk_date session fix; npm run build (frontend verify).
