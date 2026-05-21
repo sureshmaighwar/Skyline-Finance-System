@@ -910,7 +910,7 @@ export default function TeamDashboard() {
 
         {rows.length > 0 && countSplitAttentionRows(rows) > 0 ? (
           <div
-            className="flex flex-col gap-1 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3 text-sm text-amber-950 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-1 rounded-2xl border border-amber-200 bg-linear-to-r from-amber-50 to-orange-50 px-4 py-3 text-sm text-amber-950 shadow-sm sm:flex-row sm:items-center sm:justify-between"
             role="status"
           >
             <p>
