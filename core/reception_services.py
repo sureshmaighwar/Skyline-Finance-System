@@ -1,0 +1,614 @@
+"""Reception desk: reservations, payment collection stats, soft-hide metadata."""
+
+from __future__ import annotations
+
+import re
+import secrets
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from django.contrib.auth.hashers import make_password
+from django.db import transaction as db_transaction
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from core.models import (
+    Currency,
+    Platform,
+    ReceptionistTransactionMeta,
+    Reservation,
+    Room,
+    TransactionsLog,
+    User,
+    UsersProfile,
+    UserType,
+)
+
+TWO_PLACES = Decimal("0.01")
+FOUR_PLACES = Decimal("0.0001")
+BOOKING_TAX_RATE = Decimal("0.10")
+E164_MOBILE_RE = re.compile(r"^\+[0-9]{10,15}$")
+
+
+def _allocate_walk_in_reference() -> str:
+    """Unique OTA reference — empty string breaks unique (ota_source, ota_reservation_id)."""
+    for _ in range(8):
+        ref = f"WI-{secrets.token_hex(6).upper()}"
+        if not Reservation.objects.filter(ota_source="walk_in", ota_reservation_id=ref).exists():
+            return ref
+    raise ValueError("Could not allocate a unique reservation reference. Please try again.")
+
+
+def compute_stay_pricing(*, check_in: date, check_out: date, price_per_night: Decimal) -> dict[str, Any]:
+    nights = max(1, (check_out - check_in).days)
+    subtotal = (price_per_night * nights).quantize(TWO_PLACES)
+    tax = (subtotal * BOOKING_TAX_RATE).quantize(TWO_PLACES)
+    suggested_total = (subtotal + tax).quantize(TWO_PLACES)
+    return {
+        "nights": nights,
+        "price_per_night": str(price_per_night.quantize(TWO_PLACES)),
+        "subtotal": str(subtotal),
+        "tax_rate": str(BOOKING_TAX_RATE),
+        "tax_amount": str(tax),
+        "suggested_total": str(suggested_total),
+    }
+EDIT_WINDOW_MINUTES = 30
+ROUND_HALF_UP = "ROUND_HALF_UP"
+
+RECEPTION_PAYMENT_METHODS = frozenset({"Cash", "Instapay", "Visa", "Other", "Others"})
+
+
+def normalize_payment_method(method: str) -> str:
+    value = (method or "").strip()
+    if value.lower() in ("others", "other"):
+        return "Other"
+    return value
+
+
+def validate_reception_payment_rules(*, payment_method: str, currency_code: str, notes: str) -> str:
+    method = normalize_payment_method(payment_method)
+    if method not in RECEPTION_PAYMENT_METHODS:
+        raise ValueError("Payment method must be Cash, Instapay, Visa, or Other.")
+    code = (currency_code or "").upper().strip()
+    if method in ("Instapay", "Visa") and code != "EGP":
+        raise ValueError("Instapay and Visa payments must use EGP currency.")
+    if method == "Other" and len((notes or "").strip()) < 1:
+        raise ValueError("Notes are required when payment method is Other.")
+    return method
+
+
+def filter_current_stay(qs):
+    today = timezone.localdate()
+    return qs.filter(check_in__lte=today, check_out__gte=today)
+
+
+def serialize_reservation_instance(reservation: Reservation) -> dict[str, Any]:
+    user = reservation.user
+    room = reservation.room
+    platform = reservation.platform
+    room_number = (room.room_number if room else "") or ""
+    room_name = (room.room_name if room else "") or ""
+    return {
+        "id": reservation.id,
+        "reservation_id_display": reservation.ota_reservation_id or str(reservation.id),
+        "room_name": room_name,
+        "room_number": room_number,
+        "room_display": format_room_label(
+            room_number=room_number or None,
+            room_name=room_name or None,
+            room_id=room.id if room else None,
+        ),
+        "check_in": reservation.check_in.isoformat(),
+        "check_out": reservation.check_out.isoformat(),
+        "total_payment": str(reservation.total_payment),
+        "actually_paid": str(reservation.actually_paid),
+        "platform_name": (platform.name if platform else "") or "",
+        "user_email": (user.email if user else "") or "",
+        "user_phone": (user.mobile if user else "") or "",
+        "user_name": f"{(user.firstname if user else '') or ''} {(user.lastname if user else '') or ''}".strip(),
+        "canceled": bool(reservation.canceled),
+        "currency_code": "",
+    }
+
+
+def enrich_payment_row(
+    txn: TransactionsLog,
+    *,
+    actor_role: str,
+    hidden_ids: set[int],
+) -> dict[str, Any]:
+    ref = transaction_reference_time(txn)
+    editable_until = None
+    if ref is not None:
+        if timezone.is_naive(ref):
+            ref = timezone.make_aware(ref, timezone.get_current_timezone())
+        editable_until = (ref + timedelta(minutes=EDIT_WINDOW_MINUTES)).isoformat()
+    within = receptionist_within_edit_window(txn)
+    is_hidden = txn.id in hidden_ids
+    accounting = actor_role in ("accounting_team", "accounting_head", "admin")
+    # Receptionist desk: only the 30-minute window (never accounting bypass on this UI).
+    can_mutate = within if actor_role == "receptionist" else (accounting or within)
+    room_name = ""
+    if txn.reservation_id and getattr(txn, "reservation", None):
+        room = getattr(txn.reservation, "room", None)
+        if room:
+            room_name = room.room_name or ""
+    return {
+        "room_name": room_name,
+        "is_hidden": is_hidden,
+        "can_edit": can_mutate and not is_hidden,
+        "can_delete": can_mutate and not is_hidden,
+        "editable_until": editable_until,
+        "creation_date": ref.isoformat() if ref else None,
+    }
+
+
+def reservation_row_dict(row: dict[str, Any]) -> dict[str, Any]:
+    room_number = row["room__room_number"] or ""
+    room_name = row["room__room_name"] or ""
+    return {
+        "id": row["id"],
+        "reservation_id_display": row["ota_reservation_id"] or str(row["id"]),
+        "room_name": room_name,
+        "room_number": room_number,
+        "room_display": format_room_label(room_number=room_number or None, room_name=room_name or None),
+        "check_in": row["check_in"].isoformat(),
+        "check_out": row["check_out"].isoformat(),
+        "total_payment": str(row["total_payment"]),
+        "actually_paid": str(row["actually_paid"]),
+        "platform_name": row["platform__name"] or "",
+        "user_email": row["user__email"] or "",
+        "user_phone": row["user__mobile"] or "",
+        "user_name": f"{row['user__firstname'] or ''} {row['user__lastname'] or ''}".strip(),
+        "canceled": bool(row["canceled"]),
+        "currency_code": row.get("currency_code") or "",
+    }
+
+
+def _build_reservation_search_filter(value: str) -> Q:
+    q = (value or "").strip()
+    if not q:
+        return Q()
+    if "@" in q:
+        return Q(user__email__icontains=q)
+    digits = "".join(character for character in q if character.isdigit())
+    if digits and len(digits) >= 3 and (q.startswith("+") or q.replace(" ", "").replace("-", "").isdigit()):
+        phone_filter = Q(user__mobile__icontains=digits)
+        if q.isdigit():
+            phone_filter |= Q(id=int(q)) | Q(ota_reservation_id__istartswith=q)
+        return phone_filter
+    if q.isdigit():
+        return Q(id=int(q)) | Q(ota_reservation_id__istartswith=q)
+    if len(q) < 2:
+        return Q(pk__in=[])
+    base_filter = (
+        Q(ota_reservation_id__istartswith=q)
+        | Q(user__email__istartswith=q)
+        | Q(user__firstname__istartswith=q)
+        | Q(user__lastname__istartswith=q)
+        | Q(room__room_name__istartswith=q)
+        | Q(room__room_number__istartswith=q)
+        | Q(platform__name__istartswith=q)
+    )
+    name_parts = [part for part in q.split() if part]
+    if len(name_parts) > 1:
+        full_name_filter = Q()
+        for part in name_parts:
+            full_name_filter &= Q(user__firstname__istartswith=part) | Q(user__lastname__istartswith=part)
+        base_filter |= full_name_filter
+    return base_filter
+
+
+def list_reservations(
+    *,
+    q: str = "",
+    email: str = "",
+    phone: str = "",
+    reservation_id: str = "",
+    status: str = "available",
+    ordering: str = "latest",
+    page: int = 1,
+    limit: int = 20,
+    current_stay_only: bool = True,
+) -> dict[str, Any]:
+    qs = Reservation.objects.select_related("user", "room", "platform")
+    if current_stay_only:
+        qs = filter_current_stay(qs)
+    if q:
+        qs = qs.filter(_build_reservation_search_filter(q))
+    if email:
+        qs = qs.filter(user__email__iexact=email)
+    if phone:
+        qs = qs.filter(user__mobile__icontains=phone)
+    if reservation_id:
+        if reservation_id.isdigit():
+            qs = qs.filter(Q(id=int(reservation_id)) | Q(ota_reservation_id__iexact=reservation_id))
+        else:
+            qs = qs.filter(ota_reservation_id__iexact=reservation_id)
+    if status == "available":
+        qs = qs.filter(canceled=False)
+    elif status == "canceled":
+        qs = qs.filter(canceled=True)
+
+    ordering_map = {
+        "latest": ("-check_in", "-id"),
+        "oldest": ("check_in", "id"),
+        "guest_asc": ("user__firstname", "user__lastname", "id"),
+        "guest_desc": ("-user__firstname", "-user__lastname", "-id"),
+        "reservation_desc": ("-id",),
+        "reservation_asc": ("id",),
+    }
+    qs = qs.order_by(*(ordering_map.get(ordering) or ordering_map["latest"]))
+    total = qs.count()
+    start = (page - 1) * limit
+    rows = list(
+        qs.values(
+            "id",
+            "ota_reservation_id",
+            "check_in",
+            "check_out",
+            "total_payment",
+            "actually_paid",
+            "canceled",
+            "room__room_name",
+            "room__room_number",
+            "platform__name",
+            "user__email",
+            "user__mobile",
+            "user__firstname",
+            "user__lastname",
+        )[start : start + limit]
+    )
+    results = [reservation_row_dict(row) for row in rows]
+    total_pages = max((total + limit - 1) // limit, 1)
+    return {"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": results}
+
+
+def format_room_label(*, room_number: str | None, room_name: str | None, room_id: int | None = None) -> str:
+    """Display label aligned with Stayline admin picker: ``102 · Standard Double Room``."""
+    number = (room_number or "").strip() or (str(room_id) if room_id is not None else "")
+    name = (room_name or "").strip()
+    if number and name:
+        return f"{number} · {name}"
+    return number or name or ""
+
+
+def list_active_rooms(*, q: str = "") -> list[dict[str, Any]]:
+    qs = Room.objects.filter(is_available=True).order_by("room_number", "room_name")
+    term = (q or "").strip()
+    if term:
+        qs = qs.filter(Q(room_name__icontains=term) | Q(room_number__icontains=term))
+    rows: list[dict[str, Any]] = []
+    for row in qs[:80]:
+        rate = row.websites_price_per_night
+        rows.append(
+            {
+                "id": row.id,
+                "room_name": row.room_name,
+                "room_number": row.room_number,
+                "label": format_room_label(room_number=row.room_number, room_name=row.room_name, room_id=row.id),
+                "websites_price_per_night": str(rate.quantize(TWO_PLACES)) if rate is not None else None,
+                "price_per_night": str(rate.quantize(TWO_PLACES)) if rate is not None else None,
+            }
+        )
+    return rows
+
+
+def list_booking_platforms() -> list[dict[str, Any]]:
+    return [
+        {"id": row.id, "name": row.name}
+        for row in Platform.objects.filter(is_active=True).order_by("name")
+    ]
+
+
+def resolve_walk_in_platform_id(platform_id: int | None = None) -> int:
+    """Reception desk reservations always use Walk-in source."""
+    if platform_id:
+        explicit = Platform.objects.filter(pk=platform_id, is_active=True).first()
+        if explicit is not None:
+            return int(explicit.id)
+    for label in ("Walk-in", "Walk in", "Walk-In"):
+        match = Platform.objects.filter(name__iexact=label, is_active=True).first()
+        if match is not None:
+            return int(match.id)
+    fuzzy = Platform.objects.filter(name__icontains="walk", is_active=True).order_by("name").first()
+    if fuzzy is not None:
+        return int(fuzzy.id)
+    raise ValueError("Walk-in booking source is not configured. Add an active 'Walk-in' platform in the database.")
+
+
+def _guest_user_type() -> UserType | None:
+    return (
+        UserType.objects.filter(type__iexact="Customer").first()
+        or UserType.objects.filter(type__icontains="customer").order_by("id").first()
+        or UserType.objects.order_by("id").first()
+    )
+
+
+def _normalize_guest_mobile(phone_country_code: str, phone_number: str) -> str | None:
+    """DB check: Mobile IS NULL OR matches ^\\+[0-9]{10,15}$ (see new_schema users_mobile_check)."""
+    raw = f"{(phone_country_code or '').strip()}{(phone_number or '').strip()}"
+    if not raw:
+        return None
+    candidate = raw if raw.startswith("+") else f"+{raw.lstrip('+')}"
+    candidate = candidate[:20]
+    return candidate if E164_MOBILE_RE.match(candidate) else None
+
+
+def _staff_role_for_user(user: User) -> str:
+    profile = UsersProfile.objects.filter(user_id=user.id).first()
+    return (profile.role or "").strip().lower() if profile else ""
+
+
+def integrity_error_message(exc: IntegrityError) -> str:
+    raw = str(exc).lower()
+    if "users_mobile_check" in raw or ("mobile" in raw and "check" in raw):
+        return (
+            "Phone must be a full international number (e.g. +201234567890) or leave phone empty. "
+            "Country code alone is not valid."
+        )
+    if "users_email" in raw or ("email" in raw and "unique" in raw):
+        return "This email is already registered. Use another email or leave it blank for an auto-generated guest email."
+    if "users_username" in raw or ("username" in raw and "unique" in raw):
+        return "Could not assign a unique username for this guest. Try a different email or leave email blank."
+    if "uniq_reservation_ota_ref" in raw or "ota_reservation" in raw:
+        return "Duplicate reservation reference. Please try saving again."
+    if "auth_provider" in raw:
+        return "Invalid guest account metadata. Contact support if this persists."
+    return f"Could not save reservation: {str(exc)[:220]}"
+
+
+def create_walk_in_reservation(
+    *,
+    firstname: str,
+    lastname: str,
+    phone_country_code: str,
+    phone_number: str,
+    room_id: int,
+    check_in: date,
+    check_out: date,
+    currency_code: str,
+    total_amount: Decimal,
+    platform_id: int | None = None,
+    guest_email: str | None = None,
+    notes: str | None = None,
+) -> Reservation:
+    if check_out <= check_in:
+        raise ValueError("Check-out must be after check-in.")
+    if total_amount <= 0:
+        raise ValueError("Total amount must be greater than zero.")
+    room = Room.objects.filter(pk=room_id, is_available=True).first()
+    if room is None:
+        raise ValueError("Selected room is not available.")
+    code = currency_code.upper().strip()[:10]
+    if not Currency.objects.filter(code=code, is_active=True).exists():
+        raise ValueError("Unknown or inactive currency code.")
+
+    user_type = _guest_user_type()
+    if user_type is None:
+        raise ValueError("No user type configured in the database.")
+
+    mobile = _normalize_guest_mobile(phone_country_code, phone_number)
+    email = (guest_email or "").strip()[:255] or None
+    if not email:
+        token = secrets.token_hex(4)
+        email = f"walkin.{token}@skyline.local"
+        while User.objects.filter(email__iexact=email).exists():
+            token = secrets.token_hex(4)
+            email = f"walkin.{token}@skyline.local"
+
+    now = timezone.now()
+    walk_in_platform_id = resolve_walk_in_platform_id(platform_id)
+    platform = Platform.objects.filter(pk=walk_in_platform_id, is_active=True).first()
+    if platform is None:
+        raise ValueError("Walk-in booking source is not available.")
+
+    note_text = (notes or "").strip() or None
+    walk_in_ref = _allocate_walk_in_reference()
+    policy_rate = Decimal("1.00")
+
+    with db_transaction.atomic():
+        guest = User.objects.filter(email__iexact=email).first()
+        if guest is None:
+            staff_role = ""
+        else:
+            staff_role = _staff_role_for_user(guest)
+            if staff_role and staff_role not in ("guest", "customer", ""):
+                raise ValueError("This email belongs to a staff account. Use another email or leave it blank.")
+
+        if guest is None:
+            unusable_password = make_password(secrets.token_urlsafe(32))
+            guest = User.objects.create(
+                firstname=firstname[:100],
+                lastname=lastname[:100],
+                email=email,
+                mobile=mobile,
+                user_type=user_type,
+                username=email[:150],
+                preferred_language="en",
+                is_active=True,
+                is_verified=True,
+                auth_provider="email",
+                product_announcement_opt_in=False,
+                password=unusable_password,
+                last_login=now,
+            )
+        else:
+            guest.firstname = firstname[:100]
+            guest.lastname = lastname[:100]
+            if mobile:
+                guest.mobile = mobile
+            guest.user_type = user_type
+            guest.save(update_fields=["firstname", "lastname", "mobile", "user_type"])
+
+        reservation = Reservation.objects.create(
+            user=guest,
+            room=room,
+            platform=platform,
+            creation_date=now,
+            check_in=check_in,
+            check_out=check_out,
+            notes=note_text,
+            total_payment=total_amount.quantize(TWO_PLACES),
+            actually_paid=Decimal("0.00"),
+            confirmed=False,
+            canceled=False,
+            hold=False,
+            cancelation_policy_rate=policy_rate,
+            created_at=now,
+            updated_at=now,
+            ota_source="walk_in",
+            ota_reservation_id=walk_in_ref,
+        )
+    return reservation
+
+
+def hidden_transaction_ids() -> set[int]:
+    return set(
+        ReceptionistTransactionMeta.objects.filter(is_hidden=True).values_list("transaction_log_id", flat=True)
+    )
+
+
+def hide_transaction_from_receptionist(*, transaction_log_id: int, reason: str) -> ReceptionistTransactionMeta:
+    reason = (reason or "").strip()
+    if len(reason) < 10:
+        raise ValueError("A hide reason of at least 10 characters is required.")
+    meta, _ = ReceptionistTransactionMeta.objects.get_or_create(transaction_log_id=transaction_log_id)
+    meta.is_hidden = True
+    meta.hidden_reason = reason[:2000]
+    meta.save(update_fields=["is_hidden", "hidden_reason", "updated_at"])
+    return meta
+
+
+def transaction_reference_time(txn: TransactionsLog) -> datetime | None:
+    """Use processed time first — matches Payment History UI and legacy rows."""
+    return txn.processed_at or txn.creation_date
+
+
+def receptionist_within_edit_window(txn: TransactionsLog) -> bool:
+    ref = transaction_reference_time(txn)
+    if ref is None:
+        return False
+    if timezone.is_naive(ref):
+        ref = timezone.make_aware(ref, timezone.get_current_timezone())
+    return timezone.now() - ref <= timedelta(minutes=EDIT_WINDOW_MINUTES)
+
+
+def _parse_range(
+    *,
+    range_type: str,
+    start_date: date | None,
+    end_date: date | None,
+) -> tuple[datetime, datetime]:
+    today = timezone.localdate()
+    rt = (range_type or "daily").lower()
+    if rt == "custom" and start_date and end_date:
+        start = timezone.make_aware(datetime.combine(start_date, datetime.min.time()))
+        end = timezone.make_aware(datetime.combine(end_date, datetime.max.time()))
+        return start, end
+    if rt == "weekly":
+        start_d = today - timedelta(days=today.weekday())
+        end_d = start_d + timedelta(days=6)
+    elif rt == "monthly":
+        start_d = today.replace(day=1)
+        if today.month == 12:
+            end_d = today.replace(year=today.year + 1, month=1, day=1) - timedelta(days=1)
+        else:
+            end_d = today.replace(month=today.month + 1, day=1) - timedelta(days=1)
+    elif rt == "yearly":
+        start_d = today.replace(month=1, day=1)
+        end_d = today.replace(month=12, day=31)
+    else:
+        start_d = end_d = today
+    start = timezone.make_aware(datetime.combine(start_d, datetime.min.time()))
+    end = timezone.make_aware(datetime.combine(end_d, datetime.max.time()))
+    return start, end
+
+
+def payment_collection_stats(
+    *,
+    range_type: str = "daily",
+    start_date: date | None = None,
+    end_date: date | None = None,
+    receptionist_user_id: int | None = None,
+) -> dict[str, Any]:
+    start_dt, end_dt = _parse_range(range_type=range_type, start_date=start_date, end_date=end_date)
+    hidden = hidden_transaction_ids()
+
+    qs = TransactionsLog.objects.filter(
+        processed_at__gte=start_dt,
+        processed_at__lte=end_dt,
+        transaction_status__iexact="completed",
+    ).exclude(id__in=hidden)
+    if receptionist_user_id:
+        qs = qs.filter(processed_by=receptionist_user_id)
+
+    cash_by_currency: dict[str, Decimal] = {}
+    cash_egp_total = Decimal("0")
+    instapay_egp = Decimal("0")
+    visa_egp = Decimal("0")
+    other_egp_total = Decimal("0")
+    other_rows: list[dict[str, str]] = []
+    total_egp = Decimal("0")
+
+    for txn in qs.iterator():
+        method = normalize_payment_method(txn.payment_method or "")
+        amount = Decimal(str(txn.amount))
+        meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
+        rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+        code = (rc.get("code") or "EGP").upper()
+        try:
+            rate = Decimal(str(rc.get("rate") or "1"))
+        except Exception:
+            rate = Decimal("1")
+        amount_egp = (amount * rate).quantize(TWO_PLACES)
+
+        if method == "Cash":
+            cash_by_currency[code] = cash_by_currency.get(code, Decimal("0")) + amount
+            cash_egp_total += amount_egp
+            total_egp += amount_egp
+        elif method == "Instapay":
+            instapay_egp += amount
+            total_egp += amount_egp
+        elif method == "Visa":
+            visa_egp += amount
+            total_egp += amount_egp
+        elif method == "Other":
+            other_egp_total += amount_egp
+            other_rows.append(
+                {
+                    "currency": code,
+                    "amount": str(amount),
+                    "notes": (txn.notes or "")[:200],
+                    "amount_egp": str(amount_egp),
+                }
+            )
+            total_egp += amount_egp
+
+    today = timezone.localdate()
+    target_qs = filter_current_stay(Reservation.objects.filter(canceled=False))
+    target_total = target_qs.aggregate(total=Sum("total_payment"))["total"] or Decimal("0")
+    target_total = Decimal(str(target_total)).quantize(TWO_PLACES)
+    collected = total_egp.quantize(TWO_PLACES)
+    progress_pct = float((collected / target_total * 100) if target_total > 0 else 0)
+
+    cash_breakdown = [f"{code} {amt}" for code, amt in sorted(cash_by_currency.items())]
+
+    return {
+        "range_type": range_type,
+        "start_date": start_dt.date().isoformat(),
+        "end_date": end_dt.date().isoformat(),
+        "target_amount": str(target_total),
+        "collected_amount_egp": str(collected),
+        "progress_percent": round(min(progress_pct, 100.0), 2),
+        "cash_breakdown": cash_breakdown,
+        "cash_by_currency": {k: str(v) for k, v in cash_by_currency.items()},
+        "cash_egp_total": str(cash_egp_total.quantize(TWO_PLACES)),
+        "instapay_egp": str(instapay_egp.quantize(TWO_PLACES)),
+        "visa_egp": str(visa_egp.quantize(TWO_PLACES)),
+        "other_egp_total": str(other_egp_total.quantize(TWO_PLACES)),
+        "other_rows": other_rows,
+        "transaction_count": qs.count(),
+        "active_reservation_count": target_qs.count(),
+    }
