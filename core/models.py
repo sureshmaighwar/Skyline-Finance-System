@@ -445,3 +445,17 @@ class SecurityAuditLog(models.Model):
     def delete(self, *args, **kwargs):  # type: ignore[no-untyped-def]
         """Prevent deletion (append-only)."""
         raise NotImplementedError("SecurityAuditLog rows are append-only.")
+
+
+class ReceptionistTransactionMeta(models.Model):
+    """Soft-hide receptionist payments without altering legacy transactions_log."""
+
+    transaction_log_id = models.BigIntegerField(unique=True, db_index=True)
+    is_hidden = models.BooleanField(default=False)
+    hidden_reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_receptionisttransactionmeta"

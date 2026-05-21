@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from core.models import Currency, DetailedTransactionLog, PaymentClearance, SecurityAuditLog
+from core.models import Currency, DetailedTransactionLog, PaymentClearance, ReceptionistTransactionMeta, SecurityAuditLog
 
 
 @admin.register(SecurityAuditLog)
@@ -19,6 +19,14 @@ class SecurityAuditLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):  # type: ignore[no-untyped-def]
         return False
+
+
+@admin.register(ReceptionistTransactionMeta)
+class ReceptionistTransactionMetaAdmin(admin.ModelAdmin):
+    list_display = ("transaction_log_id", "is_hidden", "created_at", "updated_at")
+    list_filter = ("is_hidden",)
+    search_fields = ("transaction_log_id", "hidden_reason")
+    readonly_fields = ("created_at", "updated_at")
 
 
 admin.site.register(Currency)
