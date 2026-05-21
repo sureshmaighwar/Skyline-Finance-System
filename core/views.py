@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import re
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO, StringIO
 
@@ -61,11 +61,13 @@ from core.serializers import (
     PaymentDeleteSerializer,
     PaymentTotalsQuerySerializer,
     PaymentUpdateSerializer,
+    CreateReservationSerializer,
+    HideTransactionSerializer,
     ReceptionistTransactionSerializer,
     ResetPasswordSerializer,
     SplitRowSerializer,
 )
-from core import services
+from core import reception_services, services
 from core.audit import write_audit
 from core.auth_cookies import attach_jwt_cookies, clear_jwt_cookies
 from core.login_security import clear_login_failures, is_account_locked, record_login_failure
@@ -374,6 +376,157 @@ class ReservationSearchView(APIView):
         return ok({"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": results})
 
 
+class CurrentStayReservationsView(APIView):
+    permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
+
+    def get(self, request: Request) -> Response:
+        q = (request.query_params.get("q") or "").strip()
+        email = (request.query_params.get("email") or "").strip()
+        phone = (request.query_params.get("phone") or "").strip()
+        reservation_id = (request.query_params.get("reservation_id") or "").strip()
+        status = (request.query_params.get("status") or "available").strip().lower()
+        ordering = (request.query_params.get("ordering") or "latest").strip().lower()
+        try:
+            page = max(int(request.query_params.get("page") or 1), 1)
+        except ValueError:
+            page = 1
+        try:
+            limit = min(max(int(request.query_params.get("limit") or 20), 1), 100)
+        except ValueError:
+            limit = 20
+        payload = reception_services.list_reservations(
+            q=q,
+            email=email,
+            phone=phone,
+            reservation_id=reservation_id,
+            status=status,
+            ordering=ordering,
+            page=page,
+            limit=limit,
+            current_stay_only=True,
+        )
+        return ok(payload)
+
+
+class CreateReservationView(APIView):
+    permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
+
+    def post(self, request: Request) -> Response:
+        ser = CreateReservationSerializer(data=request.data)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
+        data = ser.validated_data
+        try:
+            reservation = reception_services.create_walk_in_reservation(
+                firstname=str(data["firstname"]),
+                lastname=str(data["lastname"]),
+                phone_country_code=str(data.get("phone_country_code") or ""),
+                phone_number=str(data.get("phone_number") or ""),
+                room_id=int(data["room_id"]),
+                check_in=data["check_in"],
+                check_out=data["check_out"],
+                currency_code=str(data["currency"]),
+                total_amount=Decimal(str(data["total_amount"])),
+                platform_id=data.get("platform_id"),
+                guest_email=str(data.get("guest_email") or "").strip() or None,
+                notes=str(data.get("notes") or "").strip() or None,
+            )
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+        except IntegrityError as exc:
+            return fail(
+                "validation_error",
+                reception_services.integrity_error_message(exc),
+                status=400,
+                details={"detail": str(exc)[:300]} if settings.DEBUG else {},
+            )
+        reservation = Reservation.objects.select_related("user", "room", "platform").get(pk=reservation.pk)
+        return ok(
+            reception_services.serialize_reservation_instance(reservation),
+            message="Reservation created successfully.",
+            status=201,
+        )
+
+
+class RoomDropdownView(APIView):
+    permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
+
+    def get(self, request: Request) -> Response:
+        q = (request.query_params.get("q") or request.query_params.get("search") or "").strip()
+        return ok(reception_services.list_active_rooms(q=q))
+
+
+class PlatformDropdownView(APIView):
+    permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
+
+    def get(self, request: Request) -> Response:
+        return ok(reception_services.list_booking_platforms())
+
+
+class PaymentCollectionStatsView(APIView):
+    permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
+
+    def get(self, request: Request) -> Response:
+        range_type = (request.query_params.get("range_type") or "daily").strip().lower()
+        start_raw = (request.query_params.get("start_date") or "").strip()
+        end_raw = (request.query_params.get("end_date") or "").strip()
+        start_date = end_date = None
+        if start_raw:
+            try:
+                start_date = date.fromisoformat(start_raw)
+            except ValueError:
+                return fail("validation_error", "Invalid start_date.", status=400)
+        if end_raw:
+            try:
+                end_date = date.fromisoformat(end_raw)
+            except ValueError:
+                return fail("validation_error", "Invalid end_date.", status=400)
+        receptionist_id = request.user.id if request.user.effective_role == "receptionist" else None
+        head_id = request.query_params.get("receptionist_id")
+        if head_id and request.user.effective_role in ("accounting_team", "accounting_head", "admin"):
+            try:
+                receptionist_id = int(head_id)
+            except ValueError:
+                pass
+        stats = reception_services.payment_collection_stats(
+            range_type=range_type,
+            start_date=start_date,
+            end_date=end_date,
+            receptionist_user_id=receptionist_id,
+        )
+        return ok(stats)
+
+
+class HideTransactionView(APIView):
+    permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
+
+    def patch(self, request: Request, transaction_id: int) -> Response:
+        try:
+            txn = TransactionsLog.objects.select_related("reservation", "transaction_type").get(pk=transaction_id)
+        except TransactionsLog.DoesNotExist:
+            return fail("not_found", "Payment transaction not found.", status=404)
+        if request.user.effective_role == "receptionist":
+            actor_email = (request.user.email or "").strip().lower()
+            created_by = (txn.created_by or "").strip().lower()
+            if txn.processed_by != request.user.id and actor_email != created_by:
+                return fail("forbidden", "You cannot hide this payment.", status=403)
+            if not reception_services.receptionist_within_edit_window(txn):
+                return fail("forbidden", "Payments can only be hidden within 30 minutes of creation.", status=403)
+        ser = HideTransactionSerializer(data=request.data)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
+        try:
+            reception_services.hide_transaction_from_receptionist(
+                transaction_log_id=txn.id,
+                reason=ser.validated_data["reason"],
+            )
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+        detail = services.serialize_transaction_detail(txn)
+        detail.update(reception_services.enrich_payment_row(txn, actor_role=request.user.effective_role, hidden_ids={txn.id}))
+        return ok(detail, message="Payment hidden from receptionist view.")
+
+
 class ReceptionistTransactionCreateView(APIView):
     permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
 
@@ -626,10 +779,14 @@ class MyTransactionsView(APIView):
         except ValueError:
             limit = 20
 
+        role = request.user.effective_role
+        hidden = reception_services.hidden_transaction_ids()
         qs = (
             TransactionsLog.objects.filter(Q(processed_by=uid) | Q(created_by=email))
-            .select_related("reservation", "transaction_type")
+            .select_related("reservation", "reservation__room", "transaction_type")
         )
+        if role == "receptionist":
+            qs = qs.exclude(id__in=hidden)
         if reservation_id.isdigit():
             qs = qs.filter(reservation_id=int(reservation_id))
         if status_filter:
@@ -673,21 +830,21 @@ class MyTransactionsView(APIView):
             meta = t.gateway_response if isinstance(t.gateway_response, dict) else {}
             rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
             clearance = clearance_map.get(t.id)
-            rows.append(
-                {
-                    "id": t.id,
-                    "reservation_id": t.reservation_id,
-                    "amount": str(t.amount),
-                    "currency_code": rc.get("code"),
-                    "currency_rate": rc.get("rate"),
-                    "payment_method": t.payment_method,
-                    "transaction_type": t.transaction_type.type if t.transaction_type_id else None,
-                    "processed_at": t.processed_at.isoformat() if t.processed_at else None,
-                    "transaction_status": t.transaction_status,
-                    "notes": t.notes or "",
-                    "clearance": services.serialize_payment_clearance_row(t, clearance)["clearance"] if clearance else None,
-                }
-            )
+            row = {
+                "id": t.id,
+                "reservation_id": t.reservation_id,
+                "amount": str(t.amount),
+                "currency_code": rc.get("code"),
+                "currency_rate": rc.get("rate"),
+                "payment_method": t.payment_method,
+                "transaction_type": t.transaction_type.type if t.transaction_type_id else None,
+                "processed_at": t.processed_at.isoformat() if t.processed_at else None,
+                "transaction_status": t.transaction_status,
+                "notes": t.notes or "",
+                "clearance": services.serialize_payment_clearance_row(t, clearance)["clearance"] if clearance else None,
+            }
+            row.update(reception_services.enrich_payment_row(t, actor_role=role, hidden_ids=hidden))
+            rows.append(row)
         total_pages = max((total + limit - 1) // limit, 1)
         return ok({"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": rows})
 

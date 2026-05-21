@@ -76,6 +76,44 @@ class ReceptionistTransactionSerializer(serializers.Serializer):
     def validate_reason(self, value: str) -> str:
         return strip_html_tags(value)
 
+    def validate(self, attrs: dict) -> dict:
+        from core import reception_services
+
+        reception_services.validate_reception_payment_rules(
+            payment_method=str(attrs.get("transaction_type") or ""),
+            currency_code=str(attrs.get("currency_code") or ""),
+            notes=str(attrs.get("notes") or ""),
+        )
+        return attrs
+
+
+class CreateReservationSerializer(serializers.Serializer):
+    firstname = serializers.CharField(max_length=100)
+    lastname = serializers.CharField(max_length=100)
+    phone_country_code = serializers.CharField(max_length=8, required=False, allow_blank=True, default="")
+    phone_number = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    room_id = serializers.IntegerField()
+    check_in = serializers.DateField()
+    check_out = serializers.DateField()
+    currency = serializers.CharField(max_length=10)
+    total_amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    platform_id = serializers.IntegerField(required=False, allow_null=True)
+    guest_email = serializers.EmailField(required=False, allow_blank=True, default="")
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_firstname(self, value: str) -> str:
+        return strip_html_tags(value)
+
+    def validate_lastname(self, value: str) -> str:
+        return strip_html_tags(value)
+
+
+class HideTransactionSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=10, trim_whitespace=True)
+
+    def validate_reason(self, value: str) -> str:
+        return strip_html_tags(value)
+
 
 class DropdownUserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
