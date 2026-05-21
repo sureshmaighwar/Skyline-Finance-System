@@ -133,3 +133,5 @@ Short, sequence-based log of commands used on this codebase.
 [064] Map repo to X: subst before git when path apostrophe breaks PowerShell wrappers; layered commits via C:\\PROGRA~1\\Git\\cmd\\git.exe and -F .git_tmp_msg.txt; pushed main upstream.
 
 [065] `pip install -r requirements.txt && python manage.py migrate` — SecurityAuditLog migration, SimpleJWT blacklist, Argon2; review `DOCS/SECURITY-GUIDE.md`.
+
+[066] `.venv\Scripts\python.exe manage.py migrate core` — Apply `0007_receptionist_transaction_meta` (`core_receptionisttransactionmeta` for receptionist soft-hide). Then `npm --prefix frontend run build` for receptionist dashboard (current-stay list, new reservation modal, payment collection stats, 30-minute edit/hide).

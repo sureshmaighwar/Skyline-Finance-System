@@ -48,9 +48,15 @@ Login success `data` includes `access`, `refresh`, and `user` (id, names, email,
 
 ## Reservations
 
-| Method | Path | Query | Permission |
-|--------|------|-------|------------|
+| Method | Path | Query / body | Permission |
+|--------|------|--------------|------------|
 | `GET` | `/api/reservations/search/` | At least one of: `email`, `phone`, `reservation_id` | Receptionist+ |
+| `GET` | `/api/reservations/current-stay/` | `page`, `limit`, optional `q` (name/phone/reservation id) | Receptionist+ |
+| `POST` | `/api/reservations/create/` | `{ firstname, lastname, room_id, platform_id, check_in, check_out, currency, total_amount, phone_country_code?, phone_number?, guest_email?, notes? }` | Receptionist+ |
+| `GET` | `/api/rooms/dropdown/` | Optional `q` or `search` — room search; labels like `102 · Standard Double Room` | Receptionist+ |
+| `GET` | `/api/platforms/dropdown/` | Active booking sources (chips in new reservation modal) | Receptionist+ |
+
+**Current stay:** `check_in <= today` and `check_out >= today`.
 
 ---
 
@@ -59,9 +65,17 @@ Login success `data` includes `access`, `refresh`, and `user` (id, names, email,
 | Method | Path | Notes | Permission |
 |--------|------|-------|--------------|
 | `POST` | `/api/transactions/receptionist/` | Create payment against reservation | Receptionist+ |
+| `PATCH` | `/api/transactions/<id>/` | Edit payment (receptionist: within 30 minutes) | Receptionist+ / accounting |
+| `PATCH` | `/api/transactions/<id>/hide/` | Body: `{ reason }` — soft-hide via `core_receptionisttransactionmeta` (receptionist, 30 min) | Receptionist+ |
+| `DELETE` | `/api/transactions/<id>/` | Receptionist: same soft-hide; accounting: marks legacy row deleted | Receptionist+ / accounting |
+| `GET` | `/api/transactions/collection-stats/` | Query: `range_type` (`daily` \| `weekly` \| `monthly` \| `yearly` \| `custom`), optional `start_date`, `end_date` | Receptionist+ |
 | `GET` | `/api/transactions/` | Paginated list (`page`, `limit`, optional `date_from`, `date_to`, `reservation_id`) | Accounting team+ |
-| `GET` | `/api/transactions/mine/` | Own created transactions | Receptionist+ |
+| `GET` | `/api/transactions/mine/` | Own created transactions (hidden rows excluded for receptionist) | Receptionist+ |
 | `GET` | `/api/transactions/export.csv` | CSV download | Accounting team+ |
+
+**Reception payment rules:** Instapay and Visa require currency `EGP`. Other requires non-empty `notes`. Negative amounts are allowed for balancing; zero is rejected.
+
+**Collection stats:** Aggregates cash by currency, Instapay/Visa in EGP, Other with notes; includes today's target (`sum(total_payment)` for current-stay reservations).
 
 ---
 
