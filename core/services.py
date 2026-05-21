@@ -253,7 +253,7 @@ def serialize_payment_clearance_row(txn: TransactionsLog, clearance: PaymentClea
         "reservation_id": txn.reservation_id,
         "amount": str(txn.amount),
         "payment_method": txn.payment_method,
-        "transaction_type": txn.transaction_type.type if txn.transaction_type_id else None,
+        "transaction_type": (txn.transaction_type.type if txn.transaction_type else None),
         "transaction_status": txn.transaction_status,
         "currency_code": rc.get("code"),
         "currency_rate": rc.get("rate"),
@@ -544,6 +544,7 @@ def toggle_payment_clearance(
     payer_id: int | None = None,
     payee_id: int | None = None,
     reason: str = "",
+    approval_date: date | None = None,
 ) -> PaymentClearance:
     role = actor.effective_role
     if role not in ("accounting_team", "accounting_head", "admin"):
@@ -556,17 +557,30 @@ def toggle_payment_clearance(
 
         if action == "check":
             if role == "accounting_team":
-                payer = get_active_user_for_role(int(payer_id or 0), ("receptionist",))
-                payee = get_active_user_for_role(int(payee_id or 0), ("accounting_team",))
-                payer_name = user_label(payer)[:150]
-                payee_name = user_label(payee)[:150]
                 if previous_status not in (PaymentClearance.PENDING_TEAM, PaymentClearance.REJECTED):
                     raise ValueError("Accounting Team can only clear pending or returned payments.")
+                payer_name = ""
+                payee_name = ""
+                if payer_id:
+                    payer = get_active_user_for_role(int(payer_id), ("receptionist",))
+                    payer_name = user_label(payer)[:150]
+                if payee_id:
+                    payee = get_active_user_for_role(int(payee_id), ("accounting_team",))
+                    payee_name = user_label(payee)[:150]
+                if not payer_name:
+                    txn = clearance.transaction_log
+                    payer_name = (txn.created_by or user_label(actor))[:150]
+                if not payee_name:
+                    payee_name = user_label(actor)[:150]
+                cleared_at = now
+                if approval_date:
+                    tz = timezone.get_current_timezone()
+                    cleared_at = timezone.make_aware(datetime.combine(approval_date, time(12, 0)), tz)
                 next_status = PaymentClearance.APPROVED_TEAM
                 clearance.cleared_by_team_id = actor.id
                 clearance.payer_name = payer_name
                 clearance.payee_name = payee_name
-                clearance.cleared_at = now
+                clearance.cleared_at = cleared_at
             else:
                 team_member = get_active_user_for_role(int(payee_id or 0), ("accounting_team",))
                 payer_name = clearance.payer_name

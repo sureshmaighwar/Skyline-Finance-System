@@ -30,6 +30,7 @@ from core.models import (
     PaymentClearance,
     Reservation,
     SecurityAuditLog,
+    SubTransaction,
     TransactionsLog,
     User,
     UsersProfile,
@@ -66,9 +67,13 @@ from core.serializers import (
     ReceptionistTransactionSerializer,
     ResetPasswordSerializer,
     SplitRowSerializer,
+    CustomRoomTotalQuerySerializer,
+    TransactionRateSerializer,
+    TransactionSplitSerializer,
 )
-from core import reception_services, services
+from core import accounting_services, reception_services, services
 from core.audit import write_audit
+from core.throttles import FinancialWritesThrottle
 from core.auth_cookies import attach_jwt_cookies, clear_jwt_cookies
 from core.login_security import clear_login_failures, is_account_locked, record_login_failure
 from core.utils import fail, ok
@@ -737,6 +742,9 @@ class PaymentTransactionDetailView(APIView):
             txn = self.get_object(transaction_id)
         except TransactionsLog.DoesNotExist:
             return fail("not_found", "Payment transaction not found.", status=404)
+        role = request.user.effective_role
+        if role in ("accounting_team", "accounting_head") and not accounting_services.accounting_within_edit_window(txn):
+            return fail("forbidden", "Edit/Delete expired. Contact Admin.", status=403)
         ser = PaymentUpdateSerializer(data=request.data, partial=True)
         if not ser.is_valid():
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
@@ -753,6 +761,9 @@ class PaymentTransactionDetailView(APIView):
             txn = self.get_object(transaction_id)
         except TransactionsLog.DoesNotExist:
             return fail("not_found", "Payment transaction not found.", status=404)
+        role = request.user.effective_role
+        if role in ("accounting_team", "accounting_head") and not accounting_services.accounting_within_edit_window(txn):
+            return fail("forbidden", "Edit/Delete expired. Contact Admin.", status=403)
         ser = PaymentDeleteSerializer(data=request.data)
         if not ser.is_valid():
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
@@ -872,7 +883,15 @@ class AccountingTeamDropdownView(APIView):
 
 def _payment_clearance_queryset(request: Request):
     role = request.user.effective_role
-    qs = TransactionsLog.objects.select_related("transaction_type").order_by("-processed_at", "-id")
+    qs = (
+        TransactionsLog.objects.select_related(
+            "transaction_type",
+            "reservation",
+            "reservation__room",
+            "accounting_rate",
+        )
+        .order_by("-processed_at", "-id")
+    )
 
     search = (request.query_params.get("q") or request.query_params.get("search") or "").strip()
     if search:
@@ -944,7 +963,9 @@ def _payment_clearance_queryset(request: Request):
         elif role == "accounting_head":
             queue = "head_pending"
 
-    if queue in workflow_queues:
+    if queue == "all":
+        pass
+    elif queue in workflow_queues:
         qs = qs.filter(clearance_records__clearance_status__in=workflow_queues[queue])
         if queue == "head_pending":
             qs = qs.filter(
@@ -993,14 +1014,28 @@ def _payment_clearance_queryset(request: Request):
     ordering_map = {
         "processed_desc": ("-processed_at", "-id"),
         "processed_asc": ("processed_at", "id"),
+        "transaction_desc": ("-id",),
+        "transaction_asc": ("id",),
         "amount_desc": ("-amount", "-id"),
         "amount_asc": ("amount", "id"),
         "reservation_desc": ("-reservation_id", "-id"),
         "reservation_asc": ("reservation_id", "id"),
-        "status_asc": ("clearance_records__clearance_status", "-processed_at"),
-        "status_desc": ("-clearance_records__clearance_status", "-processed_at"),
+        "room_desc": ("-reservation__room__room_number", "-id"),
+        "room_asc": ("reservation__room__room_number", "id"),
+        "check_in_desc": ("-reservation__check_in", "-id"),
+        "check_in_asc": ("reservation__check_in", "id"),
+        "check_out_desc": ("-reservation__check_out", "-id"),
+        "check_out_asc": ("reservation__check_out", "id"),
         "method_asc": ("payment_method", "-processed_at"),
         "method_desc": ("-payment_method", "-processed_at"),
+        "currency_asc": ("payment_method", "-processed_at"),
+        "currency_desc": ("-payment_method", "-processed_at"),
+        "status_asc": ("transaction_status", "-processed_at"),
+        "status_desc": ("-transaction_status", "-processed_at"),
+        "completion_asc": ("transaction_status", "-processed_at"),
+        "completion_desc": ("-transaction_status", "-processed_at"),
+        "paid_asc": ("reservation__actually_paid", "-processed_at"),
+        "paid_desc": ("-reservation__actually_paid", "-processed_at"),
     }
     return qs.order_by(*(ordering_map.get(ordering) or ordering_map["processed_desc"])).distinct()
 
@@ -1088,7 +1123,11 @@ class PaymentClearanceListView(APIView):
         end = start + limit
         transactions = list(qs[start:end])
         clearance_map = services.ensure_payment_clearances(transactions)
-        rows = [services.serialize_payment_clearance_row(txn, clearance_map[txn.id]) for txn in transactions if txn.id in clearance_map]
+        rows = [
+            accounting_services.serialize_clearance_for_team(txn, clearance_map[txn.id])
+            for txn in transactions
+            if txn.id in clearance_map
+        ]
         total_pages = max((total + limit - 1) // limit, 1)
         return ok({"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": rows})
 
@@ -1102,6 +1141,16 @@ class PaymentClearanceToggleView(APIView):
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
         data = ser.validated_data
         try:
+            clearance_row = PaymentClearance.objects.select_related("transaction_log").get(pk=clearance_id)
+        except PaymentClearance.DoesNotExist:
+            return fail("not_found", "Payment clearance row not found.", status=404)
+        txn = clearance_row.transaction_log
+        if str(data["action"]) == "check" and request.user.effective_role == "accounting_team":
+            try:
+                accounting_services.validate_team_approve_clearance(txn)
+            except ValueError as exc:
+                return fail("validation_error", str(exc), status=400)
+        try:
             clearance = services.toggle_payment_clearance(
                 clearance_id=clearance_id,
                 actor=request.user,
@@ -1109,13 +1158,31 @@ class PaymentClearanceToggleView(APIView):
                 payer_id=data.get("payer_id"),
                 payee_id=data.get("payee_id"),
                 reason=str(data.get("reason") or ""),
+                approval_date=data.get("approval_date"),
             )
         except PaymentClearance.DoesNotExist:
             return fail("not_found", "Payment clearance row not found.", status=404)
         except ValueError as exc:
             return fail("validation_error", str(exc), status=400)
+        txn = clearance.transaction_log
+        if data["action"] == "check" and clearance.clearance_status == PaymentClearance.APPROVED_TEAM:
+            accounting_services.sync_subtransaction_clearance_status(
+                transaction_log_id=txn.id,
+                team_approved=True,
+            )
+        elif data["action"] == "uncheck" and clearance.clearance_status in (
+            PaymentClearance.PENDING_TEAM,
+            PaymentClearance.REJECTED,
+        ):
+            accounting_services.sync_subtransaction_clearance_status(
+                transaction_log_id=txn.id,
+                team_approved=False,
+            )
         return ok(
-            {"clearance": services.serialize_payment_clearance_row(clearance.transaction_log, clearance)["clearance"]},
+            {
+                "clearance": accounting_services.serialize_clearance_for_team(txn, clearance)["clearance"],
+                "row": accounting_services.serialize_clearance_for_team(txn, clearance),
+            },
             message="Payment clearance updated successfully",
         )
 
@@ -1133,6 +1200,9 @@ class PaymentClearanceBulkToggleView(APIView):
         seen_ids = list(dict.fromkeys(data["clearance_ids"]))
         for clearance_id in seen_ids:
             try:
+                if str(data["action"]) == "check" and request.user.effective_role == "accounting_team":
+                    pre = PaymentClearance.objects.select_related("transaction_log").get(pk=clearance_id)
+                    accounting_services.validate_team_approve_clearance(pre.transaction_log)
                 clearance = services.toggle_payment_clearance(
                     clearance_id=clearance_id,
                     actor=request.user,
@@ -1559,14 +1629,222 @@ class PaymentTotalsReportView(APIView):
         if not ser.is_valid():
             return fail("validation_error", "Invalid query parameters", status=400, details=ser.errors)
         data = ser.validated_data
-        return ok(
-            services.payment_totals(
+        try:
+            payload = accounting_services.payment_totals_enriched(
                 range_type=str(data.get("range_type") or "daily"),
                 start_date=data.get("start_date"),
                 end_date=data.get("end_date"),
                 clearance_status=data.get("clearance_status"),
             )
+        except Exception as exc:
+            return fail("server_error", f"Could not compute payment totals: {exc}", status=500)
+        return ok(payload)
+
+
+class TransactionRateUpdateView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def patch(self, request: Request, transaction_id: int) -> Response:
+        ser = TransactionRateSerializer(data=request.data)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid rate", status=400, details=ser.errors)
+        try:
+            txn = TransactionsLog.objects.select_related("accounting_rate").get(pk=transaction_id)
+        except TransactionsLog.DoesNotExist:
+            return fail("not_found", "Transaction not found.", status=404)
+        try:
+            row = accounting_services.upsert_transaction_rate(
+                txn=txn,
+                rate=ser.validated_data["rate"],
+                actor=request.user,
+                request=request,
+            )
+        except PermissionError as exc:
+            return fail("forbidden", str(exc), status=403)
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+        txn.refresh_from_db()
+        return ok(
+            {
+                "transaction_id": txn.id,
+                "rate": str(row.rate),
+                "amount_egp": str(accounting_services.amount_egp(txn)),
+                "currency_code": accounting_services.effective_currency_code(txn),
+            },
+            message="Conversion rate updated.",
         )
+
+
+class TransactionSplitCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def get(self, request: Request, transaction_id: int) -> Response:
+        try:
+            return ok(accounting_services.get_split_context(transaction_id))
+        except TransactionsLog.DoesNotExist:
+            return fail("not_found", "Transaction not found.", status=404)
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+
+    def post(self, request: Request, transaction_id: int) -> Response:
+        ser = TransactionSplitSerializer(data=request.data)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid split payload", status=400, details=ser.errors)
+        try:
+            parent = TransactionsLog.objects.select_related(
+                "reservation",
+                "reservation__room",
+                "accounting_rate",
+                "transaction_type",
+            ).get(pk=transaction_id)
+        except TransactionsLog.DoesNotExist:
+            return fail("not_found", "Transaction not found.", status=404)
+        data = ser.validated_data
+        try:
+            created, unsettled = accounting_services.split_transaction(
+                parent=parent,
+                actor=request.user,
+                mode=str(data["mode"]),
+                manual_splits=data.get("manual_splits"),
+                replace_existing=bool(data.get("replace_existing")),
+                request=request,
+            )
+        except PermissionError as exc:
+            return fail("forbidden", str(exc), status=403)
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+        except Exception as exc:
+            import logging
+
+            from django.db import IntegrityError
+
+            logging.getLogger(__name__).exception("split_transaction failed for %s", transaction_id)
+            if isinstance(exc, IntegrityError):
+                return fail(
+                    "validation_error",
+                    "Could not save split (database constraint). Sub-transactions may already exist — refresh and try again.",
+                    status=400,
+                )
+            return fail("server_error", str(exc) or "Split failed.", status=500)
+        parent = TransactionsLog.objects.select_related(
+            "reservation",
+            "reservation__room",
+            "accounting_rate",
+            "transaction_type",
+        ).get(pk=parent.pk)
+        clearance_map = services.ensure_payment_clearances([parent])
+        clearance = clearance_map.get(parent.id)
+        if clearance is None:
+            return fail("server_error", "Could not load clearance row after split.", status=500)
+        return ok(
+            {
+                "sub_transactions": [accounting_services.serialize_sub_transaction(s) for s in created],
+                "unsettled_egp": str(unsettled),
+                "split_context": accounting_services.get_split_context(parent.id),
+                "row": accounting_services.serialize_clearance_for_team(parent, clearance),
+            },
+            message="Sub-transaction(s) added.",
+            status=201,
+        )
+
+
+class SubTransactionsListView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request, transaction_id: int) -> Response:
+        try:
+            return ok(accounting_services.get_sub_transactions_payload(transaction_id))
+        except TransactionsLog.DoesNotExist:
+            return fail("not_found", "Transaction not found.", status=404)
+
+
+class SubTransactionDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def patch(self, request: Request, sub_id: int) -> Response:
+        from core.serializers import SubTransactionUpdateSerializer
+
+        ser = SubTransactionUpdateSerializer(data=request.data)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid sub-transaction payload", status=400, details=ser.errors)
+        data = ser.validated_data
+        try:
+            st = accounting_services.update_sub_transaction(
+                sub_id=sub_id,
+                actor=request.user,
+                split_date=data.get("split_date"),
+                amount_egp=data.get("amount_egp"),
+                request=request,
+            )
+            parent = TransactionsLog.objects.select_related(
+                "reservation", "reservation__room", "transaction_type", "accounting_rate"
+            ).get(pk=st.parent_transaction_log_id)
+            payload = accounting_services.get_sub_transactions_payload(parent.id)
+            return ok(
+                {
+                    "sub_transaction": accounting_services.serialize_sub_transaction(st),
+                    "parent_id": parent.id,
+                    "sub_transactions": payload["sub_transactions"],
+                },
+                message="Sub-transaction updated.",
+            )
+        except SubTransaction.DoesNotExist:
+            return fail("not_found", "Sub-transaction not found.", status=404)
+        except PermissionError as exc:
+            return fail("forbidden", str(exc), status=403)
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+
+    def delete(self, request: Request, sub_id: int) -> Response:
+        try:
+            st = SubTransaction.objects.select_related("parent_transaction_log").get(pk=sub_id)
+            parent_id = st.parent_transaction_log_id
+        except SubTransaction.DoesNotExist:
+            return fail("not_found", "Sub-transaction not found.", status=404)
+        try:
+            accounting_services.delete_sub_transaction(sub_id=sub_id, actor=request.user, request=request)
+            payload = accounting_services.get_sub_transactions_payload(parent_id)
+            return ok(
+                {"parent_id": parent_id, "sub_transactions": payload["sub_transactions"]},
+                message="Sub-transaction deleted.",
+            )
+        except PermissionError as exc:
+            return fail("forbidden", str(exc), status=403)
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+
+
+class CustomRoomTotalReportView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request) -> Response:
+        params = {
+            "room_id": request.query_params.get("room_id"),
+            "from_date": request.query_params.get("from") or request.query_params.get("from_date"),
+            "to_date": request.query_params.get("to") or request.query_params.get("to_date"),
+        }
+        if params["room_id"] in ("", None):
+            params["room_id"] = None
+        else:
+            try:
+                params["room_id"] = int(params["room_id"])
+            except (TypeError, ValueError):
+                return fail("validation_error", "room_id must be an integer.", status=400)
+        ser = CustomRoomTotalQuerySerializer(data=params)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid query", status=400, details=ser.errors)
+        try:
+            payload = accounting_services.custom_room_total(
+                room_id=ser.validated_data.get("room_id"),
+                date_from=ser.validated_data["from_date"],
+                date_to=ser.validated_data["to_date"],
+            )
+        except ValueError as exc:
+            return fail("validation_error", str(exc), status=400)
+        return ok(payload)
 
 
 def _ceo_clearance_queryset(request: Request, *, mode: str):

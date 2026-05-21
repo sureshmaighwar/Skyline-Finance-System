@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.contrib.auth.password_validation import validate_password
 
 from rest_framework import serializers
@@ -57,6 +59,81 @@ class SplitRowSerializer(serializers.Serializer):
     split_currency_rate = serializers.DecimalField(max_digits=10, decimal_places=4)
     split_type = serializers.CharField(max_length=50, default="general")
     description = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class TransactionRateSerializer(serializers.Serializer):
+    rate = serializers.DecimalField(max_digits=18, decimal_places=10)
+
+    def validate_rate(self, value) -> Decimal:
+        from decimal import Decimal
+
+        from core.accounting_services import validate_rate
+
+        return validate_rate(Decimal(str(value)))
+
+
+class TransactionSplitSerializer(serializers.Serializer):
+    mode = serializers.ChoiceField(choices=("auto", "manual"))
+    replace_existing = serializers.BooleanField(required=False, default=False)
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    date = serializers.DateField(required=False)
+    splits = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        allow_empty=True,
+    )
+
+    def validate(self, attrs: dict) -> dict:
+        from decimal import Decimal
+
+        from core.accounting_services import MAX_AMOUNT_EGP
+
+        mode = attrs.get("mode")
+        if mode == "manual":
+            splits = attrs.get("splits")
+            if splits:
+                attrs["manual_splits"] = splits
+            elif attrs.get("date") is not None and attrs.get("amount") is not None:
+                amt = Decimal(str(attrs["amount"]))
+                if amt <= 0:
+                    raise serializers.ValidationError({"amount": "Amount must be greater than zero."})
+                if amt > MAX_AMOUNT_EGP:
+                    raise serializers.ValidationError({"amount": "Amount exceeds 10M EGP limit."})
+                attrs["manual_splits"] = [{"date": attrs["date"].isoformat(), "amount": str(amt)}]
+            else:
+                raise serializers.ValidationError("Manual split requires splits[] or date + amount.")
+        return attrs
+
+
+class SubTransactionUpdateSerializer(serializers.Serializer):
+    split_date = serializers.DateField(required=False)
+    amount_egp = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+
+    def validate(self, attrs: dict) -> dict:
+        if not attrs.get("split_date") and attrs.get("amount_egp") is None:
+            raise serializers.ValidationError("Provide split_date and/or amount_egp to update.")
+        return attrs
+
+
+class CustomRoomTotalQuerySerializer(serializers.Serializer):
+    room_id = serializers.IntegerField(required=False, allow_null=True)
+    from_date = serializers.DateField(required=False)
+    to_date = serializers.DateField(required=False)
+
+    def validate(self, attrs: dict) -> dict:
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        start = attrs.get("from_date") or today
+        end = attrs.get("to_date") or start
+        min_allowed = today - timedelta(days=365 * 2)
+        if start < min_allowed or end < min_allowed:
+            raise serializers.ValidationError("Date range is limited to the past 2 years.")
+        if end < start:
+            raise serializers.ValidationError("End date must be on or after start date.")
+        attrs["from_date"] = start
+        attrs["to_date"] = end
+        return attrs
 
 
 class ReceptionistTransactionSerializer(serializers.Serializer):
@@ -144,12 +221,11 @@ class PaymentClearanceToggleSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=("check", "uncheck"))
     payer_id = serializers.IntegerField(required=False)
     payee_id = serializers.IntegerField(required=False)
+    approval_date = serializers.DateField(required=False)
     reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
 
     def validate(self, attrs: dict) -> dict:
         action = attrs.get("action")
-        if action == "check" and not attrs.get("payee_id"):
-            raise serializers.ValidationError("Payee is required when checking a payment.")
         if action == "uncheck" and len(str(attrs.get("reason") or "").strip()) < 10:
             raise serializers.ValidationError("A reversal reason of at least 10 characters is required.")
         return attrs
