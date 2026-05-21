@@ -33,6 +33,20 @@ const api = axios.create({
 api.defaults.xsrfCookieName = "csrftoken";
 api.defaults.xsrfHeaderName = "X-CSRFToken";
 
+let refreshInFlight: Promise<void> | null = null;
+
+function refreshAccessToken(): Promise<void> {
+  if (!refreshInFlight) {
+    refreshInFlight = api
+      .post("/api/auth/refresh/", {})
+      .then(() => undefined)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
@@ -51,7 +65,7 @@ api.interceptors.response.use(
       }
       original._retry = true;
       try {
-        await api.post("/api/auth/refresh/", {});
+        await refreshAccessToken();
         return api(original);
       } catch {
         try {

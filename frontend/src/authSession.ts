@@ -1,3 +1,5 @@
+import axios from "axios";
+
 import api from "./api";
 import { apiData } from "./envelope";
 
@@ -8,30 +10,53 @@ export function resetAuthBootstrap(): void {
   inflight = null;
 }
 
+async function fetchCsrfCookie(): Promise<void> {
+  await api.get("/api/auth/csrf/").catch(() => undefined);
+}
+
+async function validateMe(): Promise<boolean> {
+  const res = await api.get("/api/auth/me/");
+  const data = apiData(res) as Record<string, unknown>;
+  sessionStorage.setItem("skyline_user", JSON.stringify(data));
+  return true;
+}
+
+async function refreshThenValidate(): Promise<boolean> {
+  await api.post("/api/auth/refresh/", {});
+  return validateMe();
+}
+
 /**
- * Ensure we have a valid session: reuse sessionStorage user hint or call /api/auth/me/
- * with credentials (httpOnly JWT cookies).
+ * Ensure a valid session (httpOnly JWT cookies). Always hits the server —
+ * sessionStorage alone is not enough (avoids 401 on first payments load).
  */
 export function bootstrapSession(): Promise<boolean> {
   if (typeof window === "undefined") {
     return Promise.resolve(false);
   }
-  if (sessionStorage.getItem("skyline_user")) {
-    return Promise.resolve(true);
-  }
   if (inflight) {
     return inflight;
   }
-  inflight = api
-    .get("/api/auth/me/")
-    .then((res) => {
-      const data = apiData(res) as Record<string, unknown>;
-      sessionStorage.setItem("skyline_user", JSON.stringify(data));
-      return true;
-    })
-    .catch(() => false)
-    .finally(() => {
-      inflight = null;
-    });
+
+  inflight = (async () => {
+    await fetchCsrfCookie();
+    try {
+      return await validateMe();
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        try {
+          return await refreshThenValidate();
+        } catch {
+          sessionStorage.removeItem("skyline_user");
+          return false;
+        }
+      }
+      sessionStorage.removeItem("skyline_user");
+      return false;
+    }
+  })().finally(() => {
+    inflight = null;
+  });
+
   return inflight;
 }
