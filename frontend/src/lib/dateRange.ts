@@ -1,7 +1,17 @@
 export type PeriodPreset = "daily" | "weekly" | "monthly" | "yearly" | "custom";
 
+/** Reception desk "today" in the user's local calendar (not UTC). */
+export function deskTodayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** @deprecated Prefer deskTodayIso for reception desk filters */
 export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return deskTodayIso();
 }
 
 function toIsoDate(date: Date): string {

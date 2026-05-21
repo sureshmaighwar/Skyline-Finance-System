@@ -12,6 +12,7 @@ import { apiData, apiDataWithMessage } from "../envelope";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, Textarea } from "../components/ui";
 import { formatRoomLabel } from "../lib/roomDisplay";
+import { deskTodayIso } from "../lib/dateRange";
 import { isReservationFullyPaid, paymentAmountToEgp, reservationRemaining } from "../lib/reservationBalance";
 import { cn, formatCurrency } from "../lib/utils";
 import { bootstrapSession } from "../authSession";
@@ -158,7 +159,8 @@ function readInitialVisibleColumns(): ColumnKey[] {
 export default function ReceptionistDashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "available" | "canceled">("available");
+  const [statusFilter, setStatusFilter] = useState<"all" | "available" | "canceled">("all");
+  const deskDate = deskTodayIso();
   const [ordering, setOrdering] = useState("latest");
   const [page, setPage] = useState(1);
   const [selectedReservation, setSelectedReservation] = useState<SearchResult | null>(null);
@@ -218,7 +220,7 @@ export default function ReceptionistDashboard() {
   });
 
   const reservationsQuery = useQuery({
-    queryKey: ["reservation-current-stay", debouncedSearchTerm, statusFilter, ordering, page],
+    queryKey: ["reservation-current-stay", deskDate, debouncedSearchTerm, statusFilter, ordering, page],
     enabled: searchReady && sessionReady,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
@@ -227,6 +229,7 @@ export default function ReceptionistDashboard() {
       apiData<ReservationSearchResponse>(
         await api.get("/api/reservations/current-stay/", {
           params: {
+            desk_date: deskDate,
             q: debouncedSearchTerm || undefined,
             status: statusFilter,
             ordering,
@@ -389,7 +392,7 @@ export default function ReceptionistDashboard() {
   function clearFilters() {
     setSearchTerm("");
     setDebouncedSearchTerm("");
-    setStatusFilter("available");
+    setStatusFilter("all");
     setOrdering("latest");
     setPage(1);
   }
@@ -509,7 +512,7 @@ export default function ReceptionistDashboard() {
         <Card className="min-w-0 overflow-hidden">
           <SectionHeader
             title="In-House Reservations"
-            description="Guests currently staying (check-in ≤ today ≤ check-out). Search by ID, email, phone, name, or room."
+            description={`In-house on ${deskDate} (check-in ≤ today ≤ check-out). All statuses shown by default; paid rows are green with Load disabled.`}
             action={
               <div className="flex flex-wrap items-center gap-2">
                 <Button className="w-full sm:w-auto" onClick={() => setNewReservationOpen(true)}>
@@ -638,7 +641,9 @@ export default function ReceptionistDashboard() {
             ) : null}
 
             <div>
-              {!searchReady && debouncedSearchTerm ? (
+              {!sessionReady ? (
+                <SkeletonRows rows={6} />
+              ) : !searchReady && debouncedSearchTerm ? (
                 <EmptyState
                   title="Search term is too short"
                   description="Type at least 2 characters for general search, or 3 digits for phone/number-heavy lookups."

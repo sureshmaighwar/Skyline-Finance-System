@@ -394,6 +394,7 @@ class CurrentStayReservationsView(APIView):
             limit = min(max(int(request.query_params.get("limit") or 20), 1), 100)
         except ValueError:
             limit = 20
+        desk_date = (request.query_params.get("desk_date") or "").strip() or None
         payload = reception_services.list_reservations(
             q=q,
             email=email,
@@ -404,7 +405,9 @@ class CurrentStayReservationsView(APIView):
             page=page,
             limit=limit,
             current_stay_only=True,
+            desk_date=desk_date,
         )
+        payload["desk_date"] = reception_services.desk_today(desk_date).isoformat()
         return ok(payload)
 
 
@@ -488,11 +491,13 @@ class PaymentCollectionStatsView(APIView):
                 receptionist_id = int(head_id)
             except ValueError:
                 pass
+        desk_date = (request.query_params.get("desk_date") or "").strip() or None
         stats = reception_services.payment_collection_stats(
             range_type=range_type,
             start_date=start_date,
             end_date=end_date,
             receptionist_user_id=receptionist_id,
+            desk_date=desk_date,
         )
         return ok(stats)
 

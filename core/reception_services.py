@@ -7,6 +7,9 @@ import secrets
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
+
+RECEPTION_TZ = ZoneInfo("Africa/Cairo")
 
 from django.contrib.auth.hashers import make_password
 from django.db import transaction as db_transaction
@@ -115,8 +118,19 @@ def validate_reception_payment_rules(*, payment_method: str, currency_code: str,
     return method
 
 
-def filter_current_stay(qs):
-    today = timezone.localdate()
+def desk_today(desk_date: str | None = None) -> date:
+    """Business calendar day for reception (Cairo), or explicit YYYY-MM-DD from the browser."""
+    if desk_date:
+        try:
+            return date.fromisoformat(desk_date.strip()[:10])
+        except ValueError:
+            pass
+    return timezone.now().astimezone(RECEPTION_TZ).date()
+
+
+def filter_current_stay(qs, *, desk_date: str | None = None):
+    """In-house on desk day: checked in on or before today, checkout on or after today."""
+    today = desk_today(desk_date)
     return qs.filter(check_in__lte=today, check_out__gte=today)
 
 
@@ -181,19 +195,30 @@ def enrich_payment_row(
     }
 
 
+def _format_date_field(value: date | datetime | str | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value[:10]
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    return value.isoformat()
+
+
 def reservation_row_dict(row: dict[str, Any]) -> dict[str, Any]:
     room_number = row["room__room_number"] or ""
     room_name = row["room__room_name"] or ""
+    paid = row["actually_paid"]
     return {
         "id": row["id"],
         "reservation_id_display": row["ota_reservation_id"] or str(row["id"]),
         "room_name": room_name,
         "room_number": room_number,
         "room_display": format_room_label(room_number=room_number or None, room_name=room_name or None),
-        "check_in": row["check_in"].isoformat(),
-        "check_out": row["check_out"].isoformat(),
+        "check_in": _format_date_field(row["check_in"]),
+        "check_out": _format_date_field(row["check_out"]),
         "total_payment": str(row["total_payment"]),
-        "actually_paid": str(row["actually_paid"]),
+        "actually_paid": str(paid),
         "platform_name": row["platform__name"] or "",
         "user_email": row["user__email"] or "",
         "user_phone": row["user__mobile"] or "",
@@ -248,10 +273,11 @@ def list_reservations(
     page: int = 1,
     limit: int = 20,
     current_stay_only: bool = True,
+    desk_date: str | None = None,
 ) -> dict[str, Any]:
     qs = Reservation.objects.select_related("user", "room", "platform")
     if current_stay_only:
-        qs = filter_current_stay(qs)
+        qs = filter_current_stay(qs, desk_date=desk_date)
     if q:
         qs = qs.filter(_build_reservation_search_filter(q))
     if email:
@@ -298,8 +324,7 @@ def list_reservations(
         )[start : start + limit]
     )
     for row in rows:
-        paid_egp = sync_reservation_actually_paid(int(row["id"]))
-        row["actually_paid"] = paid_egp
+        row["actually_paid"] = compute_reservation_paid_egp(int(row["id"]))
     results = [reservation_row_dict(row) for row in rows]
     total_pages = max((total + limit - 1) // limit, 1)
     return {"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": results}
@@ -540,8 +565,9 @@ def _parse_range(
     range_type: str,
     start_date: date | None,
     end_date: date | None,
+    desk_date: str | None = None,
 ) -> tuple[datetime, datetime]:
-    today = timezone.localdate()
+    today = desk_today(desk_date)
     rt = (range_type or "daily").lower()
     if rt == "custom" and start_date and end_date:
         start = timezone.make_aware(datetime.combine(start_date, datetime.min.time()))
@@ -572,8 +598,14 @@ def payment_collection_stats(
     start_date: date | None = None,
     end_date: date | None = None,
     receptionist_user_id: int | None = None,
+    desk_date: str | None = None,
 ) -> dict[str, Any]:
-    start_dt, end_dt = _parse_range(range_type=range_type, start_date=start_date, end_date=end_date)
+    start_dt, end_dt = _parse_range(
+        range_type=range_type,
+        start_date=start_date,
+        end_date=end_date,
+        desk_date=desk_date,
+    )
     hidden = hidden_transaction_ids()
 
     qs = TransactionsLog.objects.filter(
@@ -622,14 +654,12 @@ def payment_collection_stats(
             )
             total_egp += amount_egp
 
-    target_qs = filter_current_stay(Reservation.objects.filter(canceled=False))
+    target_qs = filter_current_stay(Reservation.objects.filter(canceled=False), desk_date=desk_date)
     invoiced_total = Decimal("0")
     target_outstanding = Decimal("0")
     for res in target_qs.only("id", "total_payment", "actually_paid"):
         invoice = Decimal(str(res.total_payment or 0)).quantize(TWO_PLACES)
         paid_egp = compute_reservation_paid_egp(res.id)
-        if paid_egp != Decimal(str(res.actually_paid or 0)).quantize(TWO_PLACES):
-            sync_reservation_actually_paid(res.id)
         invoiced_total += invoice
         remaining = (invoice - paid_egp).quantize(TWO_PLACES)
         if remaining > 0:
@@ -660,4 +690,5 @@ def payment_collection_stats(
         "other_rows": other_rows,
         "transaction_count": qs.count(),
         "active_reservation_count": target_qs.count(),
+        "desk_date": desk_today(desk_date).isoformat(),
     }

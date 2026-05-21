@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CalendarRange, Target } from "lucide-react";
 
 import api from "../api";
+import { bootstrapSession } from "../authSession";
 import { apiData } from "../envelope";
+import { deskTodayIso } from "../lib/dateRange";
 import { Badge, Button, Card, DataTable, Field, Input, SectionHeader, Select, SkeletonRows } from "./ui";
 import { formatCurrency } from "../lib/utils";
 
@@ -24,6 +26,7 @@ type CollectionStats = {
   other_rows: { currency: string; amount: string; notes: string; amount_egp: string }[];
   transaction_count: number;
   active_reservation_count: number;
+  desk_date?: string;
 };
 
 type RangeType = "daily" | "weekly" | "monthly" | "yearly" | "custom";
@@ -154,7 +157,13 @@ export function PaymentCollectionTable() {
             <div className="flex items-end sm:col-span-2">
               <p className="flex items-center gap-2 text-sm text-slate-500">
                 <CalendarRange className="h-4 w-4" />
-                {stats ? `${stats.start_date} → ${stats.end_date}` : "Loading period…"}
+                {statsQuery.isError
+                  ? "Could not load period"
+                  : stats
+                    ? `${stats.start_date} → ${stats.end_date} (desk ${periodLabel})`
+                    : sessionReady
+                      ? "Loading period…"
+                      : "Checking session…"}
               </p>
             </div>
           )}
@@ -183,7 +192,11 @@ export function PaymentCollectionTable() {
           </p>
         </Card>
 
-        {statsQuery.isLoading ? (
+        {statsQuery.isError ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            Payment collection stats could not be loaded. Refresh the page or use the Refresh button above.
+          </div>
+        ) : !sessionReady || statsQuery.isLoading ? (
           <SkeletonRows rows={4} />
         ) : (
           <div className="hidden min-w-0 md:block">
