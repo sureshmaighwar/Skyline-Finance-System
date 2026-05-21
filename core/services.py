@@ -17,6 +17,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from core import reception_services
 from core.models import (
     Currency,
     DetailedTransactionLog,
@@ -140,17 +141,23 @@ def create_receptionist_transaction(
     currency = Currency.objects.filter(code=code, is_active=True).first()
     if currency is None:
         raise ValueError("Unknown or inactive currency code")
-    if amount <= 0:
-        raise ValueError("Amount must be greater than 0")
-    normalized_amount = amount.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
-    outstanding_balance = (reservation.total_payment - reservation.actually_paid).quantize(
-        TWO_PLACES,
-        rounding=ROUND_HALF_UP,
+    payment_method = reception_services.validate_reception_payment_rules(
+        payment_method=transaction_type,
+        currency_code=currency_code,
+        notes=notes,
     )
-    if outstanding_balance <= 0:
-        raise ValueError("This reservation is already fully paid.")
-    if normalized_amount > outstanding_balance:
-        raise ValueError(f"Amount cannot exceed the remaining balance of {outstanding_balance}.")
+    normalized_amount = amount.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    if normalized_amount == 0:
+        raise ValueError("Amount cannot be zero.")
+    if normalized_amount > 0:
+        outstanding_balance = (reservation.total_payment - reservation.actually_paid).quantize(
+            TWO_PLACES,
+            rounding=ROUND_HALF_UP,
+        )
+        if outstanding_balance <= 0:
+            raise ValueError("This reservation is already fully paid.")
+        if normalized_amount > outstanding_balance:
+            raise ValueError(f"Amount cannot exceed the remaining balance of {outstanding_balance}.")
     applied_rate = Decimal(str(currency.conversion_rate_to_egp)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
 
     tt = get_or_create_transaction_type("Payment")
@@ -169,7 +176,7 @@ def create_receptionist_transaction(
             transaction_type=tt,
             transaction_source=None,
             amount=normalized_amount,
-            payment_method=(transaction_type or "")[:50],
+            payment_method=payment_method[:50],
             payment_reference=(payment_reference or "")[:100] or None,
             transaction_status="completed",
             gateway_response=gateway_meta,
@@ -181,6 +188,11 @@ def create_receptionist_transaction(
             updated_at=now,
             updated_by=email or None,
         )
+        reservation.actually_paid = (
+            Decimal(str(reservation.actually_paid or 0)) + normalized_amount
+        ).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        reservation.updated_at = now
+        reservation.save(update_fields=["actually_paid", "updated_at"])
         if idempotency_key:
             from django.core.cache import cache
 
@@ -335,6 +347,8 @@ def update_payment_transaction(*, txn: TransactionsLog, actor: User, values: dic
         raise PermissionError("Only the owning receptionist, Accounting Team, or Accounting Head can edit this payment.")
     if txn.transaction_status == "deleted":
         raise ValueError("Deleted payments cannot be edited.")
+    if actor.effective_role == "receptionist" and not reception_services.receptionist_within_edit_window(txn):
+        raise PermissionError("Receptionists can only edit payments within 30 minutes of creation.")
 
     clearance = ensure_payment_clearances([txn]).get(txn.id)
     reason = str(values.get("reason") or "").strip()
@@ -344,12 +358,22 @@ def update_payment_transaction(*, txn: TransactionsLog, actor: User, values: dic
 
     if "amount" in values:
         amount = Decimal(str(values["amount"])).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
-        if amount <= 0:
-            raise ValueError("Amount must be greater than 0.")
+        if amount == 0:
+            raise ValueError("Amount cannot be zero.")
         txn.amount = amount
         changed_fields.append("amount")
     if "payment_method" in values:
-        txn.payment_method = str(values["payment_method"] or "")[:50]
+        method = reception_services.normalize_payment_method(str(values["payment_method"] or ""))
+        meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
+        rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+        code = str(rc.get("code") or "EGP")
+        notes_val = str(values.get("notes") if "notes" in values else (txn.notes or ""))
+        reception_services.validate_reception_payment_rules(
+            payment_method=method,
+            currency_code=code,
+            notes=notes_val,
+        )
+        txn.payment_method = method[:50]
         changed_fields.append("payment_method")
     if "notes" in values:
         txn.notes = str(values.get("notes") or "") or None
@@ -426,6 +450,11 @@ def delete_payment_transaction(*, txn: TransactionsLog, actor: User, reason: str
         raise PermissionError("Only the owning receptionist, Accounting Team, or Accounting Head can delete this payment.")
     if txn.transaction_status == "deleted":
         raise ValueError("Payment is already deleted.")
+    if actor.effective_role == "receptionist":
+        if not reception_services.receptionist_within_edit_window(txn):
+            raise PermissionError("Receptionists can only remove payments within 30 minutes of creation.")
+        reception_services.hide_transaction_from_receptionist(transaction_log_id=txn.id, reason=reason)
+        return txn
 
     clearance = ensure_payment_clearances([txn]).get(txn.id)
     before = _transaction_snapshot(txn)
