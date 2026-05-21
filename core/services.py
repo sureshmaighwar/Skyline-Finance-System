@@ -149,16 +149,25 @@ def create_receptionist_transaction(
     normalized_amount = amount.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
     if normalized_amount == 0:
         raise ValueError("Amount cannot be zero.")
+    if currency_rate is not None:
+        applied_rate = Decimal(str(currency_rate)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+    else:
+        applied_rate = Decimal(str(currency.conversion_rate_to_egp)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+    amount_egp = (normalized_amount * applied_rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
+    paid_egp = reception_services.compute_reservation_paid_egp(reservation.id)
+    outstanding_balance = (Decimal(str(reservation.total_payment)) - paid_egp).quantize(
+        TWO_PLACES,
+        rounding=ROUND_HALF_UP,
+    )
     if normalized_amount > 0:
-        outstanding_balance = (reservation.total_payment - reservation.actually_paid).quantize(
-            TWO_PLACES,
-            rounding=ROUND_HALF_UP,
-        )
         if outstanding_balance <= 0:
             raise ValueError("This reservation is already fully paid.")
-        if normalized_amount > outstanding_balance:
-            raise ValueError(f"Amount cannot exceed the remaining balance of {outstanding_balance}.")
-    applied_rate = Decimal(str(currency.conversion_rate_to_egp)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+        if amount_egp > outstanding_balance:
+            raise ValueError(
+                f"Payment is {amount_egp} EGP ({normalized_amount} {code} × {applied_rate}) but only "
+                f"{outstanding_balance} EGP remains on this reservation."
+            )
 
     tt = get_or_create_transaction_type("Payment")
     now = timezone.now()
@@ -167,6 +176,7 @@ def create_receptionist_transaction(
         "receptionist_currency": {
             "code": code,
             "rate": str(applied_rate),
+            "amount_egp": str(amount_egp),
         }
     }
 
@@ -188,11 +198,7 @@ def create_receptionist_transaction(
             updated_at=now,
             updated_by=email or None,
         )
-        reservation.actually_paid = (
-            Decimal(str(reservation.actually_paid or 0)) + normalized_amount
-        ).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
-        reservation.updated_at = now
-        reservation.save(update_fields=["actually_paid", "updated_at"])
+        reception_services.sync_reservation_actually_paid(reservation.id)
         if idempotency_key:
             from django.core.cache import cache
 

@@ -12,6 +12,7 @@ type CollectionStats = {
   start_date: string;
   end_date: string;
   target_amount: string;
+  invoiced_amount_egp?: string;
   collected_amount_egp: string;
   progress_percent: number;
   cash_breakdown: string[];
@@ -100,6 +101,7 @@ export function PaymentCollectionTable() {
 
   const totalCollected = stats ? formatCurrency(stats.collected_amount_egp) : "—";
   const target = stats ? formatCurrency(stats.target_amount) : "—";
+  const invoiced = stats?.invoiced_amount_egp ? formatCurrency(stats.invoiced_amount_egp) : null;
 
   return (
     <Card className="min-w-0 overflow-hidden">
@@ -163,9 +165,9 @@ export function PaymentCollectionTable() {
             <div className="flex items-center gap-2">
               <Target className="h-5 w-5 text-indigo-600" />
               <div>
-                <p className="text-xs uppercase tracking-[0.2em] text-indigo-700">Target vs collected</p>
+                <p className="text-xs uppercase tracking-[0.2em] text-indigo-700">Outstanding vs collected (EGP)</p>
                 <p className="mt-1 text-sm text-slate-700">
-                  Target <strong>{target}</strong> · Collected <strong>{totalCollected}</strong> EGP
+                  Still due <strong>{target}</strong> · Collected this period <strong>{totalCollected}</strong>
                 </p>
               </div>
             </div>
@@ -175,7 +177,9 @@ export function PaymentCollectionTable() {
             <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${progress}%` }} />
           </div>
           <p className="mt-2 text-xs text-slate-500">
-            Target = sum of total payment for {stats?.active_reservation_count ?? 0} active in-house reservation(s) today.
+            Still due = remaining EGP across {stats?.active_reservation_count ?? 0} in-house stay(s) (invoice total
+            {invoiced ? ` ${invoiced}` : ""}, minus payments normalized by currency rate). Collected = cash/instapay/visa/other
+            received in this period, converted to EGP.
           </p>
         </Card>
 

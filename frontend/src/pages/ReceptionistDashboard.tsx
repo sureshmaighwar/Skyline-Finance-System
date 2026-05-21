@@ -12,7 +12,7 @@ import { apiData, apiDataWithMessage } from "../envelope";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, Textarea } from "../components/ui";
 import { formatRoomLabel } from "../lib/roomDisplay";
-import { isReservationFullyPaid, reservationRemaining } from "../lib/reservationBalance";
+import { isReservationFullyPaid, paymentAmountToEgp, reservationRemaining } from "../lib/reservationBalance";
 import { cn, formatCurrency } from "../lib/utils";
 import { bootstrapSession } from "../authSession";
 
@@ -281,23 +281,38 @@ export default function ReceptionistDashboard() {
     return reservationRemaining(selectedReservation);
   }, [selectedReservation]);
   const enteredAmount = Number(amount || 0);
+  const rateNumeric = Number(currencyRate || 1);
+  const enteredAmountEgp = useMemo(
+    () => paymentAmountToEgp(enteredAmount, rateNumeric),
+    [enteredAmount, rateNumeric],
+  );
   const paymentValidationMessage = useMemo(() => {
     if (!selectedReservation) return "";
     if (notesRequired && !notesValue.trim()) return "Notes are required when payment method is Other.";
     if (enteredAmount === 0 && amount) return "Amount cannot be zero.";
     if (enteredAmount > 0) {
       if (outstandingBalance <= 0) return "This reservation is already fully paid. No additional payment can be captured.";
-      if (enteredAmount > outstandingBalance) {
-        return `Amount cannot exceed the remaining balance of ${formatCurrency(outstandingBalance)}.`;
+      if (enteredAmountEgp > outstandingBalance + 0.005) {
+        const currencyLabel = code && code !== "EGP" ? ` (${enteredAmount} ${code} ≈ ${formatCurrency(enteredAmountEgp)} EGP)` : "";
+        return `Payment cannot exceed the remaining balance of ${formatCurrency(outstandingBalance)} EGP${currencyLabel}.`;
       }
     }
     return "";
-  }, [amount, enteredAmount, notesRequired, notesValue, outstandingBalance, selectedReservation]);
+  }, [
+    amount,
+    code,
+    enteredAmount,
+    enteredAmountEgp,
+    notesRequired,
+    notesValue,
+    outstandingBalance,
+    selectedReservation,
+  ]);
   const canSavePayment =
     Boolean(selectedReservation) &&
     enteredAmount !== 0 &&
     !paymentValidationMessage &&
-    (enteredAmount < 0 || (outstandingBalance > 0 && enteredAmount <= outstandingBalance));
+    (enteredAmount < 0 || (outstandingBalance > 0 && enteredAmountEgp <= outstandingBalance + 0.005));
 
   useEffect(() => {
     if (!activeCurrency) return;
@@ -885,9 +900,14 @@ export default function ReceptionistDashboard() {
               {selectedReservation ? (
                 <>
                   <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 2xl:col-span-1">
-                    Selected reservation outstanding view: total <strong>{formatCurrency(selectedReservation.total_payment)}</strong>, paid{" "}
-                    <strong>{formatCurrency(selectedReservation.actually_paid)}</strong>, remaining{" "}
-                    <strong>{formatCurrency(outstandingBalance)}</strong>.
+                    Invoice <strong>{formatCurrency(selectedReservation.total_payment)} EGP</strong> · Paid (ledger){" "}
+                    <strong>{formatCurrency(selectedReservation.actually_paid)} EGP</strong> · Remaining{" "}
+                    <strong>{formatCurrency(outstandingBalance)} EGP</strong>.
+                    {code && code !== "EGP" && enteredAmount > 0 ? (
+                      <span className="mt-1 block text-xs text-slate-500">
+                        Entry: {enteredAmount} {code} × rate {rateNumeric.toFixed(2)} ≈ {formatCurrency(enteredAmountEgp)} EGP applied to balance.
+                      </span>
+                    ) : null}
                   </div>
                   {paymentValidationMessage ? (
                     <div className="sm:col-span-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 2xl:col-span-1">

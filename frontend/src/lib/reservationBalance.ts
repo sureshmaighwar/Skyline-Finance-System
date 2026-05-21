@@ -15,3 +15,10 @@ export function reservationRemaining(reservation: BalanceFields): number {
 export function isReservationFullyPaid(reservation: BalanceFields): boolean {
   return reservationRemaining(reservation) <= 0;
 }
+
+/** Convert entered payment amount to EGP using finance-configured rate. */
+export function paymentAmountToEgp(amount: number, rate: number): number {
+  const value = Number(amount || 0) * Number(rate || 1);
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}

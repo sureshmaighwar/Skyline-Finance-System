@@ -59,6 +59,43 @@ ROUND_HALF_UP = "ROUND_HALF_UP"
 RECEPTION_PAYMENT_METHODS = frozenset({"Cash", "Instapay", "Visa", "Other", "Others"})
 
 
+def transaction_amount_egp(txn: TransactionsLog) -> Decimal:
+    """EGP value of a payment row (amount × stored receptionist rate)."""
+    amount = Decimal(str(txn.amount))
+    meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
+    rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+    code = (rc.get("code") or "EGP").upper()
+    try:
+        rate = Decimal(str(rc.get("rate") or "1"))
+    except Exception:
+        rate = Decimal("1")
+    if code == "EGP" and rate == Decimal("1") and "rate" not in rc:
+        rate = Decimal("1")
+    return (amount * rate).quantize(TWO_PLACES)
+
+
+def compute_reservation_paid_egp(reservation_id: int) -> Decimal:
+    """Sum completed payments on a reservation, normalized to EGP."""
+    total = Decimal("0")
+    qs = TransactionsLog.objects.filter(
+        reservation_id=reservation_id,
+        transaction_status__iexact="completed",
+    )
+    for txn in qs.iterator():
+        total += transaction_amount_egp(txn)
+    return total.quantize(TWO_PLACES)
+
+
+def sync_reservation_actually_paid(reservation_id: int) -> Decimal:
+    """Align reservation.actually_paid with payment ledger (EGP)."""
+    paid = compute_reservation_paid_egp(reservation_id)
+    Reservation.objects.filter(pk=reservation_id).update(
+        actually_paid=paid,
+        updated_at=timezone.now(),
+    )
+    return paid
+
+
 def normalize_payment_method(method: str) -> str:
     value = (method or "").strip()
     if value.lower() in ("others", "other"):
@@ -260,6 +297,9 @@ def list_reservations(
             "user__lastname",
         )[start : start + limit]
     )
+    for row in rows:
+        paid_egp = sync_reservation_actually_paid(int(row["id"]))
+        row["actually_paid"] = paid_egp
     results = [reservation_row_dict(row) for row in rows]
     total_pages = max((total + limit - 1) // limit, 1)
     return {"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": results}
@@ -554,15 +594,11 @@ def payment_collection_stats(
 
     for txn in qs.iterator():
         method = normalize_payment_method(txn.payment_method or "")
-        amount = Decimal(str(txn.amount))
+        amount_egp = transaction_amount_egp(txn)
         meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
         rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
         code = (rc.get("code") or "EGP").upper()
-        try:
-            rate = Decimal(str(rc.get("rate") or "1"))
-        except Exception:
-            rate = Decimal("1")
-        amount_egp = (amount * rate).quantize(TWO_PLACES)
+        amount = Decimal(str(txn.amount))
 
         if method == "Cash":
             cash_by_currency[code] = cash_by_currency.get(code, Decimal("0")) + amount
@@ -586,12 +622,24 @@ def payment_collection_stats(
             )
             total_egp += amount_egp
 
-    today = timezone.localdate()
     target_qs = filter_current_stay(Reservation.objects.filter(canceled=False))
-    target_total = target_qs.aggregate(total=Sum("total_payment"))["total"] or Decimal("0")
-    target_total = Decimal(str(target_total)).quantize(TWO_PLACES)
+    invoiced_total = Decimal("0")
+    target_outstanding = Decimal("0")
+    for res in target_qs.only("id", "total_payment", "actually_paid"):
+        invoice = Decimal(str(res.total_payment or 0)).quantize(TWO_PLACES)
+        paid_egp = compute_reservation_paid_egp(res.id)
+        if paid_egp != Decimal(str(res.actually_paid or 0)).quantize(TWO_PLACES):
+            sync_reservation_actually_paid(res.id)
+        invoiced_total += invoice
+        remaining = (invoice - paid_egp).quantize(TWO_PLACES)
+        if remaining > 0:
+            target_outstanding += remaining
+
     collected = total_egp.quantize(TWO_PLACES)
-    progress_pct = float((collected / target_total * 100) if target_total > 0 else 0)
+    if target_outstanding > 0:
+        progress_pct = float(min((collected / target_outstanding) * 100, 100.0))
+    else:
+        progress_pct = 100.0 if collected > 0 else 0.0
 
     cash_breakdown = [f"{code} {amt}" for code, amt in sorted(cash_by_currency.items())]
 
@@ -599,9 +647,10 @@ def payment_collection_stats(
         "range_type": range_type,
         "start_date": start_dt.date().isoformat(),
         "end_date": end_dt.date().isoformat(),
-        "target_amount": str(target_total),
+        "target_amount": str(target_outstanding.quantize(TWO_PLACES)),
+        "invoiced_amount_egp": str(invoiced_total.quantize(TWO_PLACES)),
         "collected_amount_egp": str(collected),
-        "progress_percent": round(min(progress_pct, 100.0), 2),
+        "progress_percent": round(progress_pct, 2),
         "cash_breakdown": cash_breakdown,
         "cash_by_currency": {k: str(v) for k, v in cash_by_currency.items()},
         "cash_egp_total": str(cash_egp_total.quantize(TWO_PLACES)),
