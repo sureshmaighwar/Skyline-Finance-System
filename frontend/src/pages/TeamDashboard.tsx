@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { CheckSquare, CircleDashed, Download, Eye, Filter, Pencil, Plus, RefreshCw, Trash2, WalletCards } from "lucide-react";
-import { toast } from "sonner";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckSquare, Download, Eye, Filter, Pencil, Plus, RefreshCw, Trash2, WalletCards } from "lucide-react";
+import { appToast } from "../lib/appToast";
 
 import api from "../api";
 import { apiData } from "../envelope";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Modal, Pagination, SectionHeader, Select, SkeletonRows, SortHeader } from "../components/ui";
 import {
+  ApprovePaymentModal,
   ClearanceAuditPreview,
   ClearanceBadge,
-  ClearanceCheckModal,
   ClearanceToggleCell,
   ClearanceUncheckModal,
   ColumnVisibilityToggle,
@@ -18,11 +18,28 @@ import {
   type ClearanceTogglePayload,
   type DropdownUser,
   formatDateTime,
+  CustomRoomRangeModal,
   PaymentSummaryCards,
+  type CustomRoomTotalResult,
   type PaymentClearanceRow,
   type PaymentTotals,
 } from "../components/payment-clearance";
+import { CreateAccountingPaymentModal } from "../components/accounting/CreateAccountingPaymentModal";
+import { SplitTransactionModal } from "../components/accounting/SplitTransactionModal";
+import { SubTransactionsPanel } from "../components/accounting/SubTransactionsPanel";
+import { ACCOUNTING_EDIT_EXPIRED_MESSAGE, isAccountingEditWindowOpen } from "../lib/accountingEditWindow";
+import {
+  accountingClearanceMobileCardClass,
+  accountingClearanceRowClass,
+  countSplitAttentionRows,
+} from "../lib/accountingRowVisual";
+import { deskTodayIso, reservationStayNights } from "../lib/dateRange";
 import { downloadBlob, formatCurrency } from "../lib/utils";
+
+function defaultClearanceDateFilters() {
+  const today = deskTodayIso();
+  return { date_from: today, date_to: today };
+}
 
 type ClearanceResponse = {
   count: number;
@@ -37,33 +54,73 @@ type PaymentTotalsResponse = {
   breakdown: Array<{ clearance_status: ClearanceStatus; amount: string }>;
 };
 
-type SplitRow = {
-  id: number;
-  parent_transaction_log_id: number;
-  split_amount: string;
-  split_type: string;
-  split_currency_code?: string;
-  description?: string;
-};
-
-type ColumnKey = "clearance" | "transaction" | "reservation" | "method" | "amount" | "currency" | "status" | "processed" | "payer" | "payee" | "audit";
+type ColumnKey =
+  | "transaction"
+  | "room"
+  | "reservation"
+  | "check_in"
+  | "check_out"
+  | "total"
+  | "method"
+  | "amount"
+  | "rate"
+  | "converted"
+  | "completion"
+  | "paid"
+  | "status"
+  | "processed"
+  | "actions"
+  | "approve"
+  | "currency"
+  | "payer"
+  | "payee"
+  | "audit"
+  | "stay_nights"
+  | "service_date";
 
 const columnLabels: Record<ColumnKey, string> = {
-  clearance: "Clearance",
-  transaction: "Transaction",
-  reservation: "Reservation",
-  method: "Method",
-  amount: "Amount",
-  currency: "Currency",
-  status: "Payment Status",
+  transaction: "Transaction ID",
+  room: "Room-Name",
+  reservation: "Reservation ID",
+  check_in: "Check-in",
+  check_out: "Check-out",
+  total: "Stay-Total",
+  method: "Payment-Method",
+  amount: "Original",
+  rate: "Currency-Rate",
+  converted: "Amount-in-EGP",
+  completion: "Status",
+  paid: "Paid",
+  status: "Workflow",
   processed: "Processed",
+  actions: "Action",
+  approve: "Approve",
+  currency: "Currency-Type",
   payer: "Payer",
   payee: "Payee",
   audit: "Audit",
+  stay_nights: "Total-Stay-Nights",
+  service_date: "Service date",
 };
 
-const defaultColumns: ColumnKey[] = ["clearance", "transaction", "reservation", "method", "amount", "status", "processed"];
-const defaultReportColumns: ColumnKey[] = ["clearance", "transaction", "reservation", "method", "amount", "currency", "status", "processed", "payer", "payee"];
+/** Fixed tail columns — always last, in this order (do not reorder). */
+const tailColumns: ColumnKey[] = ["total", "stay_nights", "service_date", "completion", "paid", "approve", "actions"];
+const fixedColumns: ColumnKey[] = tailColumns;
+
+const defaultColumns: ColumnKey[] = [
+  "transaction",
+  "reservation",
+  "room",
+  "check_in",
+  "check_out",
+  "method",
+  "currency",
+  "rate",
+  "converted",
+  ...tailColumns,
+];
+
+const defaultReportColumns: ColumnKey[] = [...defaultColumns, "processed"];
 const pageSize = 20;
 
 function readSortState(ordering: string): { field: string; direction: "asc" | "desc" } {
@@ -79,13 +136,26 @@ function readSortState(ordering: string): { field: string; direction: "asc" | "d
 const storageKey = "skyline_team_clearance_columns";
 const reportColumnStorageKey = "skyline_team_clearance_report_columns";
 
+const legacyColumnMap: Record<string, ColumnKey> = {
+  clearance: "approve",
+  status: "completion",
+  stay_date: "stay_nights",
+};
+
+function mergeWithFixedColumns(columns: ColumnKey[]): ColumnKey[] {
+  const body = columns.filter((col) => !tailColumns.includes(col));
+  return [...body, ...tailColumns];
+}
+
 function readInitialColumns(): ColumnKey[] {
   try {
     const raw = window.sessionStorage.getItem(storageKey);
     if (!raw) return defaultColumns;
     const parsed = JSON.parse(raw) as string[];
-    const valid = parsed.filter((item): item is ColumnKey => item in columnLabels);
-    return valid.length ? valid : defaultColumns;
+    const valid = parsed
+      .map((item) => (legacyColumnMap[item] ?? item) as ColumnKey)
+      .filter((item): item is ColumnKey => item in columnLabels);
+    return valid.length ? mergeWithFixedColumns(valid) : defaultColumns;
   } catch {
     return defaultColumns;
   }
@@ -96,7 +166,9 @@ function readInitialReportColumns(): ColumnKey[] {
     const raw = window.sessionStorage.getItem(reportColumnStorageKey);
     if (!raw) return defaultReportColumns;
     const parsed = JSON.parse(raw) as string[];
-    const valid = parsed.filter((item): item is ColumnKey => item in columnLabels);
+    const valid = parsed
+      .map((item) => (legacyColumnMap[item] ?? item) as ColumnKey)
+      .filter((item): item is ColumnKey => item in columnLabels);
     return valid.length ? valid : defaultReportColumns;
   } catch {
     return defaultReportColumns;
@@ -105,10 +177,13 @@ function readInitialReportColumns(): ColumnKey[] {
 
 function readInitialFilters() {
   const params = new URLSearchParams(window.location.search);
+  const { date_from: defaultFrom, date_to: defaultTo } = defaultClearanceDateFilters();
+  const urlFrom = params.get("date_from");
+  const urlTo = params.get("date_to");
   return {
     search: params.get("search") || "",
-    date_from: params.get("date_from") || "",
-    date_to: params.get("date_to") || "",
+    date_from: urlFrom || defaultFrom,
+    date_to: urlTo || defaultTo,
     reservation_id: params.get("reservation_id") || "",
     method: params.get("method") || "",
     clearance_status: params.get("clearance_status") || "",
@@ -118,6 +193,7 @@ function readInitialFilters() {
 }
 
 export default function TeamDashboard() {
+  const queryClient = useQueryClient();
   const [filters, setFilters] = useState(readInitialFilters);
   const [debouncedFilters, setDebouncedFilters] = useState(filters);
   const [page, setPage] = useState(Number(new URLSearchParams(window.location.search).get("page") || 1));
@@ -140,6 +216,16 @@ export default function TeamDashboard() {
   const [deleteRow, setDeleteRow] = useState<PaymentClearanceRow | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [paymentForm, setPaymentForm] = useState({ reservation_id: "", amount: "", method: "Cash", notes: "", reason: "" });
+  const [customRangeOpen, setCustomRangeOpen] = useState(false);
+  const [customRoomId, setCustomRoomId] = useState("");
+  const [customDateFrom, setCustomDateFrom] = useState("");
+  const [customDateTo, setCustomDateTo] = useState("");
+  const [customRangeResult, setCustomRangeResult] = useState<CustomRoomTotalResult | null>(null);
+  const [customRangeLoading, setCustomRangeLoading] = useState(false);
+  const [selectedParentId, setSelectedParentId] = useState<number | null>(null);
+  const [splitRow, setSplitRow] = useState<PaymentClearanceRow | null>(null);
+  const [rateDrafts, setRateDrafts] = useState<Record<number, string>>({});
+  const rateTimers = useRef<Record<number, number>>({});
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setDebouncedFilters(filters), 350);
@@ -177,7 +263,7 @@ export default function TeamDashboard() {
       apiData<ClearanceResponse>(
         await api.get("/api/transactions/clearance/", {
           params: {
-            queue: "team_pending",
+            queue: "all",
             date_from: debouncedFilters.date_from || undefined,
             date_to: debouncedFilters.date_to || undefined,
             q: debouncedFilters.search || undefined,
@@ -218,10 +304,77 @@ export default function TeamDashboard() {
     queryFn: async () => apiData<DropdownUser[]>(await api.get("/api/users/dropdown/accounting-team/")),
   });
 
-  const splitsQuery = useQuery({
-    queryKey: ["unsettled-splits"],
-    queryFn: async () => apiData<{ results: SplitRow[] }>(await api.get("/api/transactions/splits/unsettled/")),
+  const roomsQuery = useQuery({
+    queryKey: ["rooms-dropdown"],
+    enabled: customRangeOpen,
+    queryFn: async () =>
+      apiData<Array<{ id: number; label: string; room_number?: string; room_name?: string }>>(
+        await api.get("/api/rooms/dropdown/"),
+      ),
   });
+
+  async function refreshClearanceListing() {
+    await queryClient.invalidateQueries({ queryKey: ["payment-clearance"] });
+    await queryClient.invalidateQueries({ queryKey: ["payment-totals"] });
+    if (selectedParentId != null) {
+      await queryClient.invalidateQueries({ queryKey: ["sub-transactions", selectedParentId] });
+    }
+    await Promise.all([clearanceQuery.refetch({ cancelRefetch: false }), totalsQuery.refetch({ cancelRefetch: false })]);
+  }
+
+  const applyCustomRange = useCallback(async () => {
+    if (!customDateFrom || !customDateTo || customDateTo < customDateFrom) return;
+    setCustomRangeLoading(true);
+    try {
+      const result = await apiData<CustomRoomTotalResult>(
+        await api.get("/api/reports/custom-room-total/", {
+          params: {
+            room_id: customRoomId || undefined,
+            from: customDateFrom,
+            to: customDateTo,
+          },
+        }),
+      );
+      setCustomRangeResult(result);
+      setCustomRangeOpen(false);
+      appToast(`${result.room_label}: ${result.total_egp} EGP`, "success");
+    } catch (error: unknown) {
+      const message =
+        error && typeof error === "object" && "response" in error
+          ? String(
+              (error as { response?: { data?: { error?: string; message?: string } } }).response?.data?.error ||
+                (error as { response?: { data?: { message?: string } } }).response?.data?.message ||
+                "Could not load custom range total.",
+            )
+          : "Could not load custom range total.";
+      appToast(message, "error");
+    } finally {
+      setCustomRangeLoading(false);
+    }
+  }, [customDateFrom, customDateTo, customRoomId]);
+
+  function scheduleRateUpdate(transactionId: number, rate: string) {
+    window.clearTimeout(rateTimers.current[transactionId]);
+    rateTimers.current[transactionId] = window.setTimeout(async () => {
+      const numeric = Number(rate);
+      if (!Number.isFinite(numeric) || numeric <= 0) return;
+      try {
+        await api.patch(`/api/transactions/${transactionId}/rate/`, { rate: numeric });
+        void queryClient.invalidateQueries({ queryKey: ["payment-totals"] });
+        void clearanceQuery.refetch();
+      } catch {
+        appToast("Could not save conversion rate.", "error");
+      }
+    }, 450);
+  }
+
+  function guardEdit(action: () => void, row: PaymentClearanceRow) {
+    if (!isAccountingEditWindowOpen(row)) {
+      appToast(ACCOUNTING_EDIT_EXPIRED_MESSAGE, "warning");
+      return;
+    }
+    action();
+  }
 
   const reportPreviewQuery = useQuery({
     queryKey: ["clearance-report-preview", reportFilters, reportColumns],
@@ -252,7 +405,7 @@ export default function TeamDashboard() {
     mutationFn: async ({ row, payload }: { row: PaymentClearanceRow; payload: ClearanceTogglePayload }) =>
       apiData(await api.patch(`/api/transactions/clearance/${row.id}/toggle/`, payload)),
     onSuccess: () => {
-      toast.success("Payment clearance updated.");
+      appToast("Payment approval updated.", "success");
       setCheckRow(null);
       setUncheckRow(null);
       void clearanceQuery.refetch();
@@ -260,7 +413,7 @@ export default function TeamDashboard() {
       void reportPreviewQuery.refetch();
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Failed to update payment clearance.");
+      appToast(error instanceof Error ? error.message : "Failed to update payment clearance.", "error");
     },
   });
 
@@ -280,7 +433,7 @@ export default function TeamDashboard() {
       );
     },
     onSuccess: () => {
-      toast.success(bulkTeamAction === "check" ? "Selected payments cleared." : "Selected payments reversed.");
+      appToast(bulkTeamAction === "check" ? "Selected payments cleared." : "Selected payments reversed.", "success");
       setSelectedClearanceIds([]);
       setTeamSelectionMode(false);
       setBulkTeamOpen(false);
@@ -292,7 +445,7 @@ export default function TeamDashboard() {
       void totalsQuery.refetch();
       void reportPreviewQuery.refetch();
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Bulk clearance failed."),
+    onError: (error) => appToast(error instanceof Error ? error.message : "Bulk clearance failed.", "error"),
   });
 
   const paymentEditMutation = useMutation({
@@ -308,12 +461,12 @@ export default function TeamDashboard() {
           )
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
-      toast.success("Payment updated with audit reason.");
+      appToast("Payment updated with audit reason.", "success");
       setEditRow(null);
       setPaymentForm({ reservation_id: "", amount: "", method: "Cash", notes: "", reason: "" });
       void clearanceQuery.refetch();
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Payment update failed."),
+    onError: (error) => appToast(error instanceof Error ? error.message : "Payment update failed.", "error"),
   });
 
   const paymentDeleteMutation = useMutation({
@@ -326,43 +479,12 @@ export default function TeamDashboard() {
           )
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
-      toast.success("Payment deleted with audit reason.");
+      appToast("Payment deleted with audit reason.", "success");
       setDeleteRow(null);
       setPaymentForm({ reservation_id: "", amount: "", method: "Cash", notes: "", reason: "" });
       void clearanceQuery.refetch();
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Payment delete failed."),
-  });
-
-  const paymentCreateMutation = useMutation({
-    mutationFn: async () =>
-      apiData(
-        await api.post("/api/transactions/receptionist/", {
-          reservation_id: Number(paymentForm.reservation_id),
-          transaction_type: paymentForm.method,
-          currency_code: "EGP",
-          amount: paymentForm.amount,
-          notes: paymentForm.notes,
-        }),
-      ),
-    onSuccess: () => {
-      toast.success("Payment created.");
-      setCreateOpen(false);
-      setPaymentForm({ reservation_id: "", amount: "", method: "Cash", notes: "", reason: "" });
-      void clearanceQuery.refetch();
-    },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Payment creation failed."),
-  });
-
-  const settleMutation = useMutation({
-    mutationFn: async (splitId: number) => apiData(await api.patch(`/api/transactions/splits/${splitId}/settle/`, {})),
-    onSuccess: () => {
-      toast.success("Split marked as settled.");
-      void splitsQuery.refetch();
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Failed to settle split.");
-    },
+    onError: (error) => appToast(error instanceof Error ? error.message : "Payment delete failed.", "error"),
   });
 
   function openReportPreview() {
@@ -389,10 +511,10 @@ export default function TeamDashboard() {
       });
       const label = [reportFilters.date_from || "start", reportFilters.date_to || "latest"].join("_to_");
       downloadBlob(res.data, `payment_clearance_report_${label}.csv`);
-      toast.success("Clearance report exported.");
+      appToast("Clearance report exported.", "success");
       setReportOpen(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to export clearance report.");
+      appToast(error instanceof Error ? error.message : "Failed to export clearance report.", "error");
     }
   }
 
@@ -406,10 +528,11 @@ export default function TeamDashboard() {
   const sortState = useMemo(() => readSortState(filters.ordering), [filters.ordering]);
 
   function clearFilters() {
+    const { date_from, date_to } = defaultClearanceDateFilters();
     setFilters({
       search: "",
-      date_from: "",
-      date_to: "",
+      date_from,
+      date_to,
       reservation_id: "",
       method: "",
       clearance_status: "",
@@ -419,9 +542,10 @@ export default function TeamDashboard() {
     setPage(1);
   }
 
+  const defaultDates = useMemo(() => defaultClearanceDateFilters(), []);
   const activeFilterCount = [
-    filters.date_from,
-    filters.date_to,
+    filters.date_from && filters.date_from !== defaultDates.date_from ? filters.date_from : "",
+    filters.date_to && filters.date_to !== defaultDates.date_to ? filters.date_to : "",
     filters.reservation_id,
     filters.method,
     filters.clearance_status,
@@ -430,12 +554,13 @@ export default function TeamDashboard() {
   ].filter(Boolean).length;
 
   function toggleColumn(column: ColumnKey) {
+    if (fixedColumns.includes(column)) return;
     setVisibleColumns((previous) => {
       if (previous.includes(column)) {
         const next = previous.filter((item) => item !== column);
-        return next.length ? next : previous;
+        return mergeWithFixedColumns(next.length ? next : previous);
       }
-      return [...previous, column];
+      return mergeWithFixedColumns([...previous, column]);
     });
   }
 
@@ -480,31 +605,68 @@ export default function TeamDashboard() {
   }
 
   function renderCell(row: PaymentClearanceRow, column: ColumnKey) {
+    const editable = isAccountingEditWindowOpen(row);
+    const code = (row.currency_code || "EGP").toUpperCase();
+    const rateValue = rateDrafts[row.transaction_id] ?? row.currency_rate ?? "1";
+
     switch (column) {
-      case "clearance":
+      case "approve":
+        return teamSelectionMode ? (
+          <ClearanceBadge status={row.clearance.clearance_status} />
+        ) : (
+          <ClearanceToggleCell row={row} role="team" onCheck={setCheckRow} onUncheck={setUncheckRow} />
+        );
+      case "actions": {
+        const muted = !editable ? "opacity-50" : "";
         return (
-          <div className="space-y-2">
-            {teamSelectionMode ? (
-              <ClearanceBadge status={row.clearance.clearance_status} />
-            ) : (
-              <ClearanceToggleCell row={row} role="team" onCheck={setCheckRow} onUncheck={setUncheckRow} />
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" className="w-auto border border-slate-200 bg-white px-2 py-1 text-xs" onClick={() => setViewRow(row)}>
-                <Eye className="h-3.5 w-3.5" />
-                View
-              </Button>
-              <Button variant="ghost" className="w-auto border border-slate-200 bg-white px-2 py-1 text-xs" onClick={() => openEditPayment(row)} disabled={row.clearance.clearance_status === "approved_head"}>
-                <Pencil className="h-3.5 w-3.5" />
-                Edit
-              </Button>
-              <Button variant="danger" className="w-auto px-2 py-1 text-xs" onClick={() => openDeletePayment(row)} disabled={row.clearance.clearance_status === "approved_head"}>
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </Button>
-            </div>
+          <div className="flex flex-wrap gap-1">
+            <Button variant="ghost" className={`border border-slate-200 bg-white px-2 py-1 text-xs ${muted}`} onClick={() => setViewRow(row)}>
+              <Eye className="h-3.5 w-3.5" />
+              View
+            </Button>
+            <Button
+              variant="ghost"
+              className={`border border-slate-200 bg-white px-2 py-1 text-xs ${muted}`}
+              disabled={!editable || row.clearance.clearance_status === "approved_head"}
+              onClick={() => guardEdit(() => openEditPayment(row), row)}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </Button>
+            <Button
+              variant="danger"
+              className={`px-2 py-1 text-xs ${muted}`}
+              disabled={!editable || row.clearance.clearance_status === "approved_head"}
+              onClick={() => guardEdit(() => openDeletePayment(row), row)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </Button>
+            <Button
+              variant="secondary"
+              className={`px-2 py-1 text-xs ${muted}`}
+              disabled={!row.can_split}
+              title={row.requires_split === false ? "Single-night stays are approved as one payment (no split)" : undefined}
+              onClick={() => guardEdit(() => setSplitRow(row), row)}
+            >
+              {row.has_sub_transactions ? "Re-split" : "Split"}
+            </Button>
+            <Button
+              variant="ghost"
+              className={`border px-2 py-1 text-xs ${
+                selectedParentId === row.transaction_id
+                  ? "border-indigo-500 bg-indigo-600 text-white"
+                  : "border-indigo-200 bg-indigo-50 text-indigo-700"
+              }`}
+              onClick={() =>
+                setSelectedParentId((prev) => (prev === row.transaction_id ? null : row.transaction_id))
+              }
+            >
+              Subs
+            </Button>
           </div>
         );
+      }
       case "transaction":
         return (
           <div className="flex items-center gap-3">
@@ -516,19 +678,105 @@ export default function TeamDashboard() {
                 onChange={(event) => toggleSelection(row.id, event.target.checked)}
               />
             ) : null}
-            <span className="font-medium text-slate-900">#{row.transaction_id}</span>
+            <button
+              type="button"
+              className={`font-medium text-left ${selectedParentId === row.transaction_id ? "text-indigo-700" : "text-slate-900"}`}
+              onClick={() => setSelectedParentId(row.transaction_id)}
+            >
+              #{row.transaction_id}
+            </button>
           </div>
         );
+      case "room":
+        return <span className="text-slate-700">{row.room_name || "—"}</span>;
       case "reservation":
-        return <span className="text-slate-700">{row.reservation_id}</span>;
+        return (
+          <div className="flex flex-col gap-1">
+            <span className="text-slate-700">{row.reservation_id_display || row.reservation_id}</span>
+            {row.needs_split_attention ? (
+              <span className="inline-flex max-w-fit items-center rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                Split required
+              </span>
+            ) : null}
+          </div>
+        );
+      case "check_in":
+        return <span className="text-slate-600">{row.check_in?.slice(0, 10) || "—"}</span>;
+      case "check_out":
+        return <span className="text-slate-600">{row.check_out?.slice(0, 10) || "—"}</span>;
+      case "total":
+        return (
+          <span className="font-semibold text-slate-800">
+            {row.reservation_total ? `${formatCurrency(row.reservation_total)} EGP` : "—"}
+          </span>
+        );
       case "method":
-        return <span className="text-slate-700">{row.payment_method || "-"}</span>;
+        return <span className="text-slate-700">{row.payment_method || row.transaction_type || "—"}</span>;
       case "amount":
-        return <span className="font-semibold text-slate-900">{formatCurrency(row.amount)}</span>;
+        return (
+          <span className="font-semibold text-slate-900">
+            {formatCurrency(row.amount)} {code !== "EGP" ? code : ""}
+          </span>
+        );
+      case "rate":
+        if (code === "EGP") return <span className="text-slate-400">—</span>;
+        return (
+          <Input
+            className="max-w-[120px] py-1 text-sm"
+            inputMode="decimal"
+            value={rateValue}
+            onChange={(e) => {
+              const value = e.target.value;
+              setRateDrafts((prev) => ({ ...prev, [row.transaction_id]: value }));
+              scheduleRateUpdate(row.transaction_id, value);
+            }}
+          />
+        );
+      case "converted":
+        return <span className="font-semibold text-indigo-800">{formatCurrency(row.amount_egp || row.converted_amount_egp || row.amount)} EGP</span>;
       case "currency":
-        return <span className="text-slate-700">{row.currency_code || "EGP"}</span>;
+        return <span className="text-slate-700">{code}</span>;
+      case "completion": {
+        const complete = (row.completion_status || row.transaction_status) === "complete" || row.transaction_status === "completed";
+        return (
+          <Badge className={complete ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}>
+            {complete ? "Complete" : "Incomplete"}
+          </Badge>
+        );
+      }
+      case "paid": {
+        const fullyPaid = row.paid_status === "fully_paid";
+        const outstanding = row.reservation_outstanding_egp;
+        return (
+          <div className="space-y-1">
+            <Badge className={fullyPaid ? "border-indigo-200 bg-indigo-50 text-indigo-800" : "border-orange-200 bg-orange-50 text-orange-800"}>
+              {fullyPaid ? "Fully-Paid" : "Partial Paid"}
+            </Badge>
+            {!fullyPaid && outstanding ? (
+              <p className="text-xs text-slate-500">Due: {formatCurrency(outstanding)} EGP</p>
+            ) : null}
+          </div>
+        );
+      }
       case "status":
-        return <Badge className="border-slate-200 bg-slate-50 text-slate-700">{row.transaction_status}</Badge>;
+        return (
+          <div className="space-y-1">
+            <ClearanceBadge status={row.clearance.clearance_status} />
+            {row.has_sub_transactions ? (
+              <p className="text-xs text-slate-500">{row.sub_transaction_count} sub-txn(s)</p>
+            ) : null}
+          </div>
+        );
+      case "stay_nights": {
+        const nights = reservationStayNights(row.check_in, row.check_out, row.nights);
+        return (
+          <span className="font-medium text-slate-800" title={row.check_in && row.check_out ? `${row.check_in.slice(0, 10)} → ${row.check_out.slice(0, 10)}` : undefined}>
+            {nights != null ? `${nights} night${nights === 1 ? "" : "s"}` : "—"}
+          </span>
+        );
+      }
+      case "service_date":
+        return <span className="text-slate-600">{formatDateTime(row.processed_at)}</span>;
       case "processed":
         return <span className="text-slate-500">{formatDateTime(row.processed_at)}</span>;
       case "payer":
@@ -546,10 +794,9 @@ export default function TeamDashboard() {
     <DashboardLayout
       role="accounting_team"
       title="Accounting Team"
-      subtitle="Clear captured payments, review audit history, export finance data, and settle split work items."
+      subtitle="Approve payments, convert foreign amounts to EGP, split by night, and track cleared totals on the dashboard cards."
       actions={
         <DashboardPageActions>
-          <Badge className="border-amber-200 bg-amber-50 text-amber-700">{splitsQuery.data?.results.length ?? 0} unsettled split(s)</Badge>
           <Button variant="secondary" className="w-full sm:w-auto" onClick={openReportPreview}>
             <Download className="h-4 w-4" />
             Preview Export
@@ -558,20 +805,34 @@ export default function TeamDashboard() {
       }
     >
       <div className="space-y-6">
-        <PaymentSummaryCards totals={totalsQuery.data?.totals} />
+        <PaymentSummaryCards
+          totals={totalsQuery.data?.totals}
+          customRangeValue={customRangeResult?.total_egp}
+          customRangeHint={
+            customRangeResult
+              ? `${customRangeResult.room_label} · ${customRangeResult.from} → ${customRangeResult.to}`
+              : undefined
+          }
+          onCustomRangeClick={() => {
+            const today = new Date().toISOString().slice(0, 10);
+            setCustomDateFrom((prev) => prev || today);
+            setCustomDateTo((prev) => prev || today);
+            setCustomRangeOpen(true);
+          }}
+        />
 
         <Card>
           <SectionHeader
             title="Clearance Filters"
             description="Filter by date, reservation, payment method, clearance status, and cleared-by user. Filters sync into the URL."
             action={
-              <div className="flex flex-wrap items-center gap-2">
-                <ColumnVisibilityToggle columns={columnLabels} visibleColumns={visibleColumns} onToggle={toggleColumn} onReset={() => setVisibleColumns(defaultColumns)} />
-                <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => void clearanceQuery.refetch()}>
-                  <RefreshCw className="h-4 w-4" />
-                  Refresh
-                </Button>
-              </div>
+              <ColumnVisibilityToggle
+                columns={columnLabels}
+                visibleColumns={visibleColumns}
+                lockedColumns={fixedColumns}
+                onToggle={toggleColumn}
+                onReset={() => setVisibleColumns(defaultColumns)}
+              />
             }
           />
           <CompactFilterBar
@@ -647,16 +908,34 @@ export default function TeamDashboard() {
           </div>
         </Card>
 
+        {rows.length > 0 && countSplitAttentionRows(rows) > 0 ? (
+          <div
+            className="flex flex-col gap-1 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3 text-sm text-amber-950 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+            role="status"
+          >
+            <p>
+              <strong>{countSplitAttentionRows(rows)}</strong> multi-night payment
+              {countSplitAttentionRows(rows) === 1 ? "" : "s"} on this page still need night splits. Until split, the full
+              payment counts on <strong>Pending</strong>; after split, only sub-line amounts count (not the parent lump).
+            </p>
+          </div>
+        ) : null}
+
         <Card>
           <SectionHeader
-            title="Payment Clearance"
-            description="Check rows after payer/payee verification. Reversals require a reason and are stored in row history."
+            title="Payment clearance"
+            description={`Showing payments processed ${filters.date_from === filters.date_to ? `on ${filters.date_from}` : `from ${filters.date_from} to ${filters.date_to}`} (default: today). Multi-night rows: amber = needs split, orange = approved but not split, sky = partial split, rose = awaiting team approve.`}
             action={
               <>
                 <Badge className="border-slate-200 bg-slate-50 text-slate-600">{clearanceQuery.data?.count ?? 0} row(s)</Badge>
-                <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => void clearanceQuery.refetch()}>
-                  <RefreshCw className="h-4 w-4" />
-                  Refresh listing
+                <Button
+                  variant="ghost"
+                  className="w-full border border-slate-200 bg-white sm:w-auto"
+                  disabled={clearanceQuery.isFetching}
+                  onClick={() => void refreshClearanceListing()}
+                >
+                  <RefreshCw className={`h-4 w-4 ${clearanceQuery.isFetching ? "animate-spin" : ""}`} />
+                  {clearanceQuery.isFetching ? "Refreshing…" : "Refresh listing"}
                 </Button>
                 <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => setCreateOpen(true)}>
                   <Plus className="h-4 w-4" />
@@ -704,7 +983,10 @@ export default function TeamDashboard() {
               <>
                 <div className="space-y-3 md:hidden">
                   {rows.map((row) => (
-                    <Card key={row.id} className="p-4 shadow-none">
+                    <Card
+                      key={row.id}
+                      className={`p-4 shadow-none ${accountingClearanceMobileCardClass(row, selectedParentId)}`}
+                    >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="flex items-start gap-3">
                               {teamSelectionMode ? (
@@ -724,73 +1006,64 @@ export default function TeamDashboard() {
                         <ClearanceBadge status={row.clearance.clearance_status} />
                       </div>
                       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                        {visibleColumns.filter((column) => !["clearance", "transaction", "reservation"].includes(column)).map((column) => (
+                        {visibleColumns.filter((column) => !["transaction", "approve", "actions"].includes(column)).map((column) => (
                           <div key={column} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
                             <p className="text-xs uppercase tracking-[0.2em] text-slate-400">{columnLabels[column]}</p>
                             <div className="mt-2 text-sm">{renderCell(row, column)}</div>
                           </div>
                         ))}
                       </div>
-                      {!teamSelectionMode ? (
-                      <div className="mt-4">
-                        <ClearanceToggleCell row={row} role="team" onCheck={setCheckRow} onUncheck={setUncheckRow} />
-                      </div>
-                      ) : null}
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => setViewRow(row)}>
-                          <Eye className="h-4 w-4" />
-                          View
-                        </Button>
-                        <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => openEditPayment(row)} disabled={row.clearance.clearance_status === "approved_head"}>
-                          <Pencil className="h-4 w-4" />
-                          Edit
-                        </Button>
-                        <Button variant="danger" className="w-auto" onClick={() => openDeletePayment(row)} disabled={row.clearance.clearance_status === "approved_head"}>
-                          <Trash2 className="h-4 w-4" />
-                          Delete
-                        </Button>
-                      </div>
+                      <div className="mt-4 flex flex-wrap gap-2">{renderCell(row, "actions")}</div>
+                      {!teamSelectionMode ? <div className="mt-3">{renderCell(row, "approve")}</div> : null}
                     </Card>
                   ))}
                 </div>
 
                 <div className="hidden min-w-0 md:block">
                   <DataTable
+                    columnKeys={visibleColumns}
                     columns={visibleColumns.map((column) => {
-                      if (column === "amount") {
-                        return <SortHeader key={column} label={columnLabels[column]} active={sortState.field === "amount"} direction={sortState.direction} onClick={() => toggleSort("amount")} />;
-                      }
-                      if (column === "reservation") {
+                      const sortable: Partial<Record<ColumnKey, string>> = {
+                        transaction: "transaction",
+                        reservation: "reservation",
+                        room: "room",
+                        check_in: "check_in",
+                        check_out: "check_out",
+                        method: "method",
+                        currency: "currency",
+                        converted: "amount",
+                        amount: "amount",
+                        completion: "completion",
+                        paid: "paid",
+                        stay_nights: "check_in",
+                        total: "reservation",
+                        service_date: "processed",
+                        processed: "processed",
+                      };
+                      const sortField = sortable[column];
+                      if (sortField) {
                         return (
                           <SortHeader
                             key={column}
                             label={columnLabels[column]}
-                            active={sortState.field === "reservation"}
+                            active={sortState.field === sortField}
                             direction={sortState.direction}
-                            onClick={() => toggleSort("reservation")}
+                            onClick={() => toggleSort(sortField)}
                           />
                         );
                       }
-                      if (column === "processed") {
-                        return (
-                          <SortHeader
-                            key={column}
-                            label={columnLabels[column]}
-                            active={sortState.field === "processed"}
-                            direction={sortState.direction}
-                            onClick={() => toggleSort("processed")}
-                          />
-                        );
-                      }
-                      return columnLabels[column];
+                      return <span key={column}>{columnLabels[column]}</span>;
                     })}
                     scrollClassName="max-h-[62vh] overflow-auto"
                     stickyHeader
                   >
-                    {rows.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50/80">
+                    {rows.map((row, rowIndex) => (
+                      <tr
+                        key={row.id}
+                        className={accountingClearanceRowClass(row, { selectedParentId, rowIndex })}
+                      >
                         {visibleColumns.map((column) => (
-                          <td key={`${row.id}-${column}`} className="max-w-[260px] px-4 py-3 align-top text-slate-700">
+                          <td key={`${row.id}-${column}`} className="max-w-[260px] border-slate-100 px-4 py-3.5 align-top text-slate-700">
                             {renderCell(row, column)}
                           </td>
                         ))}
@@ -806,44 +1079,11 @@ export default function TeamDashboard() {
           </div>
         </Card>
 
-        <Card>
-          <SectionHeader
-            title="Unsettled Splits"
-            description="Keep reconciliation split work visible while payment clearance moves through its own audit workflow."
-            action={<Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">{splitsQuery.data?.results.length ?? 0} pending</Badge>}
-          />
-          <div className="px-4 pb-4 sm:px-6 sm:pb-6">
-            {splitsQuery.isLoading ? (
-              <SkeletonRows rows={5} />
-            ) : (splitsQuery.data?.results.length ?? 0) > 0 ? (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {(splitsQuery.data?.results || []).map((split) => (
-                  <Card key={split.id} className="p-4 shadow-none">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-base font-semibold text-slate-900">Split #{split.id}</p>
-                        <p className="text-sm text-slate-500">Parent transaction {split.parent_transaction_log_id}</p>
-                      </div>
-                      <p className="text-sm font-medium text-slate-900">{formatCurrency(split.split_amount)}</p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="success"
-                      className="mt-4 w-full"
-                      loading={settleMutation.isPending && settleMutation.variables === split.id}
-                      onClick={() => settleMutation.mutate(split.id)}
-                    >
-                      <CircleDashed className="h-4 w-4" />
-                      Mark settled
-                    </Button>
-                  </Card>
-                ))}
-              </div>
-            ) : (
-              <EmptyState title="All splits are settled" description="Nothing is waiting for reconciliation right now." action={<WalletCards className="h-5 w-5 text-emerald-500" />} />
-            )}
-          </div>
-        </Card>
+        <SubTransactionsPanel
+          parentTransactionId={selectedParentId}
+          parentRow={rows.find((row) => row.transaction_id === selectedParentId) ?? null}
+          onRefreshParent={() => void refreshClearanceListing()}
+        />
       </div>
 
       <Drawer
@@ -908,10 +1148,24 @@ export default function TeamDashboard() {
               <Select value={filters.ordering} onChange={(event) => setFilters((prev) => ({ ...prev, ordering: event.target.value }))}>
                 <option value="processed_desc">Newest first</option>
                 <option value="processed_asc">Oldest first</option>
-                <option value="amount_desc">Highest amount</option>
-                <option value="amount_asc">Lowest amount</option>
-                <option value="reservation_desc">Highest reservation</option>
-                <option value="reservation_asc">Lowest reservation</option>
+                <option value="transaction_desc">Transaction ID ↓</option>
+                <option value="transaction_asc">Transaction ID ↑</option>
+                <option value="reservation_desc">Reservation ID ↓</option>
+                <option value="reservation_asc">Reservation ID ↑</option>
+                <option value="room_desc">Room ↓</option>
+                <option value="room_asc">Room ↑</option>
+                <option value="check_in_desc">Check-in ↓</option>
+                <option value="check_in_asc">Check-in ↑</option>
+                <option value="check_out_desc">Check-out ↓</option>
+                <option value="check_out_asc">Check-out ↑</option>
+                <option value="amount_desc">Amount (EGP) ↓</option>
+                <option value="amount_asc">Amount (EGP) ↑</option>
+                <option value="method_desc">Payment method ↓</option>
+                <option value="method_asc">Payment method ↑</option>
+                <option value="completion_desc">Status ↓</option>
+                <option value="completion_asc">Status ↑</option>
+                <option value="paid_desc">Paid ↓</option>
+                <option value="paid_asc">Paid ↑</option>
               </Select>
             </Field>
           </div>
@@ -1176,42 +1430,42 @@ export default function TeamDashboard() {
         </div>
       </Modal>
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create payment" description="Accounting Team can create a payment for an existing reservation.">
-        <div className="space-y-4">
-          <Field label="Reservation ID">
-            <Input inputMode="numeric" value={paymentForm.reservation_id} onChange={(event) => setPaymentForm((prev) => ({ ...prev, reservation_id: event.target.value.replace(/\D/g, "") }))} />
-          </Field>
-          <Field label="Amount">
-            <Input value={paymentForm.amount} onChange={(event) => setPaymentForm((prev) => ({ ...prev, amount: event.target.value }))} />
-          </Field>
-          <Field label="Payment method">
-            <Select value={paymentForm.method} onChange={(event) => setPaymentForm((prev) => ({ ...prev, method: event.target.value }))}>
-              <option value="Cash">Cash</option>
-              <option value="Instapay">Instapay</option>
-              <option value="Others">Others</option>
-            </Select>
-          </Field>
-          <Field label="Notes">
-            <Input value={paymentForm.notes} onChange={(event) => setPaymentForm((prev) => ({ ...prev, notes: event.target.value }))} />
-          </Field>
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-            <Button variant="ghost" className="border border-slate-200 bg-white" onClick={() => setCreateOpen(false)}>
-              Cancel
-            </Button>
-            <Button loading={paymentCreateMutation.isPending} disabled={!paymentForm.reservation_id || !paymentForm.amount} onClick={() => paymentCreateMutation.mutate()}>
-              Create payment
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      <CreateAccountingPaymentModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onSuccess={() => {
+          void refreshClearanceListing();
+        }}
+      />
 
-      <ClearanceCheckModal
+      <CustomRoomRangeModal
+        open={customRangeOpen}
+        loading={customRangeLoading}
+        rooms={(roomsQuery.data || []).map((room) => ({ id: room.id, label: room.label }))}
+        roomId={customRoomId}
+        dateFrom={customDateFrom}
+        dateTo={customDateTo}
+        onClose={() => setCustomRangeOpen(false)}
+        onRoomChange={setCustomRoomId}
+        onDateFromChange={setCustomDateFrom}
+        onDateToChange={setCustomDateTo}
+        onApply={() => void applyCustomRange()}
+      />
+
+      <SplitTransactionModal
+        open={Boolean(splitRow)}
+        row={splitRow}
+        loading={false}
+        onClose={() => setSplitRow(null)}
+        onSuccess={() => {
+          void refreshClearanceListing();
+          if (splitRow) setSelectedParentId(splitRow.transaction_id);
+        }}
+      />
+
+      <ApprovePaymentModal
         open={Boolean(checkRow)}
         row={checkRow}
-        title="Check Payment Clearance"
-        description="Confirm who paid and who received before moving the row to Team Cleared."
-        receptionists={receptionistsQuery.data || []}
-        accountingUsers={accountingUsersQuery.data || []}
         loading={clearanceMutation.isPending}
         onClose={() => setCheckRow(null)}
         onSubmit={(payload) => checkRow && clearanceMutation.mutate({ row: checkRow, payload })}

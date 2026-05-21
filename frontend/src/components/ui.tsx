@@ -151,7 +151,7 @@ export function CompactFilterBar({
   searchPlaceholder: string;
   onSearchChange: (value: string) => void;
   onClear: () => void;
-  onOpenFilters: () => void;
+  onOpenFilters?: () => void;
   activeFilterCount?: number;
   clearLabel?: string;
   filtersLabel?: string;
@@ -184,13 +184,15 @@ export function CompactFilterBar({
         <Filter className="h-4 w-4" />
         {clearLabel}
       </Button>
-      <Button variant="secondary" className="h-12 w-full lg:w-auto" onClick={onOpenFilters}>
-        <SlidersHorizontal className="h-4 w-4" />
-        {filtersLabel}
-        {activeFilterCount ? (
-          <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs text-white">{activeFilterCount}</span>
-        ) : null}
-      </Button>
+      {onOpenFilters ? (
+        <Button variant="secondary" className="h-12 w-full lg:w-auto" onClick={onOpenFilters}>
+          <SlidersHorizontal className="h-4 w-4" />
+          {filtersLabel}
+          {activeFilterCount ? (
+            <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs text-white">{activeFilterCount}</span>
+          ) : null}
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -228,12 +230,15 @@ export function StatCard({
 
 export function DataTable({
   columns,
+  columnKeys,
   children,
   className,
   scrollClassName,
   stickyHeader = false,
 }: {
   columns: ReactNode[];
+  /** Stable ids for header cells — prevents wrong columns when toggling visibility */
+  columnKeys?: (string | number)[];
   children: ReactNode;
   className?: string;
   scrollClassName?: string;
@@ -247,7 +252,7 @@ export function DataTable({
             <tr>
               {columns.map((column, index) => (
                 <th
-                  key={index}
+                  key={columnKeys?.[index] ?? index}
                   className={cn(
                     "whitespace-nowrap px-4 py-3 text-left font-medium text-slate-500",
                     stickyHeader && "sticky top-0 z-10 bg-slate-50",
@@ -258,7 +263,7 @@ export function DataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 bg-white">{children}</tbody>
+          <tbody className="bg-white">{children}</tbody>
         </table>
       </div>
     </div>
