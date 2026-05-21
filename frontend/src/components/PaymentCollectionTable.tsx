@@ -75,15 +75,29 @@ export function PaymentCollectionTable() {
   const [rangeType, setRangeType] = useState<RangeType>("daily");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [sessionReady, setSessionReady] = useState(false);
+  const deskDate = deskTodayIso();
+
+  useEffect(() => {
+    let cancelled = false;
+    bootstrapSession().then((ok) => {
+      if (!cancelled) setSessionReady(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const statsQuery = useQuery({
-    queryKey: ["collection-stats", rangeType, startDate, endDate],
+    queryKey: ["collection-stats", deskDate, rangeType, startDate, endDate],
+    enabled: sessionReady,
     placeholderData: keepPreviousData,
     staleTime: 10_000,
     queryFn: async () =>
       apiData<CollectionStats>(
         await api.get("/api/transactions/collection-stats/", {
           params: {
+            desk_date: deskDate,
             range_type: rangeType,
             start_date: rangeType === "custom" ? startDate || undefined : undefined,
             end_date: rangeType === "custom" ? endDate || undefined : undefined,
@@ -93,6 +107,7 @@ export function PaymentCollectionTable() {
   });
 
   const stats = statsQuery.data;
+  const periodLabel = stats?.desk_date ?? deskDate;
   const progress = Math.min(Number(stats?.progress_percent || 0), 100);
   const cashDisplay = useMemo(() => {
     if (!stats) return "—";
