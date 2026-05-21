@@ -79,7 +79,14 @@ export function Badge({ className, children }: { className?: string; children: R
   );
 }
 
-function inputBaseClass(highlight?: boolean) {
+function inputBaseClass(options?: { highlight?: boolean; fixed?: boolean }) {
+  const { highlight, fixed } = options ?? {};
+  if (fixed) {
+    return cn(
+      "w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-600 shadow-sm outline-none transition",
+      "cursor-not-allowed placeholder:text-slate-400 focus:border-slate-300 focus:ring-4 focus:ring-slate-100",
+    );
+  }
   return cn(
     "w-full rounded-xl border px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100",
     highlight
@@ -88,23 +95,26 @@ function inputBaseClass(highlight?: boolean) {
   );
 }
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { highlight?: boolean }>(
-  function Input({ className, highlight, ...props }, ref) {
-    return <input ref={ref} className={cn(inputBaseClass(highlight), className)} {...props} />;
-  },
-);
+export const Input = forwardRef<
+  HTMLInputElement,
+  InputHTMLAttributes<HTMLInputElement> & { highlight?: boolean; fixed?: boolean }
+>(function Input({ className, highlight, fixed, ...props }, ref) {
+  return <input ref={ref} className={cn(inputBaseClass({ highlight, fixed }), className)} {...props} />;
+});
 
-export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & { highlight?: boolean }>(
-  function Select({ className, highlight, ...props }, ref) {
-    return <select ref={ref} className={cn(inputBaseClass(highlight), className)} {...props} />;
-  },
-);
+export const Select = forwardRef<
+  HTMLSelectElement,
+  SelectHTMLAttributes<HTMLSelectElement> & { highlight?: boolean; fixed?: boolean }
+>(function Select({ className, highlight, fixed, ...props }, ref) {
+  return <select ref={ref} className={cn(inputBaseClass({ highlight, fixed }), className)} {...props} />;
+});
 
-export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { highlight?: boolean }>(
-  function Textarea({ className, highlight, ...props }, ref) {
-    return <textarea ref={ref} className={cn(inputBaseClass(highlight), "min-h-[96px]", className)} {...props} />;
-  },
-);
+export const Textarea = forwardRef<
+  HTMLTextAreaElement,
+  TextareaHTMLAttributes<HTMLTextAreaElement> & { highlight?: boolean; fixed?: boolean }
+>(function Textarea({ className, highlight, fixed, ...props }, ref) {
+  return <textarea ref={ref} className={cn(inputBaseClass({ highlight, fixed }), "min-h-[96px]", className)} {...props} />;
+});
 
 export function Field({
   label,
@@ -391,6 +401,7 @@ export function Modal({
   onClose,
   children,
   maxWidthClass = "max-w-xl",
+  showHeader = true,
 }: {
   open: boolean;
   title: string;
@@ -398,6 +409,8 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   maxWidthClass?: string;
+  /** When false, only the close control overlays the body (for custom in-content headers). */
+  showHeader?: boolean;
 }) {
   return (
     <AnimatePresence>
@@ -410,22 +423,36 @@ export function Modal({
           onClick={onClose}
         >
           <motion.div
-            className={cn("flex max-h-[calc(100vh-1.5rem)] w-full flex-col overflow-hidden rounded-3xl bg-white shadow-xl sm:max-h-[calc(100vh-2rem)]", maxWidthClass)}
+            className={cn(
+              "relative flex max-h-[calc(100vh-1.5rem)] w-full flex-col overflow-hidden rounded-3xl bg-white shadow-xl sm:max-h-[calc(100vh-2rem)]",
+              maxWidthClass,
+            )}
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, y: 8 }}
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-4 sm:px-6 sm:py-5">
-              <div className="min-w-0">
-                <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
-                {description ? <p className="mt-1 text-sm text-slate-500">{description}</p> : null}
+            {showHeader ? (
+              <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-4 sm:px-6 sm:py-5">
+                <div className="min-w-0">
+                  <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
+                  {description ? <p className="mt-1 text-sm text-slate-500">{description}</p> : null}
+                </div>
+                <button className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={onClose}>
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={onClose}>
+            ) : (
+              <button
+                type="button"
+                className="absolute right-3 top-3 z-10 rounded-full bg-white/90 p-2 text-slate-500 shadow-sm hover:bg-white hover:text-slate-800 sm:right-4 sm:top-4"
+                onClick={onClose}
+                aria-label="Close"
+              >
                 <X className="h-4 w-4" />
               </button>
-            </div>
-            <div className="overflow-y-auto p-4 sm:p-6">{children}</div>
+            )}
+            <div className={cn("relative overflow-y-auto p-4 sm:p-6", !showHeader && "pt-12")}>{children}</div>
           </motion.div>
         </motion.div>
       ) : null}
