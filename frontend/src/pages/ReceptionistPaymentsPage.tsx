@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { CreditCard, Eye, Filter, Pencil, RefreshCw, Search, Trash2, WalletCards } from "lucide-react";
+import { CreditCard, Eye, Filter, Loader2, Pencil, RefreshCw, Search, Settings2, Trash2, WalletCards } from "lucide-react";
+import { toast } from "sonner";
 
 import api from "../api";
+import { bootstrapSession } from "../authSession";
 import { apiData } from "../envelope";
+import { defaultPaymentFilters, periodToDateRange, type PeriodPreset } from "../lib/dateRange";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, SortHeader } from "../components/ui";
 import { ClearanceAuditPreview, type PaymentClearanceRow } from "../components/payment-clearance";
-import { formatCurrency } from "../lib/utils";
+import { PaymentCollectionTable } from "../components/PaymentCollectionTable";
+import { isReceptionEditWindowOpen } from "../lib/receptionEditWindow";
+import { cn, formatCurrency } from "../lib/utils";
+
+/** Single toast slot — new warnings replace the previous one. */
+const PAYMENT_ACTION_TOAST_ID = "receptionist-payment-action";
 
 type PaymentRow = {
   id: number;
@@ -20,6 +28,10 @@ type PaymentRow = {
   transaction_status: string;
   processed_at?: string | null;
   notes?: string;
+  room_name?: string;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  editable_until?: string | null;
   clearance?: PaymentClearanceRow["clearance"] | null;
 };
 
@@ -33,6 +45,46 @@ type PaymentsResponse = {
 
 const pageSize = 20;
 type SortField = "processed" | "amount" | "reservation" | "status" | "method";
+
+type PaymentColumnKey =
+  | "transaction"
+  | "room"
+  | "reservation"
+  | "amount"
+  | "method"
+  | "currency"
+  | "rate"
+  | "status"
+  | "processed"
+  | "notes"
+  | "actions";
+
+const PAYMENT_COLUMN_LABELS: Record<PaymentColumnKey, string> = {
+  transaction: "Transaction",
+  room: "Room",
+  reservation: "Reservation",
+  amount: "Amount",
+  method: "Method",
+  currency: "Currency",
+  rate: "Rate",
+  status: "Status",
+  processed: "Processed",
+  notes: "Notes",
+  actions: "Actions",
+};
+
+const DEFAULT_VISIBLE_COLUMNS: PaymentColumnKey[] = [
+  "transaction",
+  "room",
+  "reservation",
+  "amount",
+  "method",
+  "currency",
+  "rate",
+  "status",
+  "processed",
+  "actions",
+];
 
 function formatDateTime(value?: string | null): string {
   if (!value) return "-";
@@ -64,25 +116,39 @@ function readSortState(ordering: string): { field: SortField; direction: "asc" |
 }
 
 export default function ReceptionistPaymentsPage() {
-  const [filters, setFilters] = useState({
-    date_from: "",
-    date_to: "",
-    reservation_id: "",
-    method: "",
-    status: "",
-    ordering: "processed_desc",
-  });
+  const [filters, setFilters] = useState(defaultPaymentFilters);
   const [page, setPage] = useState(1);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [showColumnOptions, setShowColumnOptions] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useState<PaymentColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
   const [viewRow, setViewRow] = useState<PaymentRow | null>(null);
   const [editRow, setEditRow] = useState<PaymentRow | null>(null);
   const [deleteRow, setDeleteRow] = useState<PaymentRow | null>(null);
-  const [form, setForm] = useState({ amount: "", method: "Cash", notes: "", reason: "" });
+  const [form, setForm] = useState({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
+  const [sessionReady, setSessionReady] = useState(false);
+  /** Re-evaluate 30-minute edit window without waiting for refetch */
+  const [editWindowTick, setEditWindowTick] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    bootstrapSession().then((ok) => {
+      if (!cancelled) setSessionReady(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setEditWindowTick((value) => value + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const paymentsQuery = useQuery({
     queryKey: ["receptionist-payments", filters, page],
+    enabled: sessionReady,
     placeholderData: keepPreviousData,
-    staleTime: 10_000,
+    staleTime: 0,
     refetchOnWindowFocus: false,
     queryFn: async () =>
       apiData<PaymentsResponse>(
@@ -104,7 +170,20 @@ export default function ReceptionistPaymentsPage() {
   const rows = paymentsQuery.data?.results || [];
   const totalPages = paymentsQuery.data?.total_pages || 1;
   const totalAmount = useMemo(() => rows.reduce((sum, row) => sum + Number(row.amount || 0), 0), [rows]);
+  const methodTotalsOnPage = useMemo(() => {
+    const totals = { Cash: 0, Instapay: 0, Visa: 0, Other: 0 };
+    for (const row of rows) {
+      const method = row.payment_method || "Other";
+      if (method in totals) {
+        totals[method as keyof typeof totals] += Number(row.amount || 0);
+      } else {
+        totals.Other += Number(row.amount || 0);
+      }
+    }
+    return totals;
+  }, [rows]);
   const sortState = readSortState(filters.ordering);
+  void editWindowTick;
 
   useEffect(() => {
     setPage(1);
@@ -124,7 +203,7 @@ export default function ReceptionistPaymentsPage() {
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
       setEditRow(null);
-      setForm({ amount: "", method: "Cash", notes: "", reason: "" });
+      setForm({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
       void paymentsQuery.refetch();
     },
   });
@@ -132,34 +211,156 @@ export default function ReceptionistPaymentsPage() {
   const deleteMutation = useMutation({
     mutationFn: async () =>
       deleteRow
-        ? apiData(await api.delete(`/api/transactions/${deleteRow.id}/`, { data: { reason: form.reason } }))
+        ? apiData(await api.patch(`/api/transactions/${deleteRow.id}/hide/`, { reason: form.reason }))
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
       setDeleteRow(null);
-      setForm({ amount: "", method: "Cash", notes: "", reason: "" });
+      setForm({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
       void paymentsQuery.refetch();
     },
   });
 
-  function clearFilters() {
-    setFilters({
-      date_from: "",
-      date_to: "",
-      reservation_id: "",
-      method: "",
-      status: "",
-      ordering: "processed_desc",
-    });
+  function isHeadApproved(row: PaymentRow): boolean {
+    return row.clearance?.clearance_status === "approved_head";
+  }
+
+  function isEditAllowed(row: PaymentRow): boolean {
+    if (isHeadApproved(row)) return false;
+    return isReceptionEditWindowOpen(row);
+  }
+
+  function isDeleteAllowed(row: PaymentRow): boolean {
+    if (isHeadApproved(row)) return false;
+    return isReceptionEditWindowOpen(row);
+  }
+
+  function showPaymentActionToast(message: string) {
+    toast.warning(message, { id: PAYMENT_ACTION_TOAST_ID });
+  }
+
+  function tryOpenEdit(row: PaymentRow) {
+    if (isHeadApproved(row)) {
+      showPaymentActionToast("This payment is fully approved and cannot be edited.");
+      return;
+    }
+    if (!isReceptionEditWindowOpen(row)) {
+      showPaymentActionToast("You can no longer edit this payment. The 30-minute reception window has expired.");
+      return;
+    }
+    openEdit(row);
+  }
+
+  function tryOpenDelete(row: PaymentRow) {
+    if (isHeadApproved(row)) {
+      showPaymentActionToast("This payment is fully approved and cannot be hidden.");
+      return;
+    }
+    if (!isReceptionEditWindowOpen(row)) {
+      showPaymentActionToast("You can no longer hide this payment. The 30-minute reception window has expired.");
+      return;
+    }
+    setDeleteRow(row);
+    setForm((prev) => ({ ...prev, reason: "" }));
+  }
+
+  function renderPaymentActions(row: PaymentRow, layout: "table" | "card") {
+    const editAllowed = isEditAllowed(row);
+    const deleteAllowed = isDeleteAllowed(row);
+    const compact = layout === "table";
+    const iconClass = compact ? "h-3.5 w-3.5" : "h-4 w-4";
+    const padClass = compact ? "px-2 py-1 text-xs" : "w-auto";
+
+    return (
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="ghost"
+          className={cn("border border-slate-200 bg-white text-slate-700 hover:bg-slate-50", padClass, compact ? "w-auto" : "")}
+          onClick={() => setViewRow(row)}
+        >
+          <Eye className={iconClass} />
+          {!compact ? " View" : null}
+        </Button>
+        <Button
+          variant="ghost"
+          className={cn(
+            padClass,
+            compact ? "w-auto" : "",
+            editAllowed
+              ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              : "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 hover:bg-slate-100",
+          )}
+          onClick={() => tryOpenEdit(row)}
+          title={editAllowed ? "Edit payment" : "Edit window closed (30 minutes)"}
+          aria-label={editAllowed ? "Edit payment" : "Edit unavailable — time limit expired"}
+        >
+          <Pencil className={iconClass} />
+          {!compact ? " Edit" : null}
+        </Button>
+        <Button
+          variant={deleteAllowed ? "danger" : "ghost"}
+          className={cn(
+            padClass,
+            compact ? "w-auto" : "",
+            deleteAllowed
+              ? ""
+              : "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 hover:bg-slate-100",
+          )}
+          onClick={() => tryOpenDelete(row)}
+          title={deleteAllowed ? "Hide payment" : "Hide window closed (30 minutes)"}
+          aria-label={deleteAllowed ? "Hide payment" : "Hide unavailable — time limit expired"}
+        >
+          <Trash2 className={iconClass} />
+          {!compact ? " Delete" : null}
+        </Button>
+      </div>
+    );
+  }
+
+  function applyPeriodPreset(preset: PeriodPreset) {
+    const range = periodToDateRange(preset, filters.date_from, filters.date_to);
+    setFilters((prev) => ({ ...prev, period: preset, date_from: range.date_from, date_to: range.date_to }));
     setPage(1);
   }
 
+  function clearFilters() {
+    setFilters(defaultPaymentFilters());
+    setVisibleColumns(DEFAULT_VISIBLE_COLUMNS);
+    setPage(1);
+  }
+
+  function toggleColumn(column: PaymentColumnKey) {
+    setVisibleColumns((prev) => {
+      if (prev.includes(column)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((item) => item !== column);
+      }
+      return [...prev, column];
+    });
+  }
+
   const activeFilterCount = [
-    filters.date_from,
-    filters.date_to,
+    filters.period !== "daily" ? filters.period : "",
     filters.method,
     filters.status,
+    filters.reservation_id,
     filters.ordering !== "processed_desc" ? filters.ordering : "",
+    visibleColumns.length !== DEFAULT_VISIBLE_COLUMNS.length ? "columns" : "",
   ].filter(Boolean).length;
+
+  async function refreshPaymentHistory() {
+    if (!sessionReady) {
+      toast.warning("Session is still loading. Please wait a moment.");
+      return;
+    }
+    const result = await paymentsQuery.refetch();
+    if (result.isError) {
+      const message =
+        result.error instanceof Error ? result.error.message : "Could not refresh the payment list.";
+      toast.error(message, { id: PAYMENT_ACTION_TOAST_ID });
+    }
+  }
+
+  const isRefreshingList = paymentsQuery.isFetching && Boolean(paymentsQuery.data);
 
   function toggleSort(field: SortField) {
     setFilters((previous) => {
@@ -171,7 +372,112 @@ export default function ReceptionistPaymentsPage() {
 
   function openEdit(row: PaymentRow) {
     setEditRow(row);
-    setForm({ amount: row.amount, method: row.payment_method || "Cash", notes: row.notes || "", reason: "" });
+    setForm({
+      amount: row.amount,
+      method: row.payment_method || "Cash",
+      notes: row.notes || "",
+      reason: "",
+      currency_code: row.currency_code || "EGP",
+    });
+  }
+
+  const editNotesRequired = form.method === "Other";
+  const editCurrencyLocked = form.method === "Instapay" || form.method === "Visa";
+
+  const periodLabels: Record<PeriodPreset, string> = {
+    daily: "Daily (today)",
+    weekly: "Weekly (Mon–Sun)",
+    monthly: "Monthly",
+    yearly: "Yearly",
+    custom: "Custom range",
+  };
+
+  function renderColumnHeader(column: PaymentColumnKey) {
+    if (column === "reservation") {
+      return (
+        <SortHeader
+          key="reservation"
+          label="Reservation"
+          active={sortState.field === "reservation"}
+          direction={sortState.direction}
+          onClick={() => toggleSort("reservation")}
+        />
+      );
+    }
+    if (column === "amount") {
+      return (
+        <SortHeader
+          key="amount"
+          label="Amount"
+          active={sortState.field === "amount"}
+          direction={sortState.direction}
+          onClick={() => toggleSort("amount")}
+        />
+      );
+    }
+    if (column === "method") {
+      return (
+        <SortHeader
+          key="method"
+          label="Method"
+          active={sortState.field === "method"}
+          direction={sortState.direction}
+          onClick={() => toggleSort("method")}
+        />
+      );
+    }
+    if (column === "status") {
+      return (
+        <SortHeader
+          key="status"
+          label="Status"
+          active={sortState.field === "status"}
+          direction={sortState.direction}
+          onClick={() => toggleSort("status")}
+        />
+      );
+    }
+    if (column === "processed") {
+      return (
+        <SortHeader
+          key="processed"
+          label="Processed"
+          active={sortState.field === "processed"}
+          direction={sortState.direction}
+          onClick={() => toggleSort("processed")}
+        />
+      );
+    }
+    return PAYMENT_COLUMN_LABELS[column];
+  }
+
+  function renderColumnCell(column: PaymentColumnKey, row: PaymentRow) {
+    switch (column) {
+      case "transaction":
+        return <span className="font-medium text-slate-900">#{row.id}</span>;
+      case "room":
+        return row.room_name || "—";
+      case "reservation":
+        return row.reservation_id;
+      case "amount":
+        return <span className="font-semibold text-slate-900">{formatCurrency(row.amount)}</span>;
+      case "method":
+        return row.payment_method || "-";
+      case "currency":
+        return row.currency_code || "-";
+      case "rate":
+        return row.currency_rate ? Number(row.currency_rate).toFixed(2) : "-";
+      case "status":
+        return <Badge className={statusBadgeClass(row.transaction_status)}>{row.transaction_status}</Badge>;
+      case "processed":
+        return <span className="text-slate-500">{formatDateTime(row.processed_at)}</span>;
+      case "notes":
+        return <span className="max-w-[12rem] truncate text-slate-600">{row.notes?.trim() || "—"}</span>;
+      case "actions":
+        return renderPaymentActions(row, "table");
+      default:
+        return null;
+    }
   }
 
   function toClearanceRow(row: PaymentRow): PaymentClearanceRow | null {
@@ -204,16 +510,12 @@ export default function ReceptionistPaymentsPage() {
       }
     >
       <div className="space-y-6">
+        <PaymentCollectionTable />
+
         <Card>
           <SectionHeader
             title="Payment Filters"
-            description="Filter by date, reservation, method, status, and sort order before reviewing transactions."
-            action={
-              <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => void paymentsQuery.refetch()}>
-                <RefreshCw className="h-4 w-4" />
-                Refresh
-              </Button>
-            }
+            description="Filter by date, reservation, method, status, and sort order. Use Refresh listing below to reload the table."
           />
 
           <CompactFilterBar
@@ -224,6 +526,11 @@ export default function ReceptionistPaymentsPage() {
             onOpenFilters={() => setFilterDrawerOpen(true)}
             activeFilterCount={activeFilterCount}
           />
+          <p className="mt-2 text-xs text-slate-500">
+            Showing payments from <span className="font-medium text-slate-700">{filters.date_from}</span> to{" "}
+            <span className="font-medium text-slate-700">{filters.date_to}</span>
+            {filters.period === "daily" ? " (today by default)" : ` · ${periodLabels[filters.period]}`}
+          </p>
           <div className="hidden">
             <Field label="Date from">
               <Input type="date" value={filters.date_from} onChange={(event) => setFilters((prev) => ({ ...prev, date_from: event.target.value }))} />
@@ -248,7 +555,8 @@ export default function ReceptionistPaymentsPage() {
                 <option value="">All methods</option>
                 <option value="Cash">Cash</option>
                 <option value="Instapay">Instapay</option>
-                <option value="Others">Others</option>
+                <option value="Visa">Visa</option>
+                <option value="Other">Other</option>
               </Select>
             </Field>
             <Field label="Status">
@@ -285,19 +593,37 @@ export default function ReceptionistPaymentsPage() {
         <Card>
           <SectionHeader
             title="Payment History"
-            description="Only transactions captured by the current receptionist are shown here."
+            description={`Only your captured payments between ${filters.date_from} and ${filters.date_to}. Change period in Custom filters.`}
             action={
-              <>
+              <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
                 <Badge className="border-slate-200 bg-slate-50 text-slate-600">Paginated list</Badge>
-                <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => void paymentsQuery.refetch()}>
-                  <RefreshCw className="h-4 w-4" />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-auto border border-slate-200 bg-white"
+                  loading={isRefreshingList}
+                  disabled={!sessionReady || paymentsQuery.isFetching}
+                  onClick={() => void refreshPaymentHistory()}
+                >
+                  {!isRefreshingList ? <RefreshCw className="h-4 w-4" /> : null}
                   Refresh listing
                 </Button>
-              </>
+              </div>
             }
           />
-          <div className="px-4 pb-4 sm:px-6 sm:pb-6">
-            {paymentsQuery.isLoading ? (
+          <div className="relative px-4 pb-4 sm:px-6 sm:pb-6">
+            {isRefreshingList ? (
+              <div
+                className="pointer-events-none absolute inset-x-4 top-0 z-10 flex justify-center rounded-lg bg-white/80 py-3 sm:inset-x-6"
+                aria-live="polite"
+              >
+                <span className="inline-flex items-center gap-2 text-sm font-medium text-indigo-700">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Updating payment list…
+                </span>
+              </div>
+            ) : null}
+            {!sessionReady || paymentsQuery.isLoading ? (
               <SkeletonRows rows={8} />
             ) : rows.length > 0 ? (
               <>
@@ -332,98 +658,51 @@ export default function ReceptionistPaymentsPage() {
                           <p className="mt-2 text-sm text-slate-700">{formatDateTime(row.processed_at)}</p>
                         </div>
                       </div>
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => setViewRow(row)}>
-                          <Eye className="h-4 w-4" />
-                          View
-                        </Button>
-                        <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => openEdit(row)} disabled={row.clearance?.clearance_status === "approved_head"}>
-                          <Pencil className="h-4 w-4" />
-                          Edit
-                        </Button>
-                        <Button variant="danger" className="w-auto" onClick={() => setDeleteRow(row)} disabled={row.clearance?.clearance_status === "approved_head"}>
-                          <Trash2 className="h-4 w-4" />
-                          Delete
-                        </Button>
-                      </div>
+                      <div className="mt-4">{renderPaymentActions(row, "card")}</div>
                     </Card>
                   ))}
                 </div>
 
                 <div className="hidden min-w-0 md:block">
                   <DataTable
-                    columns={[
-                      "Transaction",
-                      <SortHeader
-                        key="reservation"
-                        label="Reservation"
-                        active={sortState.field === "reservation"}
-                        direction={sortState.direction}
-                        onClick={() => toggleSort("reservation")}
-                      />,
-                      <SortHeader
-                        key="amount"
-                        label="Amount"
-                        active={sortState.field === "amount"}
-                        direction={sortState.direction}
-                        onClick={() => toggleSort("amount")}
-                      />,
-                      <SortHeader
-                        key="method"
-                        label="Method"
-                        active={sortState.field === "method"}
-                        direction={sortState.direction}
-                        onClick={() => toggleSort("method")}
-                      />,
-                      "Currency",
-                      "Rate",
-                      <SortHeader
-                        key="status"
-                        label="Status"
-                        active={sortState.field === "status"}
-                        direction={sortState.direction}
-                        onClick={() => toggleSort("status")}
-                      />,
-                      <SortHeader
-                        key="processed"
-                        label="Processed"
-                        active={sortState.field === "processed"}
-                        direction={sortState.direction}
-                        onClick={() => toggleSort("processed")}
-                      />,
-                      "Actions",
-                    ]}
+                    columns={visibleColumns.map((column) => renderColumnHeader(column))}
                     scrollClassName="max-h-[62vh] overflow-auto"
                     stickyHeader
                   >
                     {rows.map((row) => (
                       <tr key={row.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 font-medium text-slate-900">#{row.id}</td>
-                        <td className="px-4 py-3 text-slate-700">{row.reservation_id}</td>
-                        <td className="px-4 py-3 font-semibold text-slate-900">{formatCurrency(row.amount)}</td>
-                        <td className="px-4 py-3 text-slate-700">{row.payment_method || "-"}</td>
-                        <td className="px-4 py-3 text-slate-700">{row.currency_code || "-"}</td>
-                        <td className="px-4 py-3 text-slate-700">{row.currency_rate ? Number(row.currency_rate).toFixed(2) : "-"}</td>
-                        <td className="px-4 py-3">
-                          <Badge className={statusBadgeClass(row.transaction_status)}>{row.transaction_status}</Badge>
-                        </td>
-                        <td className="px-4 py-3 text-slate-500">{formatDateTime(row.processed_at)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-2">
-                          <Button variant="ghost" className="w-auto border border-slate-200 bg-white px-2 py-1 text-xs" onClick={() => setViewRow(row)}>
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="ghost" className="w-auto border border-slate-200 bg-white px-2 py-1 text-xs" onClick={() => openEdit(row)} disabled={row.clearance?.clearance_status === "approved_head"}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="danger" className="w-auto px-2 py-1 text-xs" onClick={() => setDeleteRow(row)} disabled={row.clearance?.clearance_status === "approved_head"}>
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </td>
+                        {visibleColumns.map((column) => (
+                          <td key={column} className="px-4 py-3 text-slate-700">
+                            {renderColumnCell(column, row)}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </DataTable>
+                  <div className="mt-4 overflow-hidden rounded-xl border border-indigo-200 bg-indigo-50/40">
+                    <table className="min-w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-indigo-200/80 text-left text-xs uppercase tracking-wide text-indigo-800">
+                          <th className="px-4 py-2 font-semibold">Page totals by method</th>
+                          <th className="px-4 py-2">Cash</th>
+                          <th className="px-4 py-2">Instapay</th>
+                          <th className="px-4 py-2">Visa</th>
+                          <th className="px-4 py-2">Other</th>
+                          <th className="px-4 py-2">All on page</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className="font-semibold text-indigo-950">
+                          <td className="px-4 py-3">Collected (this page)</td>
+                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Cash)}</td>
+                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Instapay)}</td>
+                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Visa)}</td>
+                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Other)}</td>
+                          <td className="px-4 py-3 text-lg">{formatCurrency(totalAmount)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </>
             ) : (
@@ -446,9 +725,60 @@ export default function ReceptionistPaymentsPage() {
         description="Pick detailed filters only when needed. Changes auto-apply to your payment list."
       >
         <div className="space-y-5">
+          <Field label="Period">
+            <Select
+              value={filters.period}
+              onChange={(event) => {
+                const preset = event.target.value as PeriodPreset;
+                if (preset === "custom") {
+                  setFilters((prev) => ({ ...prev, period: "custom" }));
+                } else {
+                  applyPeriodPreset(preset);
+                }
+              }}
+            >
+              {(Object.keys(periodLabels) as PeriodPreset[]).map((preset) => (
+                <option key={preset} value={preset}>
+                  {periodLabels[preset]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            Active range: <span className="font-semibold text-slate-800">{filters.date_from}</span> →{" "}
+            <span className="font-semibold text-slate-800">{filters.date_to}</span>
+          </p>
+          {filters.period === "custom" ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="From">
+                <Input
+                  type="date"
+                  value={filters.date_from}
+                  onChange={(event) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      period: "custom",
+                      date_from: event.target.value,
+                      date_to: prev.date_to || event.target.value,
+                    }))
+                  }
+                />
+              </Field>
+              <Field label="To">
+                <Input
+                  type="date"
+                  value={filters.date_to}
+                  onChange={(event) => setFilters((prev) => ({ ...prev, period: "custom", date_to: event.target.value }))}
+                />
+              </Field>
+            </div>
+          ) : null}
           <div>
-            <p className="text-sm font-medium text-slate-700">Shortcut filters</p>
+            <p className="text-sm font-medium text-slate-700">Quick filters</p>
             <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => applyPeriodPreset("daily")}>
+                Today
+              </Button>
               <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={() => setFilters((prev) => ({ ...prev, status: "completed" }))}>
                 Completed
               </Button>
@@ -461,18 +791,13 @@ export default function ReceptionistPaymentsPage() {
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Date from">
-              <Input type="date" value={filters.date_from} onChange={(event) => setFilters((prev) => ({ ...prev, date_from: event.target.value }))} />
-            </Field>
-            <Field label="Date to">
-              <Input type="date" value={filters.date_to} onChange={(event) => setFilters((prev) => ({ ...prev, date_to: event.target.value }))} />
-            </Field>
             <Field label="Method">
               <Select value={filters.method} onChange={(event) => setFilters((prev) => ({ ...prev, method: event.target.value }))}>
                 <option value="">All methods</option>
                 <option value="Cash">Cash</option>
                 <option value="Instapay">Instapay</option>
-                <option value="Others">Others</option>
+                <option value="Visa">Visa</option>
+                <option value="Other">Other</option>
               </Select>
             </Field>
             <Field label="Status">
@@ -483,7 +808,8 @@ export default function ReceptionistPaymentsPage() {
                 <option value="failed">Failed</option>
               </Select>
             </Field>
-            <Field label="Sort by">
+            <div className="sm:col-span-2">
+              <Field label="Sort by">
               <Select value={filters.ordering} onChange={(event) => setFilters((prev) => ({ ...prev, ordering: event.target.value }))}>
                 <option value="processed_desc">Newest first</option>
                 <option value="processed_asc">Oldest first</option>
@@ -496,11 +822,40 @@ export default function ReceptionistPaymentsPage() {
                 <option value="method_asc">Method A-Z</option>
                 <option value="method_desc">Method Z-A</option>
               </Select>
-            </Field>
+              </Field>
+            </div>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between text-sm font-semibold text-slate-800"
+              onClick={() => setShowColumnOptions((open) => !open)}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Settings2 className="h-4 w-4 text-indigo-600" />
+                Table columns
+              </span>
+              <span className="text-xs font-normal text-slate-500">{visibleColumns.length} visible</span>
+            </button>
+            {showColumnOptions ? (
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                {(Object.keys(PAYMENT_COLUMN_LABELS) as PaymentColumnKey[]).map((column) => (
+                  <label key={column} className="flex cursor-pointer items-center gap-2 rounded-lg border border-white bg-white px-3 py-2 text-sm text-slate-700 shadow-sm">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      checked={visibleColumns.includes(column)}
+                      onChange={() => toggleColumn(column)}
+                    />
+                    {PAYMENT_COLUMN_LABELS[column]}
+                  </label>
+                ))}
+              </div>
+            ) : null}
           </div>
           <Button variant="ghost" className="w-full border border-slate-200 bg-white" onClick={clearFilters}>
             <Filter className="h-4 w-4" />
-            Clear all payment filters
+            Reset to today & default columns
           </Button>
         </div>
       </Drawer>
@@ -524,34 +879,53 @@ export default function ReceptionistPaymentsPage() {
             <Input value={form.amount} onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))} />
           </Field>
           <Field label="Payment method">
-            <Select value={form.method} onChange={(event) => setForm((prev) => ({ ...prev, method: event.target.value }))}>
+            <Select
+              value={form.method}
+              onChange={(event) => {
+                const method = event.target.value;
+                setForm((prev) => ({
+                  ...prev,
+                  method,
+                  currency_code: method === "Instapay" || method === "Visa" ? "EGP" : prev.currency_code,
+                }));
+              }}
+            >
               <option value="Cash">Cash</option>
               <option value="Instapay">Instapay</option>
-              <option value="Others">Others</option>
+              <option value="Visa">Visa</option>
+              <option value="Other">Other</option>
             </Select>
           </Field>
-          <Field label="Notes">
+          <Field label="Currency">
+            <Input value={form.currency_code} readOnly disabled className={editCurrencyLocked ? "bg-slate-100" : undefined} />
+          </Field>
+          <Field label={editNotesRequired ? "Notes (required)" : "Notes"}>
             <Input value={form.notes} onChange={(event) => setForm((prev) => ({ ...prev, notes: event.target.value }))} />
           </Field>
           <Field label="Reason for edit">
             <Input value={form.reason} onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))} placeholder="Explain why this payment is being edited" />
           </Field>
-          <Button className="w-full" loading={editMutation.isPending} disabled={form.reason.trim().length < 10 || !form.amount} onClick={() => editMutation.mutate()}>
+          <Button
+            className="w-full"
+            loading={editMutation.isPending}
+            disabled={form.reason.trim().length < 10 || !form.amount || (editNotesRequired && !form.notes.trim())}
+            onClick={() => editMutation.mutate()}
+          >
             Save edit
           </Button>
         </div>
       </Drawer>
 
-      <Drawer open={Boolean(deleteRow)} onClose={() => setDeleteRow(null)} title="Delete payment" description="Deletion is soft and requires an audit reason.">
+      <Drawer open={Boolean(deleteRow)} onClose={() => setDeleteRow(null)} title="Hide payment" description="Within 30 minutes, reception can hide a payment from this desk. Accounting still sees it.">
         <div className="space-y-4">
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-            Transaction #{deleteRow?.id} will be marked deleted and remain visible in audit history.
+            Transaction #{deleteRow?.id} will be hidden from the receptionist view. The accounting team retains full visibility.
           </div>
           <Field label="Reason for delete">
             <Input value={form.reason} onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))} placeholder="Explain why this payment is being deleted" />
           </Field>
           <Button variant="danger" className="w-full" loading={deleteMutation.isPending} disabled={form.reason.trim().length < 10} onClick={() => deleteMutation.mutate()}>
-            Delete payment
+            Hide payment
           </Button>
         </div>
       </Drawer>
