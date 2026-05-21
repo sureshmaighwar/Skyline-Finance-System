@@ -1,6 +1,14 @@
 from django.contrib import admin
 
-from core.models import Currency, DetailedTransactionLog, PaymentClearance, ReceptionistTransactionMeta, SecurityAuditLog
+from core.models import (
+    Currency,
+    DetailedTransactionLog,
+    PaymentClearance,
+    ReceptionistTransactionMeta,
+    SecurityAuditLog,
+    SubTransaction,
+    TransactionRate,
+)
 
 
 @admin.register(SecurityAuditLog)
@@ -32,3 +40,5 @@ class ReceptionistTransactionMetaAdmin(admin.ModelAdmin):
 admin.site.register(Currency)
 admin.site.register(DetailedTransactionLog)
 admin.site.register(PaymentClearance)
+admin.site.register(SubTransaction)
+admin.site.register(TransactionRate)

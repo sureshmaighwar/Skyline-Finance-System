@@ -459,3 +459,70 @@ class ReceptionistTransactionMeta(models.Model):
     class Meta:
         managed = True
         db_table = "core_receptionisttransactionmeta"
+
+
+class TransactionRate(models.Model):
+    """Persist accounting conversion rate per legacy transaction (managed table only)."""
+
+    transaction_log = models.OneToOneField(
+        TransactionsLog,
+        models.CASCADE,
+        db_column="transaction_log_id",
+        related_name="accounting_rate",
+        db_constraint=False,
+    )
+    rate = models.DecimalField(max_digits=18, decimal_places=10)
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        db_column="updated_by_id",
+        related_name="transaction_rates_updated",
+        db_constraint=False,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_transaction_rate"
+
+
+class SubTransaction(models.Model):
+    """Per-night (or manual) EGP splits for accounting clearance (managed table only)."""
+
+    STATUS_PENDING = "pending"
+    STATUS_CLEARED = "cleared"
+    STATUS_CHOICES = (
+        (STATUS_PENDING, "Pending"),
+        (STATUS_CLEARED, "Cleared"),
+    )
+
+    parent_transaction_log = models.ForeignKey(
+        TransactionsLog,
+        models.CASCADE,
+        db_column="parent_transaction_log_id",
+        related_name="sub_transactions",
+        db_constraint=False,
+    )
+    amount_egp = models.DecimalField(max_digits=12, decimal_places=2)
+    split_date = models.DateField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        db_column="created_by_id",
+        related_name="sub_transactions_created",
+        db_constraint=False,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_subtransaction"
+        indexes = [
+            models.Index(fields=["parent_transaction_log"], name="subtxn_parent_idx"),
+            models.Index(fields=["split_date"], name="subtxn_split_date_idx"),
+        ]
