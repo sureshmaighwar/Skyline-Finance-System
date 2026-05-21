@@ -3,20 +3,27 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarDays, Eye, Filter, Mail, Phone, RefreshCw, Search, Settings2, Wallet, X } from "lucide-react";
+import { CalendarDays, Eye, Filter, Plus, RefreshCw, Search, Settings2, Wallet, X } from "lucide-react";
+import { NewReservationModal, type CreatedReservation } from "../components/NewReservationModal";
 import { toast } from "sonner";
 
 import api from "../api";
 import { apiData, apiDataWithMessage } from "../envelope";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, Textarea } from "../components/ui";
-import { formatCurrency } from "../lib/utils";
+import { formatRoomLabel } from "../lib/roomDisplay";
+import { isReservationFullyPaid, reservationRemaining } from "../lib/reservationBalance";
+import { cn, formatCurrency } from "../lib/utils";
+import { bootstrapSession } from "../authSession";
+
+const LOAD_RESERVATION_TOAST_ID = "receptionist-load-reservation";
 
 type SearchResult = {
   id: number;
   reservation_id_display: string;
   room_name: string;
   room_number: string;
+  room_display?: string;
   check_in: string;
   check_out: string;
   total_payment: string;
@@ -86,18 +93,23 @@ const transactionSchema = z.object({
 type TxForm = z.infer<typeof transactionSchema>;
 
 function sanitizeDecimalInput(value: string, maxDecimals = 2): string {
-  const normalized = value.replace(/,/g, ".").replace(/[^\d.]/g, "");
-  if (!normalized) return "";
+  const trimmed = value.trim();
+  const isNegative = trimmed.startsWith("-");
+  const normalized = trimmed.replace(/^-/, "").replace(/,/g, ".").replace(/[^\d.]/g, "");
+  if (!normalized) return isNegative ? "-" : "";
 
   const hasDecimal = normalized.includes(".");
   const [integerPartRaw = "", ...decimalParts] = normalized.split(".");
   const integerPart = integerPartRaw.replace(/^0+(?=\d)/, "");
   const decimalPart = decimalParts.join("").slice(0, maxDecimals);
 
+  let result: string;
   if (hasDecimal) {
-    return `${integerPart || "0"}.${decimalPart}`;
+    result = `${integerPart || "0"}.${decimalPart}`;
+  } else {
+    result = integerPart;
   }
-  return integerPart;
+  return isNegative && result ? `-${result}` : result;
 }
 
 function formatRate(value: string | number | null | undefined): string {
@@ -146,13 +158,25 @@ function readInitialVisibleColumns(): ColumnKey[] {
 export default function ReceptionistDashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "available" | "canceled">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "available" | "canceled">("available");
   const [ordering, setOrdering] = useState("latest");
   const [page, setPage] = useState(1);
   const [selectedReservation, setSelectedReservation] = useState<SearchResult | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [showColumnOptions, setShowColumnOptions] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(() => readInitialVisibleColumns());
+  const [newReservationOpen, setNewReservationOpen] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    bootstrapSession().then((ok) => {
+      if (!cancelled) setSessionReady(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const transactionForm = useForm<TxForm>({
     resolver: zodResolver(transactionSchema),
@@ -182,6 +206,10 @@ export default function ReceptionistDashboard() {
   const code = transactionForm.watch("currency_code");
   const currencyRate = transactionForm.watch("currency_rate");
   const amount = transactionForm.watch("amount");
+  const transactionType = transactionForm.watch("transaction_type");
+  const notesValue = transactionForm.watch("notes") || "";
+  const currencyLocked = transactionType === "Instapay" || transactionType === "Visa";
+  const notesRequired = transactionType === "Other";
   const searchReady = isReservationSearchReady(debouncedSearchTerm);
 
   const currenciesQuery = useQuery({
@@ -190,14 +218,14 @@ export default function ReceptionistDashboard() {
   });
 
   const reservationsQuery = useQuery({
-    queryKey: ["reservation-search", debouncedSearchTerm, statusFilter, ordering, page],
-    enabled: searchReady,
+    queryKey: ["reservation-current-stay", debouncedSearchTerm, statusFilter, ordering, page],
+    enabled: searchReady && sessionReady,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
     queryFn: async () =>
       apiData<ReservationSearchResponse>(
-        await api.get("/api/reservations/search/", {
+        await api.get("/api/reservations/current-stay/", {
           params: {
             q: debouncedSearchTerm || undefined,
             status: statusFilter,
@@ -220,7 +248,8 @@ export default function ReceptionistDashboard() {
           notes: values.notes,
         }),
       ),
-    onSuccess: ({ message }) => {
+    onSuccess: async ({ message }) => {
+      const paidReservationId = selectedReservation?.id;
       toast.success(message || "Transaction recorded.");
       transactionForm.reset({
         reservation_id: selectedReservation?.id || 0,
@@ -230,7 +259,14 @@ export default function ReceptionistDashboard() {
         amount: "",
         notes: "",
       });
-      void reservationsQuery.refetch();
+      const refreshed = await reservationsQuery.refetch();
+      const updatedRow = refreshed.data?.results.find((row) => row.id === paidReservationId);
+      if (updatedRow && isReservationFullyPaid(updatedRow)) {
+        unloadReservation({ silent: true });
+        toast.success(`Reservation ${updatedRow.reservation_id_display} is fully paid.`, {
+          id: LOAD_RESERVATION_TOAST_ID,
+        });
+      }
     },
     onError: (error) => {
       toast.error(getApiErrorMessage(error, "Failed to record transaction."));
@@ -242,18 +278,26 @@ export default function ReceptionistDashboard() {
   const totalPages = searchReady ? reservationsQuery.data?.total_pages || 1 : 1;
   const outstandingBalance = useMemo(() => {
     if (!selectedReservation) return 0;
-    return Number(selectedReservation.total_payment || 0) - Number(selectedReservation.actually_paid || 0);
+    return reservationRemaining(selectedReservation);
   }, [selectedReservation]);
   const enteredAmount = Number(amount || 0);
   const paymentValidationMessage = useMemo(() => {
     if (!selectedReservation) return "";
-    if (outstandingBalance <= 0) return "This reservation is already fully paid. No additional payment can be captured.";
-    if (amount && enteredAmount > outstandingBalance) {
-      return `Amount cannot exceed the remaining balance of ${formatCurrency(outstandingBalance)}.`;
+    if (notesRequired && !notesValue.trim()) return "Notes are required when payment method is Other.";
+    if (enteredAmount === 0 && amount) return "Amount cannot be zero.";
+    if (enteredAmount > 0) {
+      if (outstandingBalance <= 0) return "This reservation is already fully paid. No additional payment can be captured.";
+      if (enteredAmount > outstandingBalance) {
+        return `Amount cannot exceed the remaining balance of ${formatCurrency(outstandingBalance)}.`;
+      }
     }
     return "";
-  }, [amount, enteredAmount, outstandingBalance, selectedReservation]);
-  const canSavePayment = Boolean(selectedReservation) && outstandingBalance > 0 && enteredAmount > 0 && enteredAmount <= outstandingBalance;
+  }, [amount, enteredAmount, notesRequired, notesValue, outstandingBalance, selectedReservation]);
+  const canSavePayment =
+    Boolean(selectedReservation) &&
+    enteredAmount !== 0 &&
+    !paymentValidationMessage &&
+    (enteredAmount < 0 || (outstandingBalance > 0 && enteredAmount <= outstandingBalance));
 
   useEffect(() => {
     if (!activeCurrency) return;
@@ -261,16 +305,50 @@ export default function ReceptionistDashboard() {
   }, [activeCurrency, transactionForm]);
 
   useEffect(() => {
+    if (transactionType === "Instapay" || transactionType === "Visa") {
+      transactionForm.setValue("currency_code", "EGP", { shouldValidate: true });
+      const egp = currenciesQuery.data?.find((item) => item.code === "EGP");
+      if (egp) {
+        transactionForm.setValue("currency_rate", formatRate(egp.conversion_rate_to_egp), { shouldValidate: true });
+      }
+    }
+  }, [transactionType, currenciesQuery.data, transactionForm]);
+
+  useEffect(() => {
     if (!selectedReservation?.id) return;
     const refreshed = results.find((item) => item.id === selectedReservation.id);
-    if (refreshed && refreshed !== selectedReservation) {
+    if (!refreshed) return;
+    if (isReservationFullyPaid(refreshed)) {
+      unloadReservation({ silent: true });
+      return;
+    }
+    if (refreshed !== selectedReservation) {
       setSelectedReservation(refreshed);
     }
   }, [results, selectedReservation]);
 
+  function canLoadReservation(reservation: SearchResult): boolean {
+    return !reservation.canceled && !isReservationFullyPaid(reservation);
+  }
+
+  function reservationRowClass(reservation: SearchResult, isSelected: boolean): string {
+    if (reservation.canceled) return "bg-rose-50/60";
+    if (isReservationFullyPaid(reservation)) {
+      return "bg-emerald-50/80 ring-1 ring-inset ring-emerald-200/80";
+    }
+    if (isSelected) return "bg-indigo-50/70 ring-1 ring-inset ring-indigo-200/80";
+    return "hover:bg-slate-50/80";
+  }
+
   function pickRow(reservation: SearchResult) {
     if (reservation.canceled) {
       toast.error("Canceled reservations cannot be used for payment capture.");
+      return;
+    }
+    if (isReservationFullyPaid(reservation)) {
+      toast.warning("This reservation has no pending balance. It cannot be loaded for payment capture.", {
+        id: LOAD_RESERVATION_TOAST_ID,
+      });
       return;
     }
     setSelectedReservation(reservation);
@@ -278,7 +356,7 @@ export default function ReceptionistDashboard() {
     toast.success(`Reservation ${reservation.reservation_id_display} loaded into the payment form.`);
   }
 
-  function unloadReservation() {
+  function unloadReservation(options?: { silent?: boolean }) {
     setSelectedReservation(null);
     transactionForm.reset({
       reservation_id: 0,
@@ -288,15 +366,24 @@ export default function ReceptionistDashboard() {
       amount: "",
       notes: "",
     });
-    toast.success("Loaded reservation cleared from the payment form.");
+    if (!options?.silent) {
+      toast.success("Loaded reservation cleared from the payment form.");
+    }
   }
 
   function clearFilters() {
     setSearchTerm("");
     setDebouncedSearchTerm("");
-    setStatusFilter("all");
+    setStatusFilter("available");
     setOrdering("latest");
     setPage(1);
+  }
+
+  function handleReservationCreated(reservation: CreatedReservation) {
+    void reservationsQuery.refetch();
+    if (!reservation.canceled) {
+      pickRow(reservation);
+    }
   }
 
   const activeFilterCount = [
@@ -318,14 +405,19 @@ export default function ReceptionistDashboard() {
     });
   }
 
+  function reservationRoomLabel(reservation: SearchResult) {
+    return reservation.room_display || formatRoomLabel(reservation);
+  }
+
   function renderColumnValue(reservation: SearchResult, column: ColumnKey) {
-    const remaining = Number(reservation.total_payment || 0) - Number(reservation.actually_paid || 0);
+    const remaining = reservationRemaining(reservation);
+    const fullyPaid = isReservationFullyPaid(reservation);
     switch (column) {
       case "reservation":
         return (
           <div>
             <div className="font-semibold text-slate-900">{reservation.reservation_id_display}</div>
-            <div className="text-xs text-slate-500">Room {reservation.room_number || "—"}</div>
+            <div className="text-xs text-slate-500">{reservationRoomLabel(reservation)}</div>
           </div>
         );
       case "guest":
@@ -336,7 +428,7 @@ export default function ReceptionistDashboard() {
           </div>
         );
       case "room":
-        return <span className="text-slate-700">{reservation.room_name || "—"}</span>;
+        return <span className="text-slate-700">{reservationRoomLabel(reservation)}</span>;
       case "stay":
         return (
           <div className="text-slate-700">
@@ -345,16 +437,29 @@ export default function ReceptionistDashboard() {
           </div>
         );
       case "remaining":
-        return (
+        return fullyPaid ? (
+          <div>
+            <div className="font-semibold text-emerald-800">{formatCurrency(0)}</div>
+            <div className="text-xs font-medium text-emerald-600">Paid in full</div>
+          </div>
+        ) : (
           <div className="text-slate-700">
-            <div className="font-medium text-slate-900">{formatCurrency(remaining)}</div>
-            <div className="text-xs text-slate-500">Pending</div>
+            <div className="font-medium text-amber-900">{formatCurrency(remaining)}</div>
+            <div className="text-xs text-amber-700">Pending</div>
           </div>
         );
       case "status":
         return (
-          <Badge className={reservation.canceled ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}>
-            {reservation.canceled ? "Canceled" : "Available"}
+          <Badge
+            className={
+              reservation.canceled
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : fullyPaid
+                  ? "border-emerald-300 bg-emerald-100 text-emerald-800"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700"
+            }
+          >
+            {reservation.canceled ? "Canceled" : fullyPaid ? "Paid in full" : "Available"}
           </Badge>
         );
       case "platform":
@@ -388,10 +493,14 @@ export default function ReceptionistDashboard() {
       <div className="grid min-w-0 gap-6 2xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
         <Card className="min-w-0 overflow-hidden">
           <SectionHeader
-            title="Reservation Search"
-            description="Type reservation ID, guest email, phone number, guest name, room, or source. Adjust columns and filters in real time."
+            title="In-House Reservations"
+            description="Guests currently staying (check-in ≤ today ≤ check-out). Search by ID, email, phone, name, or room."
             action={
               <div className="flex flex-wrap items-center gap-2">
+                <Button className="w-full sm:w-auto" onClick={() => setNewReservationOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  New Reservation
+                </Button>
                 <Badge className="border-slate-200 bg-slate-50 text-slate-600">
                   {!searchReady && debouncedSearchTerm
                     ? "Keep typing..."
@@ -525,15 +634,24 @@ export default function ReceptionistDashboard() {
                 <>
                   <div className="md:hidden space-y-3">
                     {results.map((reservation) => {
-                      const remaining = Number(reservation.total_payment || 0) - Number(reservation.actually_paid || 0);
+                      const remaining = reservationRemaining(reservation);
                       const isSelected = selectedReservation?.id === reservation.id;
+                      const fullyPaid = isReservationFullyPaid(reservation);
+                      const loadable = canLoadReservation(reservation);
                       return (
-                        <Card key={reservation.id} className={reservation.canceled ? "border-rose-200 bg-rose-50/40" : isSelected ? "border-indigo-200 bg-indigo-50/40" : ""}>
+                        <Card
+                          key={reservation.id}
+                          className={cn(
+                            reservation.canceled && "border-rose-200 bg-rose-50/40",
+                            fullyPaid && "border-emerald-200 bg-emerald-50/60",
+                            isSelected && loadable && "border-indigo-200 bg-indigo-50/40",
+                          )}
+                        >
                           <div className="space-y-4 p-4">
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <p className="text-base font-semibold text-slate-900">{reservation.reservation_id_display}</p>
-                                <p className="text-sm text-slate-500">{reservation.room_name || `Room ${reservation.room_number || "—"}`}</p>
+                                <p className="text-sm text-slate-500">{reservationRoomLabel(reservation)}</p>
                               </div>
                               {renderColumnValue(reservation, "status")}
                             </div>
@@ -571,17 +689,10 @@ export default function ReceptionistDashboard() {
                     <DataTable columns={desktopColumns} scrollClassName="max-h-[60vh] overflow-auto" stickyHeader>
                       {results.map((reservation) => {
                         const isSelected = selectedReservation?.id === reservation.id;
+                        const fullyPaid = isReservationFullyPaid(reservation);
+                        const loadable = canLoadReservation(reservation);
                         return (
-                          <tr
-                            key={reservation.id}
-                            className={
-                              reservation.canceled
-                                ? "bg-rose-50/60"
-                                : isSelected
-                                  ? "bg-indigo-50/70"
-                                  : "hover:bg-slate-50/80"
-                            }
-                          >
+                          <tr key={reservation.id} className={reservationRowClass(reservation, isSelected)}>
                             {visibleColumns.map((column) => (
                               <td key={`${reservation.id}-${column}`} className="max-w-[220px] px-4 py-3 text-slate-700">
                                 {renderColumnValue(reservation, column)}
@@ -590,12 +701,22 @@ export default function ReceptionistDashboard() {
                             <td className="px-4 py-3">
                               <Button
                                 type="button"
-                                className="w-auto"
-                                variant={isSelected ? "secondary" : "primary"}
+                                className={cn(
+                                  "w-auto",
+                                  fullyPaid && "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-100",
+                                )}
+                                variant={isSelected && loadable ? "secondary" : fullyPaid ? "ghost" : "primary"}
                                 onClick={() => pickRow(reservation)}
-                                disabled={reservation.canceled}
+                                disabled={!loadable}
+                                title={
+                                  fullyPaid
+                                    ? "No pending balance — payment capture not allowed"
+                                    : reservation.canceled
+                                      ? "Canceled reservation"
+                                      : "Load into payment form"
+                                }
                               >
-                                {reservation.canceled ? "Unavailable" : isSelected ? "Selected" : "Load"}
+                                {reservation.canceled ? "Unavailable" : fullyPaid ? "Paid" : isSelected ? "Selected" : "Load"}
                               </Button>
                             </td>
                           </tr>
@@ -624,7 +745,7 @@ export default function ReceptionistDashboard() {
               selectedReservation ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Reservation linked</Badge>
-                  <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={unloadReservation}>
+                  <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => unloadReservation()}>
                     Unload
                   </Button>
                 </div>
@@ -639,7 +760,9 @@ export default function ReceptionistDashboard() {
                   <Wallet className="h-4 w-4 text-amber-600" />
                   <div>
                     <p className="text-xs uppercase tracking-[0.24em] text-amber-700">Room Name</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-900">{selectedReservation?.room_name || "Waiting for selection"}</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">
+                      {selectedReservation ? reservationRoomLabel(selectedReservation) : "Waiting for selection"}
+                    </p>
                   </div>
                 </div>
               </Card>
@@ -690,16 +813,36 @@ export default function ReceptionistDashboard() {
             ) : null}
 
             <form className="grid min-w-0 gap-4 sm:grid-cols-2 2xl:grid-cols-1" onSubmit={transactionForm.handleSubmit((values) => saveMutation.mutate(values))}>
+              <p className="sm:col-span-2 text-xs text-slate-500 2xl:col-span-1">
+                <span className="mr-3 inline-flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded border border-amber-300 bg-amber-50" aria-hidden />
+                  Reservation details (read-only)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded border border-slate-200 bg-slate-100" aria-hidden />
+                  Fixed system values
+                </span>
+                <span className="ml-3 inline-flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded border border-slate-300 bg-white" aria-hidden />
+                  Editable
+                </span>
+              </p>
+
               <Field label="Transaction type" error={transactionForm.formState.errors.transaction_type?.message}>
-                <Select highlight {...transactionForm.register("transaction_type")}>
+                <Select {...transactionForm.register("transaction_type")}>
                   <option value="Cash">Cash</option>
                   <option value="Instapay">Instapay</option>
-                  <option value="Others">Others</option>
+                  <option value="Visa">Visa</option>
+                  <option value="Other">Other</option>
                 </Select>
               </Field>
 
-              <Field label="Currency" error={transactionForm.formState.errors.currency_code?.message}>
-                <Select highlight {...transactionForm.register("currency_code")}>
+              <Field
+                label="Currency"
+                hint={currencyLocked ? "Locked to EGP for Instapay and Visa." : undefined}
+                error={transactionForm.formState.errors.currency_code?.message}
+              >
+                <Select fixed={currencyLocked} disabled={currencyLocked} {...transactionForm.register("currency_code")}>
                   {(currenciesQuery.data || []).map((currency) => (
                     <option key={currency.id} value={currency.code}>
                       {currency.code} — {currency.name}
@@ -713,12 +856,11 @@ export default function ReceptionistDashboard() {
                 hint="Fixed from finance configuration. Reception staff cannot override this rate."
                 error={transactionForm.formState.errors.currency_rate?.message}
               >
-                <Input highlight value={currencyRate} readOnly disabled />
+                <Input fixed value={currencyRate} readOnly disabled aria-readonly />
               </Field>
 
               <Field label="Amount" error={transactionForm.formState.errors.amount?.message}>
                 <Input
-                  highlight
                   inputMode="decimal"
                   placeholder="0.00"
                   value={amount}
@@ -729,8 +871,14 @@ export default function ReceptionistDashboard() {
               </Field>
 
               <div className="sm:col-span-2 2xl:col-span-1">
-                <Field label="Internal notes">
-                  <Textarea placeholder="Optional operational notes for accounting context" {...transactionForm.register("notes")} />
+                <Field
+                  label={notesRequired ? "Notes (required)" : "Internal notes"}
+                  error={notesRequired && !notesValue.trim() ? "Notes are required for Other payments." : undefined}
+                >
+                  <Textarea
+                    placeholder={notesRequired ? "Describe the Other payment (required)" : "Optional operational notes for accounting context"}
+                    {...transactionForm.register("notes")}
+                  />
                 </Field>
               </div>
 
@@ -813,6 +961,12 @@ export default function ReceptionistDashboard() {
           </Button>
         </div>
       </Drawer>
+
+      <NewReservationModal
+        open={newReservationOpen}
+        onClose={() => setNewReservationOpen(false)}
+        onCreated={handleReservationCreated}
+      />
     </DashboardLayout>
   );
 }
