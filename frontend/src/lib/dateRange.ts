@@ -48,6 +48,21 @@ export function periodToDateRange(preset: PeriodPreset, customFrom = "", customT
   return { date_from: iso, date_to: iso };
 }
 
+/** Nights between check-in and check-out (matches backend _reservation_stay_dates). */
+export function reservationStayNights(
+  checkIn?: string | null,
+  checkOut?: string | null,
+  nightsFromApi?: number | null,
+): number | null {
+  if (nightsFromApi != null && nightsFromApi > 0) return nightsFromApi;
+  if (!checkIn || !checkOut) return null;
+  const start = new Date(`${checkIn.slice(0, 10)}T12:00:00`);
+  const end = new Date(`${checkOut.slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  const diff = Math.round((end.getTime() - start.getTime()) / 86400000);
+  return diff < 1 ? 1 : diff;
+}
+
 export function defaultPaymentFilters() {
   const { date_from, date_to } = periodToDateRange("daily");
   return {
