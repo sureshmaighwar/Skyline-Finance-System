@@ -1,6 +1,6 @@
 <p align="center">
   <img
-    src="https://raw.githubusercontent.com/sureshbarach2001/Skyline-Finance-System/main/DOCS/assets/readme-hero.svg"
+    src="https://github.com/sureshbarach2001/Skyline-Finance-System/blob/e740a8455c120ec831130e93eeb1125285573f2a/DOCS/assets/readme-hero.svg"
     alt="Skyline Finance System banner"
     width="100%"
   />
@@ -8,7 +8,7 @@
 
 <p align="center">
   <img
-    src="https://raw.githubusercontent.com/sureshbarach2001/Skyline-Finance-System/main/DOCS/assets/skyline-logo.svg"
+    src="https://github.com/sureshbarach2001/Skyline-Finance-System/blob/e740a8455c120ec831130e93eeb1125285573f2a/DOCS/assets/skyline-logo.svg"
     alt="Skyline Finance logo"
     width="96"
   />
@@ -58,7 +58,7 @@ Skyline Finance connects **reception payment capture** to **accounting clearance
 
 <p align="center">
   <img
-    src="https://raw.githubusercontent.com/sureshbarach2001/Skyline-Finance-System/main/DOCS/assets/architecture-flow.svg"
+    src="https://github.com/sureshbarach2001/Skyline-Finance-System/blob/e740a8455c120ec831130e93eeb1125285573f2a/DOCS/assets/architecture-flow.svg"
     alt="Architecture flow diagram"
     width="92%"
   />
