@@ -1,54 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" role="img" aria-label="Skyline Finance System banner">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0b1220"/>
-      <stop offset="45%" stop-color="#111827"/>
+      <stop offset="50%" stop-color="#111827"/>
       <stop offset="100%" stop-color="#0c4a6e"/>
     </linearGradient>
-    <linearGradient id="shine" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/>
-      <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur="5s" repeatCount="indefinite"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#22d3ee"/>
       <stop offset="100%" stop-color="#818cf8"/>
     </linearGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="24" result="blur"/>
-      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
   </defs>
   <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
-  <rect width="1200" height="320" rx="24" fill="url(#shine)"/>
-  <circle cx="180" cy="80" r="90" fill="#38bdf8" opacity="0.12" filter="url(#soft)">
-    <animate attributeName="opacity" values="0.08;0.18;0.08" dur="6s" repeatCount="indefinite"/>
-  </circle>
-  <circle cx="1020" cy="240" r="110" fill="#818cf8" opacity="0.1" filter="url(#soft)">
-    <animate attributeName="opacity" values="0.06;0.16;0.06" dur="7s" repeatCount="indefinite"/>
-  </circle>
+  <circle cx="160" cy="90" r="70" fill="#38bdf8" opacity="0.15"/>
+  <circle cx="1040" cy="230" r="90" fill="#818cf8" opacity="0.12"/>
   <g transform="translate(72,88)">
     <circle cx="52" cy="52" r="48" fill="#0f172a" stroke="url(#accent)" stroke-width="2.5"/>
-    <path fill="url(#accent)" d="M52 24 L68 44 H62 V76 H42 V44 H36 Z">
-      <animateTransform attributeName="transform" type="scale" values="1;1.06;1" dur="2.8s" repeatCount="indefinite"/>
-    </path>
+    <path fill="url(#accent)" d="M52 24 L68 44 H62 V76 H42 V44 H36 Z"/>
   </g>
-  <text x="200" y="118" fill="#f8fafc" font-family="Segoe UI, system-ui, sans-serif" font-size="42" font-weight="700">Skyline Finance System</text>
-  <text x="200" y="158" fill="#94a3b8" font-family="Segoe UI, system-ui, sans-serif" font-size="20">Sky-Line Tours · Internal hotel finance operations</text>
-  <text x="200" y="196" fill="#cbd5e1" font-family="Segoe UI, system-ui, sans-serif" font-size="15">Django REST · PostgreSQL · React · JWT clearance workflow</text>
-  <g font-family="Segoe UI, system-ui, sans-serif" font-size="13" font-weight="600">
-    <rect x="200" y="218" width="118" height="34" rx="17" fill="#1e293b" stroke="#334155"/>
-    <text x="259" y="240" text-anchor="middle" fill="#67e8f9">Reception</text>
-    <rect x="330" y="218" width="118" height="34" rx="17" fill="#1e293b" stroke="#334155"/>
-    <text x="389" y="240" text-anchor="middle" fill="#a5b4fc">Accounting</text>
-    <rect x="460" y="218" width="88" height="34" rx="17" fill="#1e293b" stroke="#334155"/>
-    <text x="504" y="240" text-anchor="middle" fill="#fcd34d">CEO</text>
-    <rect x="560" y="218" width="100" height="34" rx="17" fill="#1e293b" stroke="#334155"/>
-    <text x="610" y="240" text-anchor="middle" fill="#86efac">Multi-currency</text>
-  </g>
+  <text x="200" y="118" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="700">Skyline Finance System</text>
+  <text x="200" y="156" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="19">Sky-Line Tours - Internal hotel finance operations</text>
+  <text x="200" y="192" fill="#cbd5e1" font-family="Arial, Helvetica, sans-serif" font-size="14">Django REST - PostgreSQL - React - JWT clearance workflow</text>
+  <rect x="200" y="216" width="110" height="32" rx="16" fill="#1e293b" stroke="#334155"/>
+  <text x="255" y="237" text-anchor="middle" fill="#67e8f9" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600">Reception</text>
+  <rect x="322" y="216" width="110" height="32" rx="16" fill="#1e293b" stroke="#334155"/>
+  <text x="377" y="237" text-anchor="middle" fill="#a5b4fc" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600">Accounting</text>
+  <rect x="444" y="216" width="72" height="32" rx="16" fill="#1e293b" stroke="#334155"/>
+  <text x="480" y="237" text-anchor="middle" fill="#fcd34d" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600">CEO</text>
+  <rect x="526" y="216" width="120" height="32" rx="16" fill="#1e293b" stroke="#334155"/>
+  <text x="586" y="237" text-anchor="middle" fill="#86efac" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600">Multi-currency</text>
   <rect x="200" y="268" width="800" height="4" rx="2" fill="#1e293b"/>
-  <rect x="200" y="268" width="0" height="4" rx="2" fill="url(#accent)">
-    <animate attributeName="width" values="0;520;800;520" dur="8s" repeatCount="indefinite"/>
-  </rect>
+  <rect x="200" y="268" width="640" height="4" rx="2" fill="url(#accent)"/>
 </svg>

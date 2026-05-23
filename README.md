@@ -1,9 +1,17 @@
 <p align="center">
-  <img src="DOCS/assets/readme-hero.svg" alt="Skyline Finance System banner" width="100%" />
+  <img
+    src="https://raw.githubusercontent.com/sureshbarach2001/Skyline-Finance-System/main/DOCS/assets/readme-hero.svg"
+    alt="Skyline Finance System banner"
+    width="100%"
+  />
 </p>
 
 <p align="center">
-  <img src="DOCS/assets/skyline-logo.svg" alt="Skyline Finance logo" width="96" />
+  <img
+    src="https://raw.githubusercontent.com/sureshbarach2001/Skyline-Finance-System/main/DOCS/assets/skyline-logo.svg"
+    alt="Skyline Finance logo"
+    width="96"
+  />
 </p>
 
 <p align="center">
@@ -49,10 +57,14 @@
 Skyline Finance connects **reception payment capture** to **accounting clearance** without altering legacy PostgreSQL tables. Receptionists record cash and digital payments in guest currencies; accounting teams approve and split lines; the head configures exchange rates and exports PDFs; an optional CEO queue reviews escalations.
 
 <p align="center">
-  <img src="DOCS/assets/architecture-flow.svg" alt="Architecture flow diagram" width="92%" />
+  <img
+    src="https://raw.githubusercontent.com/sureshbarach2001/Skyline-Finance-System/main/DOCS/assets/architecture-flow.svg"
+    alt="Architecture flow diagram"
+    width="92%"
+  />
 </p>
 
-> **Note:** Diagram is an SVG asset (reliable on GitHub). Open [`DOCS/index.html`](DOCS/index.html) in a browser for the full **animated** documentation portal.
+> **Note:** Open [`DOCS/index.html`](DOCS/index.html) in a browser for the full **animated** documentation portal.
 
 ---
 
