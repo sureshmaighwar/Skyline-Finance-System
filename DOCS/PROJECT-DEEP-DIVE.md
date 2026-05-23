@@ -78,7 +78,7 @@ The SPA fallback is why React Router paths work **without** 404 from Django for 
 
 - **Legacy tables** (e.g. `users`, `users_profile`, `reservations`, `transactions_log`): `Meta.managed = False`, explicit `db_table = "public.<name>"` (or table name as in DB). **No migrations** alter these.
 - **Managed tables** (Django creates/migrates only these):
-  - `core_currency` — exchange rates to EGP; EGP seeded fixed.
+  - `core_currency` — `conversion_rate_to_egp` = EGP per one foreign unit (`egp = amount × rate`); EGP seeded at `1`. Head UI supports “1 EGP = X PKR” entry — see [RECEPTION-COLLECTION-AND-CURRENCY.md](RECEPTION-COLLECTION-AND-CURRENCY.md).
   - `core_detailedtransactionlog` — split lines for accounting reconciliation.
   - `core_paymentclearance` — team/head/CEO approval workflow per transaction.
 
@@ -92,7 +92,7 @@ Views are **class-based** (`APIView`) or **ViewSets** (currencies, admin users).
 
 - `/api/auth/` — login, refresh, `me`
 - `/api/reservations/search/` — guest/reservation lookup
-- `/api/transactions/` — listings, CSV, receptionist create, detail, **payment clearance** list/toggle/bulk, CEO resubmit
+- `/api/transactions/` — listings, CSV, receptionist create, **`collection-stats`** (raw currency/method buckets), detail, **payment clearance** list/toggle/bulk, CEO resubmit
 - `/api/reports/` — PDF, payment totals, column config, **CEO review/history/actions**
 - `/api/config/currencies/` — ViewSet for CRUD (role-gated)
 - `/api/admin/users/` — admin user management

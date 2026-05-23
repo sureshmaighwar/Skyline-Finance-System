@@ -75,7 +75,22 @@ Login success `data` includes `access`, `refresh`, and `user` (id, names, email,
 
 **Reception payment rules:** Instapay and Visa require currency `EGP`. Other requires non-empty `notes`. Negative amounts are allowed for balancing; zero is rejected.
 
-**Collection stats:** Aggregates cash by currency, Instapay/Visa in EGP, Other with notes; includes today's target (`sum(total_payment)` for current-stay reservations).
+**Collection stats** (`GET /api/transactions/collection-stats/`):
+
+Query: `desk_date`, `range_type` (`daily` | `weekly` | `monthly` | `yearly` | `custom`), optional `start_date`, `end_date` for custom.
+
+| Field | Description |
+|-------|-------------|
+| `currency_buckets[]` | `{ currency_code, total, count }` — raw `amount` sums, all methods, no FX in buckets |
+| `method_buckets` | `Instapay`, `Visa`, `Other` — each `{ total, currency_code, count }` (raw amounts) |
+| `egp_collected_raw` | Sum of EGP-denominated payment amounts in the period |
+| `egp_paid_on_active_stays` | Total EGP paid on ledger for current in-house stays |
+| `target_amount` | Remaining EGP due on active in-house stays |
+| `invoiced_amount_egp` | Sum of invoice totals for those stays |
+| `progress_percent` | `egp_paid_on_active_stays / invoiced_amount_egp × 100` (max 100) |
+| `cash_by_currency`, `instapay_egp`, `visa_egp`, … | Legacy fields retained for older clients |
+
+See [Reception collection & currency](RECEPTION-COLLECTION-AND-CURRENCY.md).
 
 ---
 
@@ -100,6 +115,15 @@ Router base: **`/api/config/currencies/`**
 | `POST` | `/api/config/currencies/` | Accounting head+ |
 | `PUT` | `/api/config/currencies/<id>/` | Accounting head+ |
 | `DELETE` | `/api/config/currencies/<id>/` | Soft delete (`is_active=false`); EGP protected | Accounting head+ |
+
+**`conversion_rate_to_egp`:** EGP value of **one unit** of the currency — `egp_amount = foreign_amount × rate`.
+
+| Market quote | Example stored rate |
+|--------------|---------------------|
+| 1 USD = 48 EGP | `48.0000` |
+| 1 EGP = 5.3 PKR | `0.1887` (not `5.3`) |
+
+Create body: `{ name, arabic_name, conversion_rate_to_egp }` — `code` is auto-generated from `name`. Update does not accept `code`.
 
 ---
 

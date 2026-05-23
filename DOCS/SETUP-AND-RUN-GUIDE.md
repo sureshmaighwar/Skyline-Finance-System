@@ -226,6 +226,7 @@ Most JSON APIs return:
 
 - [Architecture and file map](ARCHITECTURE-AND-FILE-MAP.md)
 - [API reference](API-REFERENCE.md)
+- [Reception collection & currency rates (PKR)](RECEPTION-COLLECTION-AND-CURRENCY.md)
 - [Commands runbook](COMMANDS_RUNBOOK.md)
 - [Documentation portal (HTML)](index.html)
 

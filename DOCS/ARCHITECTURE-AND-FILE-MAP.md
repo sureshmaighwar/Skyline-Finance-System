@@ -87,9 +87,13 @@ flowchart TB
 | `src/api.ts` | Axios + JWT |
 | `src/envelope.ts` | Unwrap `{ success, data }` |
 | `src/pages/LoginPage.tsx` | JWT login |
-| `src/pages/ReceptionistDashboard.tsx` (+ payments page) | Search + transactions |
+| `src/pages/ReceptionistDashboard.tsx` | Search + transactions; invalidates `collection-stats` on save |
+| `src/pages/ReceptionistPaymentsPage.tsx` | Payment list + `PaymentCollectionTable`; edit/delete invalidates stats |
 | `src/pages/TeamDashboard.tsx` | Clearance queue `team_pending`, splits, CSV |
-| `src/pages/HeadDashboard.tsx` | Clearance queues (head / CEO returns / sent to CEO), currencies, PDF, payments |
+| `src/pages/HeadDashboard.tsx` | Clearance queues, currencies (dual-rate drawer), PDF, payments |
+| `src/components/PaymentCollectionTable.tsx` | Reception collection summary UI |
+| `src/lib/paymentCollectionAggregate.ts` | Collection stats aggregation/formatting |
+| `src/lib/currencyRate.ts` | EGP ↔ foreign unit conversion helpers |
 | `src/pages/CEODashboard.tsx` | CEO review and history |
 | `src/pages/AdminDashboard.tsx` | Users |
 | `src/components/` | Shared: layout, payment clearance UI, forms |
@@ -117,6 +121,7 @@ Canonical documentation. **New guides** live here per project rules.
 | [ROLES-AND-PERMISSIONS.md](ROLES-AND-PERMISSIONS.md) | RBAC matrix |
 | [COMMANDS_RUNBOOK.md](COMMANDS_RUNBOOK.md) | Command history |
 | [index.html](index.html) | Animated browser portal to open local docs |
+| [RECEPTION-COLLECTION-AND-CURRENCY.md](RECEPTION-COLLECTION-AND-CURRENCY.md) | Collection stats + currency rate semantics |
 
 ---
 

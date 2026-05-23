@@ -25,6 +25,7 @@
 | **New GitHub repo:** description text & topics | [**GitHub repository (private)**](GITHUB-REPOSITORY.md) |
 | Lock down auth, CSRF, CSP, audit | [**Security guide**](SECURITY-GUIDE.md) |
 | UI patterns (React) | [**Frontend UI guide**](FRONTEND-UI-GUIDE.md) |
+| Payment collection + currency rates (PKR) | [**Reception collection & currency**](RECEPTION-COLLECTION-AND-CURRENCY.md) |
 | Visual animated hub | [**index.html**](index.html) |
 
 ---

@@ -13,6 +13,7 @@ The UI is organized around role-based dashboards:
 - `receptionist` -> `ReceptionistDashboard`
 - `accounting_team` -> `TeamDashboard`
 - `accounting_head` -> `HeadDashboard`
+- Reception payments -> `ReceptionistPaymentsPage` + `PaymentCollectionTable`
 
 ## Design System
 
@@ -71,6 +72,24 @@ GET-heavy screens use React Query for:
 - caching
 - refetch control
 - loading states
+
+### Payment collection summary
+
+| File | Notes |
+|------|-------|
+| `components/PaymentCollectionTable.tsx` | Vertical currency + method rows, Framer Motion, progress card |
+| `lib/paymentCollectionAggregate.ts` | Parses `collection-stats`, EGP-first ordering, raw formatting |
+| Query key | `["collection-stats", deskDate, rangeType, …]` |
+| Invalidation | `ReceptionistDashboard` save; `ReceptionistPaymentsPage` edit/delete |
+
+### Currency configuration (Head)
+
+| File | Notes |
+|------|-------|
+| `pages/HeadDashboard.tsx` | Currencies tab; drawer without code field on edit |
+| `lib/currencyRate.ts` | `unitsPerEgp`, `rateFromUnitsPerEgp`, payment preview math |
+
+See [Reception collection & currency](RECEPTION-COLLECTION-AND-CURRENCY.md).
 
 ## Admin User Management Notes
 

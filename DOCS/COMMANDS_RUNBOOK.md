@@ -135,4 +135,12 @@ Short, sequence-based log of commands used on this codebase.
 [065] `pip install -r requirements.txt && python manage.py migrate` — SecurityAuditLog migration, SimpleJWT blacklist, Argon2; review `DOCS/SECURITY-GUIDE.md`.
 
 [066] `.venv\Scripts\python.exe manage.py migrate core` — Apply `0007_receptionist_transaction_meta` (`core_receptionisttransactionmeta` for receptionist soft-hide). Then `npm --prefix frontend run build` for receptionist dashboard (current-stay list, new reservation modal, payment collection stats, 30-minute edit/hide).
-[67] git add/commit/push PaymentCollectionTable desk_date session fix; npm run build (frontend verify).
+[067] git add/commit/push PaymentCollectionTable desk_date session fix; npm run build (frontend verify).
+
+[068] `payment_collection_stats` — additive `currency_buckets`, `method_buckets`, `egp_collected_raw`, `egp_paid_on_active_stays`; progress = paid on active stays ÷ invoiced (not period ÷ outstanding).
+
+[069] Frontend: `PaymentCollectionTable` vertical summary (Framer Motion), `paymentCollectionAggregate.ts`; invalidate `collection-stats` from reception desk + payments page; removed page totals-by-method table on payments list.
+
+[070] Frontend: `currencyRate.ts`, Head currency drawer — dual “1 EGP equals” helper, edit without code field; fix `rateHint` in desktop currencies table.
+
+[071] Documentation: `DOCS/RECEPTION-COLLECTION-AND-CURRENCY.md`, refreshed README (mermaid, highlights), API/ARCHITECTURE/FRONTEND guides, `index.html` portal card.
