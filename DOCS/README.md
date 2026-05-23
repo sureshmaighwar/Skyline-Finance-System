@@ -34,6 +34,7 @@
 
 ```text
 Finance/
+├── DOCS/assets/          ← README banner (readme-hero.svg), logo, architecture SVG
 ├── DOCS/                 ← You are here (canonical human docs + LICENSE pointer)
 ├── LICENSE               ← MIT (root; see file)
 ├── finance_backend/      Django project (settings, root URLs)
