@@ -5,6 +5,14 @@ import { toast } from "sonner";
 
 import api from "../api";
 import { apiData } from "../envelope";
+import {
+  foreignToEgp,
+  formatUnitsPerEgp,
+  oneEgpEqualsLabel,
+  parsePositiveNumber,
+  rateFromUnitsPerEgp,
+  unitsPerEgp,
+} from "../lib/currencyRate";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Modal, Pagination, SectionHeader, Select, SkeletonRows, SortHeader } from "../components/ui";
 import {
@@ -142,6 +150,15 @@ function formatPreviewColumnLabel(column: string): string {
   );
 }
 
+function currencyRateHint(currency: { code: string; conversion_rate_to_egp: string }): string | null {
+  if (currency.code === "EGP") return null;
+  const rate = Number(currency.conversion_rate_to_egp);
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  const units = unitsPerEgp(rate);
+  if (units == null) return null;
+  return oneEgpEqualsLabel(units, currency.code);
+}
+
 function formatPreviewValue(row: TransactionRow, column: string): string {
   switch (column) {
     case "id":
@@ -183,6 +200,7 @@ export default function HeadDashboard() {
   const [paymentFilterDrawerOpen, setPaymentFilterDrawerOpen] = useState(false);
   const [currencyDrawerOpen, setCurrencyDrawerOpen] = useState(false);
   const [editingCurrency, setEditingCurrency] = useState<EditableCurrency | null>(null);
+  const [unitsPerEgpInput, setUnitsPerEgpInput] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Currency | null>(null);
   const [sortBy, setSortBy] = useState<"code" | "name" | "rate" | "status">("code");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
@@ -405,6 +423,7 @@ export default function HeadDashboard() {
       toast.success("Currency created.");
       setCurrencyDrawerOpen(false);
       setEditingCurrency(null);
+      setUnitsPerEgpInput("");
       void currenciesQuery.refetch();
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to create currency."),
@@ -424,6 +443,7 @@ export default function HeadDashboard() {
       toast.success("Currency updated.");
       setCurrencyDrawerOpen(false);
       setEditingCurrency(null);
+      setUnitsPerEgpInput("");
       void currenciesQuery.refetch();
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to update currency."),
@@ -641,13 +661,15 @@ export default function HeadDashboard() {
       code: "",
       name: "",
       arabic_name: "",
-      conversion_rate_to_egp: "1",
+      conversion_rate_to_egp: "1.0000",
       is_active: true,
     });
+    setUnitsPerEgpInput("1");
     setCurrencyDrawerOpen(true);
   }
 
   function beginEditCurrency(currency: Currency) {
+    const rate = Number(currency.conversion_rate_to_egp);
     setEditingCurrency({
       id: currency.id,
       code: currency.code,
@@ -656,7 +678,24 @@ export default function HeadDashboard() {
       conversion_rate_to_egp: currency.conversion_rate_to_egp,
       is_active: currency.is_active,
     });
+    setUnitsPerEgpInput(rate > 0 ? formatUnitsPerEgp(rate) : "");
     setCurrencyDrawerOpen(true);
+  }
+
+  function handleCurrencyRateInput(value: string) {
+    setEditingCurrency((prev) => (prev ? { ...prev, conversion_rate_to_egp: value } : prev));
+    const parsed = parsePositiveNumber(value);
+    if (parsed != null) {
+      setUnitsPerEgpInput(formatUnitsPerEgp(parsed));
+    }
+  }
+
+  function handleUnitsPerEgpInput(value: string) {
+    setUnitsPerEgpInput(value);
+    const parsed = parsePositiveNumber(value);
+    if (parsed != null) {
+      setEditingCurrency((prev) => (prev ? { ...prev, conversion_rate_to_egp: rateFromUnitsPerEgp(parsed) } : prev));
+    }
   }
 
   function submitCurrency() {
@@ -1697,6 +1736,7 @@ export default function HeadDashboard() {
                   <div className="space-y-3 md:hidden">
                     {currencies.map((currency) => {
                       const locked = currency.code === "EGP" || currency.is_fixed;
+                      const rateHint = currencyRateHint(currency);
                       return (
                         <Card key={currency.id} className="p-4 shadow-none">
                           <div className="flex items-start justify-between gap-3">
@@ -1712,6 +1752,7 @@ export default function HeadDashboard() {
                           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
                             <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Rate to EGP</p>
                             <p className="mt-2 text-sm font-medium text-slate-900">{formatCurrency(currency.conversion_rate_to_egp)}</p>
+                            {rateHint ? <p className="mt-1 text-xs text-slate-500">{rateHint}</p> : null}
                           </div>
                           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                             <Button variant="ghost" className="w-full border border-slate-200 bg-white sm:w-auto" onClick={() => beginEditCurrency(currency)} disabled={locked}>
@@ -1747,6 +1788,7 @@ export default function HeadDashboard() {
                     >
                       {currencies.map((currency) => {
                         const locked = currency.code === "EGP" || currency.is_fixed;
+                        const rateHint = currencyRateHint(currency);
                         return (
                           <tr key={currency.id} className="hover:bg-slate-50/80">
                             <td className="px-4 py-3 font-medium text-slate-900">{currency.code}</td>
@@ -1754,7 +1796,10 @@ export default function HeadDashboard() {
                               <div className="font-medium text-slate-800">{currency.name}</div>
                               <div className="text-xs text-slate-500" dir="rtl">{currency.arabic_name || "—"}</div>
                             </td>
-                            <td className="px-4 py-3 text-slate-900">{formatCurrency(currency.conversion_rate_to_egp)}</td>
+                            <td className="px-4 py-3 text-slate-900">
+                              <div>{formatCurrency(currency.conversion_rate_to_egp)}</div>
+                              {rateHint ? <div className="mt-0.5 text-xs text-slate-500">{rateHint}</div> : null}
+                            </td>
                             <td className="px-4 py-3">
                               <Badge className={currency.is_active ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}>
                                 {currency.is_active ? "Active" : "Inactive"}
@@ -2048,17 +2093,13 @@ export default function HeadDashboard() {
         onClose={() => {
           setCurrencyDrawerOpen(false);
           setEditingCurrency(null);
+          setUnitsPerEgpInput("");
         }}
         title={editingCurrency?.id ? "Edit currency" : "Add currency"}
-        description="Keep EGP locked at rate 1. Other currencies can be updated or deactivated."
+        description="Keep EGP locked at rate 1. For PKR-style quotes (1 EGP = 5.3 PKR), use the helper below or enter the EGP-per-unit rate directly."
       >
         {editingCurrency ? (
           <div className="space-y-4">
-            {editingCurrency.id ? (
-              <Field label="Currency code">
-                <Input value={editingCurrency.code} disabled />
-              </Field>
-            ) : null}
             <Field label="English Name for currency">
               <Input
                 value={editingCurrency.name}
@@ -2074,14 +2115,51 @@ export default function HeadDashboard() {
                 onChange={(event) => setEditingCurrency((prev) => (prev ? { ...prev, arabic_name: event.target.value } : prev))}
               />
             </Field>
-            <Field label="Rate to EGP">
-              <Input
-                value={editingCurrency.conversion_rate_to_egp}
-                onChange={(event) =>
-                  setEditingCurrency((prev) => (prev ? { ...prev, conversion_rate_to_egp: event.target.value } : prev))
-                }
-              />
-            </Field>
+            {(() => {
+              const isEgpLocked = editingCurrency.code === "EGP";
+              const foreignLabel =
+                editingCurrency.code.trim() ||
+                editingCurrency.name.trim().slice(0, 3).toUpperCase() ||
+                "units";
+              const rateNum = parsePositiveNumber(editingCurrency.conversion_rate_to_egp);
+              const previewLine =
+                rateNum && !isEgpLocked
+                  ? `100 ${foreignLabel} ≈ ${foreignToEgp(100, rateNum).toFixed(2)} EGP`
+                  : null;
+
+              return (
+                <>
+                  <Field label="Rate to EGP (EGP per 1 unit of currency)">
+                    <Input
+                      value={editingCurrency.conversion_rate_to_egp}
+                      disabled={isEgpLocked}
+                      placeholder="48.0000"
+                      onChange={(event) => handleCurrencyRateInput(event.target.value)}
+                    />
+                    <p className="mt-1 text-xs text-slate-500">
+                      Stored multiplier: payment EGP = amount × this rate. USD example: enter 48 if 1 USD = 48 EGP.
+                    </p>
+                  </Field>
+                  {!isEgpLocked ? (
+                    <Field label={`1 EGP equals (${foreignLabel})`}>
+                      <Input
+                        value={unitsPerEgpInput}
+                        placeholder="5.3"
+                        onChange={(event) => handleUnitsPerEgpInput(event.target.value)}
+                      />
+                      <p className="mt-1 text-xs text-slate-500">
+                        For PKR: if 1 EGP = 5.3 PKR, enter 5.3 here OR enter 0.1887 in Rate to EGP.
+                      </p>
+                    </Field>
+                  ) : null}
+                  {previewLine ? (
+                    <p className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-sm text-indigo-900">
+                      {previewLine}
+                    </p>
+                  ) : null}
+                </>
+              );
+            })()}
             {editingCurrency.id ? (
               <label className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
                 <input
@@ -2107,6 +2185,7 @@ export default function HeadDashboard() {
                 onClick={() => {
                   setCurrencyDrawerOpen(false);
                   setEditingCurrency(null);
+                  setUnitsPerEgpInput("");
                 }}
               >
                 Cancel
