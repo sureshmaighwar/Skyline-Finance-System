@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CreditCard, Eye, Filter, Loader2, Pencil, RefreshCw, Search, Settings2, Trash2, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 
@@ -144,6 +144,8 @@ export default function ReceptionistPaymentsPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  const queryClient = useQueryClient();
+
   const paymentsQuery = useQuery({
     queryKey: ["receptionist-payments", filters, page],
     enabled: sessionReady,
@@ -170,18 +172,6 @@ export default function ReceptionistPaymentsPage() {
   const rows = paymentsQuery.data?.results || [];
   const totalPages = paymentsQuery.data?.total_pages || 1;
   const totalAmount = useMemo(() => rows.reduce((sum, row) => sum + Number(row.amount || 0), 0), [rows]);
-  const methodTotalsOnPage = useMemo(() => {
-    const totals = { Cash: 0, Instapay: 0, Visa: 0, Other: 0 };
-    for (const row of rows) {
-      const method = row.payment_method || "Other";
-      if (method in totals) {
-        totals[method as keyof typeof totals] += Number(row.amount || 0);
-      } else {
-        totals.Other += Number(row.amount || 0);
-      }
-    }
-    return totals;
-  }, [rows]);
   const sortState = readSortState(filters.ordering);
   void editWindowTick;
 
@@ -204,6 +194,7 @@ export default function ReceptionistPaymentsPage() {
     onSuccess: () => {
       setEditRow(null);
       setForm({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
+      void queryClient.invalidateQueries({ queryKey: ["collection-stats"] });
       void paymentsQuery.refetch();
     },
   });
@@ -216,6 +207,7 @@ export default function ReceptionistPaymentsPage() {
     onSuccess: () => {
       setDeleteRow(null);
       setForm({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
+      void queryClient.invalidateQueries({ queryKey: ["collection-stats"] });
       void paymentsQuery.refetch();
     },
   });
@@ -679,30 +671,6 @@ export default function ReceptionistPaymentsPage() {
                       </tr>
                     ))}
                   </DataTable>
-                  <div className="mt-4 overflow-hidden rounded-xl border border-indigo-200 bg-indigo-50/40">
-                    <table className="min-w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-indigo-200/80 text-left text-xs uppercase tracking-wide text-indigo-800">
-                          <th className="px-4 py-2 font-semibold">Page totals by method</th>
-                          <th className="px-4 py-2">Cash</th>
-                          <th className="px-4 py-2">Instapay</th>
-                          <th className="px-4 py-2">Visa</th>
-                          <th className="px-4 py-2">Other</th>
-                          <th className="px-4 py-2">All on page</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr className="font-semibold text-indigo-950">
-                          <td className="px-4 py-3">Collected (this page)</td>
-                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Cash)}</td>
-                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Instapay)}</td>
-                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Visa)}</td>
-                          <td className="px-4 py-3">{formatCurrency(methodTotalsOnPage.Other)}</td>
-                          <td className="px-4 py-3 text-lg">{formatCurrency(totalAmount)}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
                 </div>
               </>
             ) : (

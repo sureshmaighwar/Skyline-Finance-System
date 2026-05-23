@@ -624,13 +624,34 @@ def payment_collection_stats(
     other_rows: list[dict[str, str]] = []
     total_egp = Decimal("0")
 
+    currency_totals: dict[str, Decimal] = {}
+    currency_counts: dict[str, int] = {}
+    method_totals: dict[str, Decimal] = {"Instapay": Decimal("0"), "Visa": Decimal("0"), "Other": Decimal("0")}
+    method_counts: dict[str, int] = {"Instapay": 0, "Visa": 0, "Other": 0}
+    method_currency_counts: dict[str, dict[str, int]] = {
+        "Instapay": {},
+        "Visa": {},
+        "Other": {},
+    }
+    egp_collected_raw = Decimal("0")
+
     for txn in qs.iterator():
         method = normalize_payment_method(txn.payment_method or "")
         amount_egp = transaction_amount_egp(txn)
         meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
         rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
         code = (rc.get("code") or "EGP").upper()
-        amount = Decimal(str(txn.amount))
+        amount = Decimal(str(txn.amount)).quantize(TWO_PLACES)
+
+        currency_totals[code] = currency_totals.get(code, Decimal("0")) + amount
+        currency_counts[code] = currency_counts.get(code, 0) + 1
+        if code == "EGP":
+            egp_collected_raw += amount
+
+        if method in method_totals:
+            method_totals[method] += amount
+            method_counts[method] += 1
+            method_currency_counts[method][code] = method_currency_counts[method].get(code, 0) + 1
 
         if method == "Cash":
             cash_by_currency[code] = cash_by_currency.get(code, Decimal("0")) + amount
@@ -657,21 +678,51 @@ def payment_collection_stats(
     target_qs = filter_current_stay(Reservation.objects.filter(canceled=False), desk_date=desk_date)
     invoiced_total = Decimal("0")
     target_outstanding = Decimal("0")
+    egp_paid_on_active_stays = Decimal("0")
     for res in target_qs.only("id", "total_payment", "actually_paid"):
         invoice = Decimal(str(res.total_payment or 0)).quantize(TWO_PLACES)
         paid_egp = compute_reservation_paid_egp(res.id)
         invoiced_total += invoice
+        egp_paid_on_active_stays += paid_egp
         remaining = (invoice - paid_egp).quantize(TWO_PLACES)
         if remaining > 0:
             target_outstanding += remaining
 
     collected = total_egp.quantize(TWO_PLACES)
-    if target_outstanding > 0:
-        progress_pct = float(min((collected / target_outstanding) * 100, 100.0))
+    egp_collected_raw = egp_collected_raw.quantize(TWO_PLACES)
+    if invoiced_total > 0:
+        progress_pct = float(min((egp_paid_on_active_stays / invoiced_total) * 100, 100.0))
+    elif target_outstanding <= 0:
+        progress_pct = 100.0
     else:
-        progress_pct = 100.0 if collected > 0 else 0.0
+        progress_pct = 0.0
 
     cash_breakdown = [f"{code} {amt}" for code, amt in sorted(cash_by_currency.items())]
+
+    def _dominant_currency(counts: dict[str, int]) -> str:
+        if not counts:
+            return "EGP"
+        if len(counts) > 1:
+            return "MIXED"
+        return next(iter(counts.keys()))
+
+    currency_buckets = [
+        {
+            "currency_code": code,
+            "total": str(currency_totals[code].quantize(TWO_PLACES)),
+            "count": currency_counts[code],
+        }
+        for code in sorted(currency_totals.keys(), key=lambda c: (c != "EGP", c))
+    ]
+
+    method_buckets = {
+        name: {
+            "total": str(method_totals[name].quantize(TWO_PLACES)),
+            "currency_code": _dominant_currency(method_currency_counts[name]),
+            "count": method_counts[name],
+        }
+        for name in ("Instapay", "Visa", "Other")
+    }
 
     return {
         "range_type": range_type,
@@ -688,6 +739,10 @@ def payment_collection_stats(
         "visa_egp": str(visa_egp.quantize(TWO_PLACES)),
         "other_egp_total": str(other_egp_total.quantize(TWO_PLACES)),
         "other_rows": other_rows,
+        "currency_buckets": currency_buckets,
+        "method_buckets": method_buckets,
+        "egp_collected_raw": str(egp_collected_raw),
+        "egp_paid_on_active_stays": str(egp_paid_on_active_stays.quantize(TWO_PLACES)),
         "transaction_count": qs.count(),
         "active_reservation_count": target_qs.count(),
         "desk_date": desk_today(desk_date).isoformat(),

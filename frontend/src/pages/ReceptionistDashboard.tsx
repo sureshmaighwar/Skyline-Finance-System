@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Eye, Filter, Plus, RefreshCw, Search, Settings2, Wallet, X } from "lucide-react";
 import { NewReservationModal, type CreatedReservation } from "../components/NewReservationModal";
 import { toast } from "sonner";
@@ -157,6 +157,7 @@ function readInitialVisibleColumns(): ColumnKey[] {
 }
 
 export default function ReceptionistDashboard() {
+  const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "available" | "canceled">("all");
@@ -252,6 +253,7 @@ export default function ReceptionistDashboard() {
         }),
       ),
     onSuccess: async ({ message }) => {
+      void queryClient.invalidateQueries({ queryKey: ["collection-stats"] });
       const paidReservationId = selectedReservation?.id;
       toast.success(message || "Transaction recorded.");
       transactionForm.reset({
