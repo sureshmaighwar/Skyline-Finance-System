@@ -36,7 +36,7 @@ Short, sequence-based log of commands used on this codebase.
 
 [016b] `python manage.py ensure_finance_staff --password <password>` — Create or update all five finance roles (ceo, admin, accounting_head, accounting_team, receptionist) on production. Optional: `--only ceo`.
 
-[016c] `bash scripts/vps-manual-deploy.sh` — On VPS: git pull, npm build, collectstatic, restart Gunicorn; set `LIVE_PW=...` to run staff password update in the same pass.
+[016c] `bash scripts/vps-manual-deploy.sh` — On VPS: git pull, npm build, collectstatic, restart Gunicorn; set `LIVE_PW=...` to run staff password update in the same pass. See [DEPLOY-CI.md](DEPLOY-CI.md) for GitHub Actions auto-deploy.
 
 [017] `cd frontend && npm run build` — Rebuild the Django-served SPA after fixing same-origin API base handling.
 

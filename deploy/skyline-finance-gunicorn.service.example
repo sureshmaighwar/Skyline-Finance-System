@@ -1,0 +1,23 @@
+# Example systemd unit for finance.staylinebooking.com
+# Install on VPS: /etc/systemd/system/skyline-finance-gunicorn.service
+# Then: sudo systemctl daemon-reload && sudo systemctl enable --now skyline-finance-gunicorn
+
+[Unit]
+Description=Skyline Finance Gunicorn
+After=network.target
+
+[Service]
+User=stayline
+Group=stayline
+WorkingDirectory=/var/www/stayline/skyline-finance
+EnvironmentFile=/var/www/stayline/skyline-finance/.env
+ExecStart=/var/www/stayline/skyline-finance/.venv/bin/gunicorn \
+  --bind 127.0.0.1:8003 \
+  --workers 2 \
+  --timeout 120 \
+  finance_backend.wsgi:application
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

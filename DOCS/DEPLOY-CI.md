@@ -1,0 +1,77 @@
+# GitHub Actions auto-deploy (finance.staylinebooking.com)
+
+Push to `main` triggers CI, then SSH deploy to the VPS as the **`deploy`** user (same pattern as Stayline main site).
+
+## Repository secrets (Settings → Secrets → Actions)
+
+| Secret | Example value |
+|--------|----------------|
+| `VPS_HOST` | `server1.staylinebooking.com` |
+| `VPS_USER` | `deploy` |
+| `VPS_SSH_KEY` | Private key whose public half is in `/home/deploy/.ssh/authorized_keys` |
+| `VPS_PORT` | `22` |
+| `PROD_APP_DIR` | `/var/www/stayline/skyline-finance` |
+| `PROD_HEALTH_URL` | `https://finance.staylinebooking.com/api/health/` |
+
+Do **not** store `DJANGO_SECRET_KEY`, DB passwords, or `LIVE_PW` in GitHub Secrets.
+
+## One-time VPS setup
+
+1. **Actions SSH key** — public key in `/home/deploy/.ssh/authorized_keys`
+2. **Git deploy key** — stayline user: `/home/stayline/.ssh/finance_repo_deploy` + GitHub Deploy key (read-only)
+3. **Git remote** — `git@github.com:sureshbarach2001/Skyline-Finance-System.git` (SSH, not HTTPS)
+4. **sudoers** for `deploy` — restart gunicorn + run git/npm/python as `stayline`
+5. **Gunicorn** — `skyline-finance-gunicorn` on `127.0.0.1:8003` (see [`deploy/skyline-finance-gunicorn.service.example`](../deploy/skyline-finance-gunicorn.service.example))
+
+### sudoers example
+
+File: `/etc/sudoers.d/skyline-finance-deploy`
+
+```
+deploy ALL=(stayline) NOPASSWD: /usr/bin/git, /usr/bin/npm, /usr/bin/node
+deploy ALL=(ALL) NOPASSWD: /bin/systemctl restart skyline-finance-gunicorn, /bin/systemctl status skyline-finance-gunicorn
+deploy ALL=(stayline) NOPASSWD: /var/www/stayline/skyline-finance/.venv/bin/pip, /var/www/stayline/skyline-finance/.venv/bin/python
+```
+
+Adjust paths if your server differs. Run `sudo visudo -c` after edits.
+
+## What runs on deploy
+
+[`scripts/vps-deploy.sh`](../scripts/vps-deploy.sh):
+
+1. `git pull origin main` (as stayline)
+2. `pip install -r requirements.txt`
+3. `migrate --noinput`
+4. `npm ci && npm run build` (frontend)
+5. `collectstatic --noinput`
+6. `systemctl restart skyline-finance-gunicorn`
+7. Health check curl
+
+## Manual deploy (fallback)
+
+On VPS as **root**:
+
+```bash
+bash /var/www/stayline/skyline-finance/scripts/vps-manual-deploy.sh
+```
+
+Optional staff password reset:
+
+```bash
+LIVE_PW='your-password' bash scripts/vps-manual-deploy.sh
+```
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| SSH permission denied | Check `VPS_SSH_KEY` matches `deploy` authorized_keys |
+| `git pull` fails | Deploy key on stayline + SSH remote URL |
+| `sudo: a password is required` | Fix sudoers for `deploy` |
+| Health check fails | `sudo systemctl status skyline-finance-gunicorn` |
+| Rollback | On VPS: `sudo -u stayline git reset --hard <good-sha>` then re-run deploy script |
+
+## Workflows
+
+- [`.github/workflows/deploy-production.yml`](../.github/workflows/deploy-production.yml) — push to `main` + manual dispatch
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — pull requests only
