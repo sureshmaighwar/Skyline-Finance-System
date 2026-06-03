@@ -4,7 +4,11 @@ import axios, {
   type AxiosResponse,
 } from "axios";
 
-const isProd = import.meta.env.PROD;
+import {
+  apiValidateStatus,
+  authBootstrapValidateStatus,
+  shouldSilenceApiErrors,
+} from "./lib/apiEnv";
 
 function resolveApiBase(): string {
   const configured = (import.meta.env.VITE_API_BASE || "").trim();
@@ -34,7 +38,7 @@ const api = axios.create({
   baseURL: resolveApiBase(),
   headers: { "Content-Type": "application/json" },
   withCredentials: true,
-  ...(isProd && { validateStatus: (status: number) => status < 500 }),
+  validateStatus: apiValidateStatus,
 });
 
 api.defaults.xsrfCookieName = "csrftoken";
@@ -66,7 +70,7 @@ function refreshAccessToken(): Promise<void> {
   if (!refreshInFlight) {
     refreshInFlight = api
       .post("/api/auth/refresh/", {}, {
-        validateStatus: (status) => status === 200 || status === 401,
+        validateStatus: authBootstrapValidateStatus,
       })
       .then((res) => {
         if (res.status !== 200) {
@@ -100,7 +104,7 @@ async function tryRefreshAndRetry(original: RetryConfig): Promise<AxiosResponse 
 
 api.interceptors.response.use(
   async (response) => {
-    if (isProd && response.status === 401) {
+    if (shouldSilenceApiErrors() && response.status === 401) {
       const retried = await tryRefreshAndRetry(response.config as RetryConfig);
       if (retried) {
         return retried;
@@ -112,7 +116,7 @@ api.interceptors.response.use(
     const original = error.config as RetryConfig | undefined;
     const status = error.response?.status;
 
-    if (!isProd && status === 401 && original && !original._retry) {
+    if (!shouldSilenceApiErrors() && status === 401 && original && !original._retry) {
       const url = String(original.url || "");
       if (isAuthSkipUrl(url)) {
         return Promise.reject(error);

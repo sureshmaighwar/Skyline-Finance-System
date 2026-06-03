@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import api from "../api";
 import { apiDataWithMessage } from "../envelope";
 import { getApiErrorFromResponse, getApiErrorMessage } from "../lib/apiErrors";
+import { csrfValidateStatus, loginValidateStatus } from "../lib/apiEnv";
 import { Button, Card, Field, Input } from "../components/ui";
 
 const loginSchema = z.object({
@@ -24,7 +25,7 @@ export default function LoginPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    void api.get("/api/auth/csrf/").catch(() => undefined);
+    void api.get("/api/auth/csrf/", { validateStatus: csrfValidateStatus }).catch(() => undefined);
   }, []);
   const {
     register,
@@ -54,7 +55,9 @@ export default function LoginPage() {
   async function onSubmit(values: LoginFormValues) {
     setFormError(null);
     try {
-      const res = await api.post("/api/auth/login/", values);
+      const res = await api.post("/api/auth/login/", values, {
+        validateStatus: loginValidateStatus,
+      });
 
       if (res.status === 401) {
         showLoginError(

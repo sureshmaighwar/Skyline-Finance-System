@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
-        entryFileNames: "static/js/main.js",
+        entryFileNames: "static/js/[name]-[hash].js",
         chunkFileNames: "static/js/[name].js",
         assetFileNames: "static/[ext]/[name][extname]",
       },

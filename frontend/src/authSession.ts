@@ -1,9 +1,8 @@
 import api from "./api";
 import { apiData } from "./envelope";
+import { authBootstrapValidateStatus, csrfValidateStatus } from "./lib/apiEnv";
 
 let inflight: Promise<boolean> | null = null;
-
-const authStatusOk = (status: number) => status === 200 || status === 401;
 
 /** Clear cached bootstrap after logout. */
 export function resetAuthBootstrap(): void {
@@ -11,12 +10,12 @@ export function resetAuthBootstrap(): void {
 }
 
 async function fetchCsrfCookie(): Promise<void> {
-  await api.get("/api/auth/csrf/").catch(() => undefined);
+  await api.get("/api/auth/csrf/", { validateStatus: csrfValidateStatus }).catch(() => undefined);
 }
 
 async function validateMe(): Promise<boolean> {
   const res = await api.get("/api/auth/me/", {
-    validateStatus: authStatusOk,
+    validateStatus: authBootstrapValidateStatus,
   });
   if (res.status === 401) {
     return false;
@@ -31,7 +30,7 @@ async function refreshSession(): Promise<boolean> {
     "/api/auth/refresh/",
     {},
     {
-      validateStatus: authStatusOk,
+      validateStatus: authBootstrapValidateStatus,
     },
   );
   return res.status === 200;
