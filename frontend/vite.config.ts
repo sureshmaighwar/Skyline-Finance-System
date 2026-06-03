@@ -9,6 +9,7 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   base: mode === "production" ? "/static/" : "/",
+  esbuild: mode === "production" ? { drop: ["console", "debugger"] } : undefined,
   build: {
     outDir: "build",
     emptyOutDir: true,

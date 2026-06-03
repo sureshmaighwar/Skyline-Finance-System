@@ -1,9 +1,9 @@
-import axios from "axios";
-
 import api from "./api";
 import { apiData } from "./envelope";
 
 let inflight: Promise<boolean> | null = null;
+
+const authStatusOk = (status: number) => status === 200 || status === 401;
 
 /** Clear cached bootstrap after logout. */
 export function resetAuthBootstrap(): void {
@@ -15,14 +15,32 @@ async function fetchCsrfCookie(): Promise<void> {
 }
 
 async function validateMe(): Promise<boolean> {
-  const res = await api.get("/api/auth/me/");
+  const res = await api.get("/api/auth/me/", {
+    validateStatus: authStatusOk,
+  });
+  if (res.status === 401) {
+    return false;
+  }
   const data = apiData(res) as Record<string, unknown>;
   sessionStorage.setItem("skyline_user", JSON.stringify(data));
   return true;
 }
 
+async function refreshSession(): Promise<boolean> {
+  const res = await api.post(
+    "/api/auth/refresh/",
+    {},
+    {
+      validateStatus: authStatusOk,
+    },
+  );
+  return res.status === 200;
+}
+
 async function refreshThenValidate(): Promise<boolean> {
-  await api.post("/api/auth/refresh/", {});
+  if (!(await refreshSession())) {
+    return false;
+  }
   return validateMe();
 }
 
@@ -39,18 +57,17 @@ export function bootstrapSession(): Promise<boolean> {
   }
 
   inflight = (async () => {
-    await fetchCsrfCookie();
     try {
-      return await validateMe();
-    } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 401) {
-        try {
-          return await refreshThenValidate();
-        } catch {
-          sessionStorage.removeItem("skyline_user");
-          return false;
-        }
+      await fetchCsrfCookie();
+      if (await validateMe()) {
+        return true;
       }
+      if (await refreshThenValidate()) {
+        return true;
+      }
+      sessionStorage.removeItem("skyline_user");
+      return false;
+    } catch {
       sessionStorage.removeItem("skyline_user");
       return false;
     }

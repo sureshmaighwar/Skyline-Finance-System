@@ -38,8 +38,14 @@ let refreshInFlight: Promise<void> | null = null;
 function refreshAccessToken(): Promise<void> {
   if (!refreshInFlight) {
     refreshInFlight = api
-      .post("/api/auth/refresh/", {})
-      .then(() => undefined)
+      .post("/api/auth/refresh/", {}, {
+        validateStatus: (status) => status === 200 || status === 401,
+      })
+      .then((res) => {
+        if (res.status !== 200) {
+          throw new Error("refresh_failed");
+        }
+      })
       .finally(() => {
         refreshInFlight = null;
       });
