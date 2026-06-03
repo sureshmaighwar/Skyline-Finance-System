@@ -6,7 +6,7 @@ Push to `main` triggers CI, then SSH deploy to the VPS as the **`deploy`** user 
 
 | Secret | Example value |
 |--------|----------------|
-| `VPS_HOST` | `server1.staylinebooking.com` |
+| `VPS_HOST` | `63.250.35.10` (preferred for GitHub Actions) or `server1.staylinebooking.com` |
 | `VPS_USER` | `deploy` |
 | `VPS_SSH_KEY` | Private key whose public half is in `/home/deploy/.ssh/authorized_keys` |
 | `VPS_PORT` | `22` |
@@ -65,11 +65,34 @@ LIVE_PW='your-password' bash scripts/vps-manual-deploy.sh
 
 | Problem | Fix |
 |---------|-----|
-| SSH permission denied | Check `VPS_SSH_KEY` matches `deploy` authorized_keys |
+| `unable to authenticate, attempted methods [none publickey]` | Public key in `/home/deploy/.ssh/authorized_keys`; `VPS_SSH_KEY` must be the **matching private key** (full `BEGIN`/`END` block). Regenerate on VPS if needed — see below. |
+| SSH permission denied (other) | `VPS_USER` must be `deploy`; try `VPS_HOST` = `63.250.35.10` |
 | `git pull` fails | Deploy key on stayline + SSH remote URL |
 | `sudo: a password is required` | Fix sudoers for `deploy` |
+| `vps-deploy.sh: No such file` | `sudo -u stayline git -C /var/www/stayline/skyline-finance pull origin main` |
 | Health check fails | `sudo systemctl status skyline-finance-gunicorn` |
 | Rollback | On VPS: `sudo -u stayline git reset --hard <good-sha>` then re-run deploy script |
+
+### Regenerate Actions SSH key (VPS as root)
+
+```bash
+ssh-keygen -t ed25519 -C "github-actions-finance-deploy" -f /tmp/github-actions-finance -N ""
+sudo mkdir -p /home/deploy/.ssh
+sudo bash -c 'cat /tmp/github-actions-finance.pub >> /home/deploy/.ssh/authorized_keys'
+sudo chown -R deploy:deploy /home/deploy/.ssh
+sudo chmod 700 /home/deploy/.ssh
+sudo chmod 600 /home/deploy/.ssh/authorized_keys
+sudo cat /tmp/github-actions-finance   # paste into GitHub secret VPS_SSH_KEY
+rm -f /tmp/github-actions-finance /tmp/github-actions-finance.pub
+```
+
+Then update **Settings → Secrets → Actions → VPS_SSH_KEY** and re-run the workflow.
+
+### Verify setup on VPS
+
+```bash
+sudo bash /var/www/stayline/skyline-finance/scripts/verify-vps-deploy-setup.sh
+```
 
 ## Workflows
 

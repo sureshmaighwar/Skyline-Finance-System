@@ -58,6 +58,7 @@ jobs:
           script_stop: true
           script: |
             set -euo pipefail
+            echo "SSH connected as $(whoami) on $(hostname)"
             export APP_DIR="${{ secrets.PROD_APP_DIR }}"
             export HEALTH_URL="${{ secrets.PROD_HEALTH_URL }}"
             cd "$APP_DIR"
