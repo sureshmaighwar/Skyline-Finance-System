@@ -72,3 +72,7 @@ a {
   background: rgba(99, 102, 241, 0.35);
   background-clip: padding-box;
 }
+
+[data-sonner-toaster] {
+  z-index: 9999;
+}

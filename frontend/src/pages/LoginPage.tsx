@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { ArrowRight, Eye, EyeOff, Landmark, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Landmark, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import api from "../api";
 import { apiDataWithMessage } from "../envelope";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import { Button, Card, Field, Input } from "../components/ui";
 
 const loginSchema = z.object({
@@ -20,6 +21,7 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const nav = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     void api.get("/api/auth/csrf/").catch(() => undefined);
@@ -27,6 +29,7 @@ export default function LoginPage() {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -36,7 +39,15 @@ export default function LoginPage() {
     },
   });
 
+  const emailValue = watch("email");
+  const passwordValue = watch("password");
+
+  useEffect(() => {
+    setFormError(null);
+  }, [emailValue, passwordValue]);
+
   async function onSubmit(values: LoginFormValues) {
+    setFormError(null);
     try {
       const res = await api.post("/api/auth/login/", values);
       const { data, message } = apiDataWithMessage<{
@@ -65,10 +76,9 @@ export default function LoginPage() {
       else if (role === "admin") nav("/dashboard/admin/users");
       else nav("/");
     } catch (err: unknown) {
-      const ax = err as { response?: { data?: { message?: string } } };
-      const d = ax.response?.data as { message?: string; error?: string | null } | undefined;
-      const message = (typeof d?.error === "string" && d.error) || d?.message || "Login failed";
-      toast.error(message);
+      const message = getApiErrorMessage(err, "Sign in failed. Please try again.");
+      setFormError(message);
+      toast.error(message, { id: "login-error", duration: 6000 });
     }
   }
 
@@ -178,6 +188,16 @@ export default function LoginPage() {
                 Role-based access routes you automatically to receptionist, accounting team, accounting head, or admin
                 workspace after successful login.
               </div>
+
+              {formError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+                >
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden />
+                  <p>{formError}</p>
+                </div>
+              ) : null}
 
               <Button type="submit" className="w-full rounded-xl py-3 text-sm" loading={isSubmitting}>
                 {isSubmitting ? "Signing in..." : "Sign in"}

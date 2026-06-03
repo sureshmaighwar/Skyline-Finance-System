@@ -20,7 +20,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <App />
-      <Toaster richColors position="top-right" closeButton visibleToasts={1} />
+      <Toaster richColors position="top-right" closeButton visibleToasts={3} duration={4000} />
     </BrowserRouter>
   </QueryClientProvider>,
 );

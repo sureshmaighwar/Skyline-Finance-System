@@ -178,7 +178,7 @@ class LoginView(APIView):
                 success=False,
                 detail=str(ser.errors),
             )
-            return fail("unauthorized", "Invalid credentials.", status=401, details=ser.errors)
+            return fail("unauthorized", "Incorrect email or password. Please check and try again.", status=401, details=ser.errors)
 
         clear_login_failures(email_raw)
         user = ser.user
