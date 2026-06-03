@@ -62,4 +62,13 @@ jobs:
             export APP_DIR="${{ secrets.PROD_APP_DIR }}"
             export HEALTH_URL="${{ secrets.PROD_HEALTH_URL }}"
             cd "$APP_DIR"
+            if [ ! -f scripts/vps-deploy.sh ]; then
+              echo "Bootstrap: scripts/vps-deploy.sh missing — pulling latest main as stayline..."
+              sudo -u stayline git pull origin main
+            fi
+            if [ ! -f scripts/vps-deploy.sh ]; then
+              echo "ERROR: scripts/vps-deploy.sh still missing after git pull." >&2
+              echo "Fix stayline git auth on VPS (SSH deploy key + git@github.com remote)." >&2
+              exit 1
+            fi
             bash scripts/vps-deploy.sh

@@ -69,7 +69,7 @@ LIVE_PW='your-password' bash scripts/vps-manual-deploy.sh
 | SSH permission denied (other) | `VPS_USER` must be `deploy`; try `VPS_HOST` = `63.250.35.10` |
 | `git pull` fails | Deploy key on stayline + SSH remote URL |
 | `sudo: a password is required` | Fix sudoers for `deploy` |
-| `vps-deploy.sh: No such file` | `sudo -u stayline git -C /var/www/stayline/skyline-finance pull origin main` |
+| `scripts/vps-deploy.sh: No such file` | VPS par code purana hai — `sudo -u stayline git pull origin main` (HTTPS PAT ya SSH deploy key chahiye). Workflow ab pehli dafa auto pull try karta hai. |
 | Health check fails | `sudo systemctl status skyline-finance-gunicorn` |
 | Rollback | On VPS: `sudo -u stayline git reset --hard <good-sha>` then re-run deploy script |
 
