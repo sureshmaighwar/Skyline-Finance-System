@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import api from "../api";
 import { apiDataWithMessage } from "../envelope";
-import { getApiErrorMessage } from "../lib/apiErrors";
+import { getApiErrorFromResponse, getApiErrorMessage } from "../lib/apiErrors";
 import { Button, Card, Field, Input } from "../components/ui";
 
 const loginSchema = z.object({
@@ -46,10 +46,31 @@ export default function LoginPage() {
     setFormError(null);
   }, [emailValue, passwordValue]);
 
+  function showLoginError(message: string) {
+    setFormError(message);
+    toast.error(message, { id: "login-error", duration: 6000 });
+  }
+
   async function onSubmit(values: LoginFormValues) {
     setFormError(null);
     try {
       const res = await api.post("/api/auth/login/", values);
+
+      if (res.status === 401) {
+        showLoginError(
+          getApiErrorFromResponse(res, "Incorrect email or password. Please check and try again."),
+        );
+        return;
+      }
+      if (res.status === 429) {
+        showLoginError(getApiErrorFromResponse(res, "Too many attempts. Please wait and try again."));
+        return;
+      }
+      if (res.status !== 200) {
+        showLoginError(getApiErrorFromResponse(res, "Sign in failed. Please try again."));
+        return;
+      }
+
       const { data, message } = apiDataWithMessage<{
         access?: string;
         refresh?: string;
@@ -76,9 +97,7 @@ export default function LoginPage() {
       else if (role === "admin") nav("/dashboard/admin/users");
       else nav("/");
     } catch (err: unknown) {
-      const message = getApiErrorMessage(err, "Sign in failed. Please try again.");
-      setFormError(message);
-      toast.error(message, { id: "login-error", duration: 6000 });
+      showLoginError(getApiErrorMessage(err, "Sign in failed. Please try again."));
     }
   }
 

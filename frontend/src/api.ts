@@ -1,4 +1,10 @@
-import axios, { type AxiosRequestConfig, type AxiosError } from "axios";
+import axios, {
+  type AxiosRequestConfig,
+  type AxiosError,
+  type AxiosResponse,
+} from "axios";
+
+const isProd = import.meta.env.PROD;
 
 function resolveApiBase(): string {
   const configured = (import.meta.env.VITE_API_BASE || "").trim();
@@ -28,12 +34,33 @@ const api = axios.create({
   baseURL: resolveApiBase(),
   headers: { "Content-Type": "application/json" },
   withCredentials: true,
+  ...(isProd && { validateStatus: (status: number) => status < 500 }),
 });
 
 api.defaults.xsrfCookieName = "csrftoken";
 api.defaults.xsrfHeaderName = "X-CSRFToken";
 
 let refreshInFlight: Promise<void> | null = null;
+
+function isAuthSkipUrl(url: string): boolean {
+  return (
+    url.includes("/api/auth/login/") ||
+    url.includes("/api/auth/refresh/") ||
+    url.includes("/api/auth/csrf/") ||
+    url.includes("/api/auth/me/")
+  );
+}
+
+function clearSessionAndRedirectLogin(): void {
+  try {
+    sessionStorage.removeItem("skyline_user");
+  } catch {
+    /* ignore */
+  }
+  if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+    window.location.href = "/login";
+  }
+}
 
 function refreshAccessToken(): Promise<void> {
   if (!refreshInFlight) {
@@ -53,20 +80,41 @@ function refreshAccessToken(): Promise<void> {
   return refreshInFlight;
 }
 
+type RetryConfig = AxiosRequestConfig & { _retry?: boolean };
+
+async function tryRefreshAndRetry(original: RetryConfig): Promise<AxiosResponse | null> {
+  const url = String(original.url || "");
+  if (isAuthSkipUrl(url) || original._retry) {
+    return null;
+  }
+
+  original._retry = true;
+  try {
+    await refreshAccessToken();
+    return api(original);
+  } catch {
+    clearSessionAndRedirectLogin();
+    return null;
+  }
+}
+
 api.interceptors.response.use(
-  (response) => response,
+  async (response) => {
+    if (isProd && response.status === 401) {
+      const retried = await tryRefreshAndRetry(response.config as RetryConfig);
+      if (retried) {
+        return retried;
+      }
+    }
+    return response;
+  },
   async (error: AxiosError) => {
-    const original = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const original = error.config as RetryConfig | undefined;
     const status = error.response?.status;
 
-    if (status === 401 && original && !original._retry) {
+    if (!isProd && status === 401 && original && !original._retry) {
       const url = String(original.url || "");
-      if (
-        url.includes("/api/auth/login/") ||
-        url.includes("/api/auth/refresh/") ||
-        url.includes("/api/auth/csrf/") ||
-        url.includes("/api/auth/me/")
-      ) {
+      if (isAuthSkipUrl(url)) {
         return Promise.reject(error);
       }
       original._retry = true;
@@ -74,14 +122,7 @@ api.interceptors.response.use(
         await refreshAccessToken();
         return api(original);
       } catch {
-        try {
-          sessionStorage.removeItem("skyline_user");
-        } catch {
-          /* ignore */
-        }
-        if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-          window.location.href = "/login";
-        }
+        clearSessionAndRedirectLogin();
         return Promise.reject(error);
       }
     }

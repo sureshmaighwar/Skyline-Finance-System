@@ -8,17 +8,20 @@ export type ApiEnvelope<T> = {
   message?: string;
 };
 
+function envelopeErrorMessage(body: ApiEnvelope<unknown> | undefined, res: AxiosResponse): string {
+  if (typeof body?.error === "string" && body.error) return body.error;
+  if (typeof body?.message === "string" && body.message) return body.message;
+  if (res.status >= 400) return `Request failed (${res.status})`;
+  return "Unexpected API response";
+}
+
 /** Unwrap successful `{ success: true, data }` or throw using `error` / `message`. */
 export function apiData<T>(res: AxiosResponse<ApiEnvelope<T>>): T {
   const body = res.data;
   if (body && body.success === true && "data" in body) {
     return body.data as T;
   }
-  const err =
-    (typeof body?.error === "string" && body.error) ||
-    (typeof body?.message === "string" && body.message) ||
-    "Unexpected API response";
-  throw new Error(err);
+  throw new Error(envelopeErrorMessage(body, res));
 }
 
 /** Same as `apiData` but also returns `message` for toasts. */
@@ -27,9 +30,5 @@ export function apiDataWithMessage<T>(res: AxiosResponse<ApiEnvelope<T>>): { dat
   if (body && body.success === true && body.data !== undefined) {
     return { data: body.data as T, message: body.message || "OK" };
   }
-  const err =
-    (typeof body?.error === "string" && body.error) ||
-    (typeof body?.message === "string" && body.message) ||
-    "Request failed";
-  throw new Error(err);
+  throw new Error(envelopeErrorMessage(body, res));
 }
