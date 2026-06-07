@@ -15,8 +15,9 @@ fi
 
 cd "$APP_DIR"
 
-log "Pull latest main (stayline user)..."
-sudo -u stayline git pull origin main
+log "Sync latest main (stayline user)..."
+sudo -u stayline git fetch origin main
+sudo -u stayline git reset --hard origin/main
 
 log "Install Python deps..."
 sudo -u stayline .venv/bin/pip install -r requirements.txt -q

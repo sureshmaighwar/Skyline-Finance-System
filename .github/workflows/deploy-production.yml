@@ -63,8 +63,9 @@ jobs:
             export HEALTH_URL="${{ secrets.PROD_HEALTH_URL }}"
             cd "$APP_DIR"
             if [ ! -f scripts/vps-deploy.sh ]; then
-              echo "Bootstrap: scripts/vps-deploy.sh missing — pulling latest main as stayline..."
-              sudo -u stayline git pull origin main
+              echo "Bootstrap: scripts/vps-deploy.sh missing — syncing latest main as stayline..."
+              sudo -u stayline git fetch origin main
+              sudo -u stayline git reset --hard origin/main
             fi
             if [ ! -f scripts/vps-deploy.sh ]; then
               echo "ERROR: scripts/vps-deploy.sh still missing after git pull." >&2
