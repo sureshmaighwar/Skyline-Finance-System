@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import api from "../../api";
 import { apiData } from "../../envelope";
 import { appToast } from "../../lib/appToast";
+import { formatRateToEgp } from "../../lib/currencyRate";
 import { reservationStayNights } from "../../lib/dateRange";
 import type { PaymentClearanceRow } from "../payment-clearance";
 import { Badge, Button, Card, Field, Input, Modal, Select } from "../ui";
@@ -39,7 +40,24 @@ type SplitContext = {
   duplicate_night_warning?: boolean;
   total_per_night_egp: string;
   check_in?: string;
+  check_out?: string;
   stay_nights?: number;
+  room_name?: string;
+  room_website_rate_usd?: string;
+  website_base_usd?: string;
+  website_tax_usd?: string;
+  website_total_usd?: string;
+  service_fee_percent?: string;
+  usd_catalog_rate_to_egp?: string;
+  website_total_egp_per_night?: string;
+  payment_currency_code?: string;
+  payment_amount?: string;
+  payment_rate_to_egp?: string;
+  payment_amount_egp?: string;
+  catalog_rate_to_egp?: string;
+  min_per_night_egp?: string;
+  min_per_night_payment_currency?: string;
+  display_pricing_currency?: string;
 };
 
 type SplitResponse = {
@@ -92,10 +110,25 @@ export function SplitTransactionModal({
   const isPartialPaid = (ctx?.paid_status ?? row?.paid_status) === "partial_paid";
   const showModeChoice = !isPartialPaid && allowAutoSplit;
   const existingLines = ctx?.existing_sub_transactions ?? [];
-  const minPerNight = Number(ctx?.total_per_night_egp ?? row?.total_per_night_egp ?? 0);
+  const minPerNightEgp = Number(
+    ctx?.min_per_night_egp ?? ctx?.website_total_egp_per_night ?? row?.total_per_night_egp ?? 0,
+  );
+  const displayCurrency = (ctx?.display_pricing_currency || ctx?.payment_currency_code || row?.currency_code || "EGP").toUpperCase();
+  const minPerNightDisplay = Number(ctx?.min_per_night_payment_currency ?? 0);
 
   const checkIn = row?.check_in?.slice(0, 10) || ctx?.check_in?.slice(0, 10) || "";
-  const checkOut = row?.check_out?.slice(0, 10) || "";
+  const checkOut = row?.check_out?.slice(0, 10) || ctx?.check_out?.slice(0, 10) || "";
+  const roomName = ctx?.room_name || row?.room_name || "—";
+  const websiteBaseUsd = Number(ctx?.website_base_usd ?? ctx?.room_website_rate_usd ?? 0);
+  const websiteTaxUsd = Number(ctx?.website_tax_usd ?? 0);
+  const websiteTotalUsd = Number(ctx?.website_total_usd ?? 0);
+  const serviceFeePercent = ctx?.service_fee_percent || "10";
+  const usdCatalogRate = ctx?.usd_catalog_rate_to_egp || "—";
+  const websiteTotalEgpPerNight = ctx?.website_total_egp_per_night;
+  const paymentCode = (ctx?.payment_currency_code || row?.currency_code || "EGP").toUpperCase();
+  const paymentAmount = ctx?.payment_amount || row?.amount || "";
+  const paymentRate = ctx?.payment_rate_to_egp || row?.currency_rate || "1";
+  const paymentEgp = ctx?.payment_amount_egp || row?.amount_egp || row?.converted_amount_egp || "";
   const nights =
     totalNights || reservationStayNights(row?.check_in, row?.check_out, row?.nights) || 1;
   const takenDates = useMemo(
@@ -139,13 +172,10 @@ export function SplitTransactionModal({
       if (!item.date && !item.amount) return null;
       if (!item.date || !item.amount) return "Date and amount are required.";
       if (!Number.isFinite(value) || value <= 0) return "Enter a valid amount.";
-      if (minPerNight > 0 && value + 0.001 < minPerNight) {
-        return `Min ${formatCurrency(minPerNight)} EGP per night.`;
-      }
       if (takenDates.has(item.date)) return "This date already has a sub-line (see list above).";
       return null;
     });
-  }, [manualRows, minPerNight, takenDates]);
+  }, [manualRows, takenDates]);
 
   const duplicateDatesInForm = useMemo(() => {
     const seen = new Set<string>();
@@ -195,13 +225,13 @@ export function SplitTransactionModal({
     } else {
       setSplitMode("manual");
     }
-    setManualRows(nextDefaultRow(pickableDates, minPerNight));
+    setManualRows(nextDefaultRow(pickableDates, minPerNightEgp));
   }, [
     open,
     row?.transaction_id,
     contextQuery.dataUpdatedAt,
     pickableDates.join(","),
-    minPerNight,
+    minPerNightEgp,
     isPartialPaid,
     allowAutoSplit,
     nightsCreated,
@@ -285,6 +315,60 @@ export function SplitTransactionModal({
         <p className="text-sm text-slate-500">Loading…</p>
       ) : (
         <div className="space-y-4 text-sm">
+          <Card className="space-y-2 border-indigo-100 bg-indigo-50/40 p-4 shadow-none">
+            <p className="font-semibold text-indigo-950">Stay &amp; room reference</p>
+            <p className="text-slate-700">
+              <strong>Room:</strong> {roomName}
+            </p>
+            <p className="text-slate-700">
+              <strong>Stay:</strong> {checkIn || "—"} → {checkOut || "—"} ({nights} night{nights === 1 ? "" : "s"})
+            </p>
+            {websiteBaseUsd > 0 || minPerNightDisplay > 0 || minPerNightEgp > 0 ? (
+              <div className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-slate-700">
+                {minPerNightDisplay > 0 ? (
+                  <p className="font-medium text-slate-900">
+                    Per-night reference:{" "}
+                    <strong>
+                      {formatCurrency(minPerNightDisplay)} {displayCurrency}/night
+                    </strong>
+                  </p>
+                ) : minPerNightEgp > 0 ? (
+                  <p className="font-medium text-slate-900">
+                    Per-night reference: <strong>{formatCurrency(minPerNightEgp)} EGP/night</strong>
+                  </p>
+                ) : null}
+                {websiteBaseUsd > 0 ? (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Website {formatCurrency(websiteBaseUsd)} USD/night + {serviceFeePercent}% ={" "}
+                    {formatCurrency(websiteTotalUsd || websiteBaseUsd + websiteTaxUsd)} USD/night
+                    {minPerNightEgp > 0 && displayCurrency !== "EGP" ? (
+                      <> · reference {formatCurrency(minPerNightEgp)} EGP</>
+                    ) : null}
+                    {displayCurrency === "EGP" && websiteTotalEgpPerNight ? (
+                      <> · @ 1 USD = {formatRateToEgp(Number(usdCatalogRate) || 0)} EGP</>
+                    ) : null}
+                  </p>
+                ) : minPerNightEgp > 0 ? (
+                  <p className="mt-1 text-xs text-slate-500">Reference {formatCurrency(minPerNightEgp)} EGP/night</p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-xs text-amber-800">No website nightly rate on file for this room.</p>
+            )}
+            {paymentAmount ? (
+              <p className="text-slate-700">
+                <strong>This payment:</strong> {formatCurrency(paymentAmount)} {paymentCode}
+                {paymentCode !== "EGP" ? (
+                  <>
+                    {" "}
+                    @ {formatRateToEgp(Number(paymentRate) || 0)} ={" "}
+                    <strong>{formatCurrency(paymentEgp)} EGP</strong>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
+          </Card>
+
           {/* Step 1 — Progress */}
           <Card className="space-y-3 border-slate-200 bg-slate-50 p-4 shadow-none">
             <p className="font-semibold text-slate-900">1. Stay progress</p>
@@ -373,8 +457,12 @@ export function SplitTransactionModal({
                 </Field>
               ) : (
                 <p className="text-xs text-slate-500">
-                  Partially paid — manual only. Min {formatCurrency(minPerNight)} EGP/night suggested. Up to{" "}
-                  <strong>{nightsRemaining}</strong> line(s).
+                  Partially paid — manual only. Per-night reference {formatCurrency(minPerNightEgp)} EGP
+                  {minPerNightDisplay > 0 && displayCurrency !== "EGP" ? (
+                    <> ({formatCurrency(minPerNightDisplay)} {displayCurrency})</>
+                  ) : null}
+                  {" "}
+                  auto-fills below — edit any amount. Up to <strong>{nightsRemaining}</strong> line(s).
                 </p>
               )}
 
@@ -392,10 +480,15 @@ export function SplitTransactionModal({
                     </li>
                     <li>
                       Each line: <strong>{formatCurrency(autoAmountPerNight)} EGP</strong>
-                      {minPerNight > 0 ? (
+                      {minPerNightDisplay > 0 ? (
                         <span className="text-indigo-700">
                           {" "}
-                          (room reference {formatCurrency(minPerNight)}/night)
+                          (room reference {formatCurrency(minPerNightDisplay)} {displayCurrency}/night)
+                        </span>
+                      ) : minPerNightEgp > 0 ? (
+                        <span className="text-indigo-700">
+                          {" "}
+                          (room reference {formatCurrency(minPerNightEgp)} EGP/night)
                         </span>
                       ) : null}
                     </li>
@@ -485,7 +578,7 @@ export function SplitTransactionModal({
                   onClick={() =>
                     setManualRows((prev) => [
                       ...prev,
-                      { date: pickNextDate(), amount: minPerNight > 0 ? String(minPerNight) : "" },
+                      { date: pickNextDate(), amount: minPerNightEgp > 0 ? String(minPerNightEgp) : "" },
                     ])
                   }
                 >

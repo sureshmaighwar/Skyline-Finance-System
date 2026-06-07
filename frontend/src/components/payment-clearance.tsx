@@ -49,12 +49,14 @@ export type PaymentClearanceRow = {
   total_per_night_egp?: string;
   tax_rate_percent?: string;
   completion_status?: "complete" | "incomplete";
+  completion_label?: string;
   paid_status?: "fully_paid" | "partial_paid";
   reservation_paid_egp?: string;
   reservation_outstanding_egp?: string;
   edit_window_expired?: boolean;
   editable_until?: string | null;
   payment_method?: string | null;
+  notes?: string | null;
   transaction_type?: string | null;
   transaction_status: string;
   currency_code?: string | null;

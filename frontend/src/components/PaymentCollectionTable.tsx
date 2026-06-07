@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { forwardRef, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { CalendarRange, CreditCard, FileText, Smartphone, Target } from "lucide-react";
@@ -26,17 +26,18 @@ const rowVariants = {
   exit: { opacity: 0, y: -4 },
 };
 
-function CurrencyCollectionRow({
-  row,
-  flashEgp,
-}: {
-  row: CurrencyCollectionRowData;
-  flashEgp: boolean;
-}) {
+const CurrencyCollectionRow = forwardRef<
+  HTMLLIElement,
+  {
+    row: CurrencyCollectionRowData;
+    flashEgp: boolean;
+  }
+>(function CurrencyCollectionRow({ row, flashEgp }, ref) {
   const ariaLabel = `Cash ${row.code} collected ${row.total}, ${row.count} transaction${row.count === 1 ? "" : "s"}`;
 
   return (
     <motion.li
+      ref={ref}
       layout
       variants={rowVariants}
       initial="initial"
@@ -69,15 +70,16 @@ function CurrencyCollectionRow({
       </p>
     </motion.li>
   );
-}
+});
+CurrencyCollectionRow.displayName = "CurrencyCollectionRow";
 
-function MethodFooterRow({
-  row,
-  otherNotes,
-}: {
-  row: MethodCollectionRowData;
-  otherNotes?: CollectionStats["other_rows"];
-}) {
+const MethodFooterRow = forwardRef<
+  HTMLLIElement,
+  {
+    row: MethodCollectionRowData;
+    otherNotes?: CollectionStats["other_rows"];
+  }
+>(function MethodFooterRow({ row, otherNotes }, ref) {
   const icons = {
     Instapay: Smartphone,
     Visa: CreditCard,
@@ -91,6 +93,7 @@ function MethodFooterRow({
 
   return (
     <motion.li
+      ref={ref}
       layout
       variants={rowVariants}
       initial="initial"
@@ -143,7 +146,8 @@ function MethodFooterRow({
       ) : null}
     </motion.li>
   );
-}
+});
+MethodFooterRow.displayName = "MethodFooterRow";
 
 function PaymentCollectionSummary({
   stats,

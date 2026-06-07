@@ -45,6 +45,7 @@ export type SubTransactionRow = {
   payment_method?: string;
   currency_code?: string;
   currency_rate?: string;
+  parent_amount?: string;
   parent_amount_egp?: string;
   completion_status?: string;
   paid_status?: string;
@@ -73,7 +74,7 @@ type SubColumnKey =
   | "actions";
 
 const subColumnLabels: Record<SubColumnKey, string> = {
-  transaction: "Transaction ID",
+  transaction: "Parent #",
   reservation: "Reservation ID",
   room: "Room-Name",
   check_in: "Check-in",
@@ -147,10 +148,14 @@ type SortField = "stay_date" | "service_date" | "converted" | "reservation" | "s
 
 export function SubTransactionsPanel({
   parentTransactionId,
+  highlightParentId,
+  reservationId,
   parentRow,
   onRefreshParent,
 }: {
   parentTransactionId: number | null;
+  highlightParentId?: number | null;
+  reservationId?: number | null;
   parentRow?: PaymentClearanceRow | null;
   onRefreshParent?: () => void;
 }) {
@@ -167,12 +172,17 @@ export function SubTransactionsPanel({
   const [editForm, setEditForm] = useState({ stay_date: "", amount: "" });
 
   const subsQuery = useQuery({
-    queryKey: ["sub-transactions", parentTransactionId],
+    queryKey: ["sub-transactions", reservationId ?? parentTransactionId, highlightParentId ?? parentTransactionId],
     enabled: parentTransactionId != null,
     queryFn: async () =>
-      apiData<{ parent_id: number; parent: PaymentClearanceRow; sub_transactions: SubTransactionRow[] }>(
-        await api.get(`/api/transactions/${parentTransactionId}/sub-transactions/`),
-      ),
+      apiData<{
+        reservation_id: number | null;
+        highlight_parent_id: number;
+        parent_id: number;
+        parent: PaymentClearanceRow;
+        parents: PaymentClearanceRow[];
+        sub_transactions: SubTransactionRow[];
+      }>(await api.get(`/api/transactions/${parentTransactionId}/sub-transactions/`)),
   });
 
   const updateMutation = useMutation({
@@ -231,6 +241,8 @@ export function SubTransactionsPanel({
   });
 
   const rawRows = subsQuery.data?.sub_transactions || [];
+  const parentCount = subsQuery.data?.parents?.length ?? (subsQuery.data?.parent ? 1 : 0);
+  const activeHighlight = highlightParentId ?? parentTransactionId;
   const parentClearance = parentRow?.clearance?.clearance_status || subsQuery.data?.parent?.clearance?.clearance_status;
 
   useEffect(() => {
@@ -357,8 +369,22 @@ export function SubTransactionsPanel({
   function renderSubCell(row: SubTransactionRow, column: SubColumnKey) {
     const code = (row.currency_code || "EGP").toUpperCase();
     switch (column) {
-      case "transaction":
-        return <span className="font-medium text-indigo-800">#{row.parent_transaction_log_id}</span>;
+      case "transaction": {
+        const parentAmt = row.parent_amount ? formatCurrency(row.parent_amount) : "";
+        const parentCode = (row.currency_code || "EGP").toUpperCase();
+        const parentEgp = row.parent_amount_egp ? formatCurrency(row.parent_amount_egp) : "";
+        return (
+          <div className="space-y-0.5">
+            <span className="font-medium text-indigo-800">#{row.parent_transaction_log_id}</span>
+            {parentAmt ? (
+              <p className="text-xs text-slate-500">
+                {parentAmt} {parentCode !== "EGP" ? parentCode : ""}
+                {parentEgp && parentCode !== "EGP" ? ` → ${parentEgp} EGP` : parentEgp ? ` (${parentEgp} EGP)` : ""}
+              </p>
+            ) : null}
+          </div>
+        );
+      }
       case "reservation":
         return <span>{row.reservation_id_display || row.reservation_id}</span>;
       case "room":
@@ -416,18 +442,12 @@ export function SubTransactionsPanel({
             <Button
               variant="ghost"
               className="border border-slate-200 bg-white px-2 py-1 text-xs"
-              disabled={!row.can_edit}
               onClick={() => openEdit(row)}
             >
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </Button>
-            <Button
-              variant="danger"
-              className="px-2 py-1 text-xs"
-              disabled={!row.can_delete}
-              onClick={() => openDelete(row)}
-            >
+            <Button variant="danger" className="px-2 py-1 text-xs" onClick={() => openDelete(row)}>
               <Trash2 className="h-3.5 w-3.5" />
               Delete
             </Button>
@@ -456,7 +476,7 @@ export function SubTransactionsPanel({
           title="Sub-transactions"
           description={
             parentRow
-              ? `Parent #${parentTransactionId} · ${parentRow.room_name || ""} · ${parentRow.reservation_id_display || parentRow.reservation_id}`
+              ? `Reservation ${parentRow.reservation_id_display || parentRow.reservation_id} · ${parentCount} payment${parentCount === 1 ? "" : "s"} · ${rawRows.length} sub-line${rawRows.length === 1 ? "" : "s"} · selected parent #${activeHighlight}`
               : `Linked to parent transaction #${parentTransactionId}`
           }
           action={
@@ -543,7 +563,11 @@ export function SubTransactionsPanel({
                 <tr
                   key={row.id}
                   className={`border-b border-slate-200 ${
-                    rowIndex % 2 === 0 ? "bg-white" : "bg-slate-50/80"
+                    row.parent_transaction_log_id === activeHighlight
+                      ? "bg-indigo-50/90"
+                      : rowIndex % 2 === 0
+                        ? "bg-white"
+                        : "bg-slate-50/80"
                   }`}
                 >
                   {visibleColumns.map((column) => (
@@ -556,11 +580,13 @@ export function SubTransactionsPanel({
             </DataTable>
           ) : (
             <EmptyState
-              title={rawRows.length ? "No lines match filters" : "No sub-transactions"}
+              title={rawRows.length ? "No lines match filters" : parentCount > 0 ? "No sub-transactions yet" : "No sub-transactions"}
               description={
                 rawRows.length
                   ? "Clear filters or change search to see sub-transaction lines."
-                  : "Use Split on the parent row to create per-night lines."
+                  : parentCount > 0
+                    ? `${parentCount} payment${parentCount === 1 ? "" : "s"} on this reservation — use Split on a multi-night row to create per-night lines.`
+                    : "Use Split on the parent row to create per-night lines."
               }
             />
           )}
