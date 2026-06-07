@@ -401,6 +401,14 @@ class CurrentStayReservationsView(APIView):
         except ValueError:
             limit = 20
         desk_date = (request.query_params.get("desk_date") or "").strip() or None
+        stay_date_from = (request.query_params.get("stay_date_from") or "").strip() or None
+        stay_date_to = (request.query_params.get("stay_date_to") or "").strip() or None
+        balance_due_only = (request.query_params.get("balance_due_only") or "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        has_stay_range = bool(stay_date_from and stay_date_to)
         payload = reception_services.list_reservations(
             q=q,
             email=email,
@@ -410,8 +418,11 @@ class CurrentStayReservationsView(APIView):
             ordering=ordering,
             page=page,
             limit=limit,
-            current_stay_only=True,
+            current_stay_only=not has_stay_range,
             desk_date=desk_date,
+            stay_date_from=stay_date_from,
+            stay_date_to=stay_date_to,
+            balance_due_only=balance_due_only,
         )
         payload["desk_date"] = reception_services.desk_today(desk_date).isoformat()
         return ok(payload)
@@ -566,11 +577,12 @@ class ReceptionistTransactionCreateView(APIView):
             return fail("not_found", "Reservation not found.", status=404)
         except ValueError as e:
             return fail("validation_error", str(e), status=400)
-        except IntegrityError:
+        except IntegrityError as exc:
             return fail(
                 "validation_error",
-                "Transaction could not be saved because the payment reference data is invalid.",
+                reception_services.transaction_integrity_error_message(exc),
                 status=400,
+                details={"detail": str(exc)[:300]} if settings.DEBUG else {},
             )
         clearance = services.ensure_payment_clearances([txn]).get(txn.id)
         if clearance and reason:
@@ -892,6 +904,11 @@ def _payment_clearance_queryset(request: Request):
         )
         .order_by("-processed_at", "-id")
     )
+
+    hidden = reception_services.hidden_transaction_ids()
+    if hidden:
+        qs = qs.exclude(id__in=hidden)
+    qs = qs.exclude(transaction_status__in=["cancelled", "failed"])
 
     search = (request.query_params.get("q") or request.query_params.get("search") or "").strip()
     if search:
@@ -1311,19 +1328,24 @@ class CurrencyViewSet(ViewSet):
 
     def list(self, request: Request) -> Response:
         services.ensure_egp_row()
-        qs = list(Currency.objects.filter(is_active=True).order_by("code"))
+        qs = list(
+            Currency.objects.filter(is_active=True)
+            .select_related("created_by", "updated_by")
+            .order_by("code")
+        )
         egp = [c for c in qs if c.code == "EGP"]
         rest = sorted([c for c in qs if c.code != "EGP"], key=lambda c: c.code)
         ordered = egp + rest
         return ok(CurrencySerializer(ordered, many=True).data)
 
     def create(self, request: Request) -> Response:
-        if not IsAccountingHeadOrAbove().has_permission(request, self):
+        if not IsAccountingTeamOrAbove().has_permission(request, self):
             return fail("forbidden", "Insufficient permissions.", status=403)
         ser = CurrencyWriteSerializer(data=request.data)
         if not ser.is_valid():
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
         code = self._generate_currency_code(str(ser.validated_data["name"]))
+        actor = request.user if request.user.is_authenticated else None
         c = Currency.objects.create(
             code=code,
             name=ser.validated_data["name"],
@@ -1331,12 +1353,13 @@ class CurrencyViewSet(ViewSet):
             conversion_rate_to_egp=ser.validated_data["conversion_rate_to_egp"],
             is_fixed=False,
             is_active=True,
-            created_by=request.user if request.user.is_authenticated else None,
+            created_by=actor,
+            updated_by=actor,
         )
         return ok(CurrencySerializer(c).data, message="Created", status=201)
 
     def update(self, request: Request, pk: str | None = None) -> Response:
-        if not IsAccountingHeadOrAbove().has_permission(request, self):
+        if not IsAccountingTeamOrAbove().has_permission(request, self):
             return fail("forbidden", "Insufficient permissions.", status=403)
         try:
             c = Currency.objects.get(pk=int(pk))
@@ -1350,10 +1373,13 @@ class CurrencyViewSet(ViewSet):
         if not ser.is_valid():
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
         ser.save()
+        if request.user.is_authenticated:
+            c.updated_by = request.user
+            c.save(update_fields=["updated_by", "updated_at"])
         return ok(CurrencySerializer(c).data, message="Updated")
 
     def destroy(self, request: Request, pk: str | None = None) -> Response:
-        if not IsAccountingHeadOrAbove().has_permission(request, self):
+        if not IsAccountingTeamOrAbove().has_permission(request, self):
             return fail("forbidden", "Insufficient permissions.", status=403)
         try:
             c = Currency.objects.get(pk=int(pk))
@@ -1362,7 +1388,9 @@ class CurrencyViewSet(ViewSet):
         if c.code == "EGP":
             return fail("forbidden", "EGP cannot be deleted.", status=403)
         c.is_active = False
-        c.save(update_fields=["is_active", "updated_at"])
+        if request.user.is_authenticated:
+            c.updated_by = request.user
+        c.save(update_fields=["is_active", "updated_at", "updated_by"])
         return ok({"id": c.id, "is_active": c.is_active}, message="Soft deleted")
 
 

@@ -146,6 +146,10 @@ def create_receptionist_transaction(
         currency_code=currency_code,
         notes=notes,
     )
+    paid_egp = reception_services.compute_reservation_paid_egp(reservation.id)
+    total_egp = Decimal(str(reservation.total_payment)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    outstanding_balance = (total_egp - paid_egp).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
     normalized_amount = amount.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
     if normalized_amount == 0:
         raise ValueError("Amount cannot be zero.")
@@ -155,14 +159,19 @@ def create_receptionist_transaction(
         applied_rate = Decimal(str(currency.conversion_rate_to_egp)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
     amount_egp = (normalized_amount * applied_rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
 
-    paid_egp = reception_services.compute_reservation_paid_egp(reservation.id)
-    outstanding_balance = (Decimal(str(reservation.total_payment)) - paid_egp).quantize(
-        TWO_PLACES,
-        rounding=ROUND_HALF_UP,
-    )
     if normalized_amount > 0:
         if outstanding_balance <= 0:
             raise ValueError("This reservation is already fully paid.")
+        projected_ledger = paid_egp + normalized_amount
+        if projected_ledger > total_egp:
+            raise ValueError(
+                f"Payment is {normalized_amount} {code} but only {outstanding_balance} EGP remains on this reservation."
+            )
+        trigger_after = reception_services.compute_reservation_trigger_paid(reservation.id) + normalized_amount
+        if trigger_after > total_egp:
+            raise ValueError(
+                f"Payment is {normalized_amount} {code} but only {outstanding_balance} EGP remains on this reservation."
+            )
         if amount_egp > outstanding_balance:
             raise ValueError(
                 f"Payment is {amount_egp} EGP ({normalized_amount} {code} × {applied_rate}) but only "
@@ -171,6 +180,12 @@ def create_receptionist_transaction(
     elif normalized_amount < 0:
         if paid_egp <= 0:
             raise ValueError("Cannot reverse payment when nothing has been collected on this reservation.")
+        projected_ledger = paid_egp + normalized_amount
+        if projected_ledger < 0:
+            raise ValueError(
+                f"Reversal is {abs(normalized_amount)} {code} but only {paid_egp} EGP has been collected on "
+                f"this reservation."
+            )
         if abs(amount_egp) > paid_egp:
             raise ValueError(
                 f"Reversal is {abs(amount_egp)} EGP ({normalized_amount} {code} × {applied_rate}) but only "
@@ -266,6 +281,7 @@ def serialize_payment_clearance_row(txn: TransactionsLog, clearance: PaymentClea
         "transaction_status": txn.transaction_status,
         "currency_code": currency_fields["currency_code"],
         "currency_rate": currency_fields["currency_rate"],
+        "notes": txn.notes,
         "processed_at": txn.processed_at.isoformat() if txn.processed_at else None,
         "clearance": {
             "id": clearance.id,

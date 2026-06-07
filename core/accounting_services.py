@@ -14,6 +14,7 @@ from django.utils import timezone
 from core import reception_services
 from core.audit import write_audit
 from core.models import (
+    Currency,
     PaymentClearance,
     Reservation,
     Room,
@@ -30,7 +31,7 @@ from core.services import (
 )
 
 MAX_AMOUNT_EGP = Decimal("10000000")
-MAX_RATE_DECIMALS = 10
+MAX_RATE_DECIMALS = 2
 ACCOUNTING_EDIT_DAYS = 3
 FOUR_PLACES = Decimal("0.0001")
 
@@ -167,7 +168,20 @@ def per_night_pricing_egp(reservation: Reservation) -> dict[str, str]:
 
 
 def minimum_split_amount_per_night_egp(reservation: Reservation) -> Decimal:
-    return Decimal(per_night_pricing_egp(reservation)["total_per_night_egp"])
+    """Ledger minimum per night: website USD rate × USD catalog FX, else stay total ÷ nights."""
+    room = getattr(reservation, "room", None)
+    website_usd = _website_night_pricing_usd(room)
+    website_total_usd = Decimal(website_usd["website_total_usd"])
+    if website_total_usd > 0:
+        usd_rate = _catalog_rate_to_egp("USD")
+        return (website_total_usd * usd_rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    _check_in, _check_out, nights = _reservation_stay_dates(reservation)
+    if nights < 1:
+        nights = 1
+    total = Decimal(str(reservation.total_payment or "0"))
+    if total > 0:
+        return (total / Decimal(nights)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    return Decimal("0")
 
 
 def _team_clearance_still_open(txn: TransactionsLog) -> bool:
@@ -178,15 +192,29 @@ def _team_clearance_still_open(txn: TransactionsLog) -> bool:
 
 
 def compute_reservation_paid_egp(reservation_id: int) -> Decimal:
-    """Sum completed payments on a reservation using accounting FX rates (EGP)."""
+    """Sum desk-visible completed payments using accounting FX rates (EGP)."""
+    hidden = reception_services.hidden_transaction_ids()
     total = Decimal("0")
     qs = TransactionsLog.objects.filter(
         reservation_id=reservation_id,
         transaction_status__iexact="completed",
     )
+    if hidden:
+        qs = qs.exclude(id__in=hidden)
     for txn in qs.iterator():
         total += amount_egp(txn)
     return total.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
+def _completion_label(txn: TransactionsLog) -> str:
+    status = (txn.transaction_status or "").strip().lower()
+    labels = {
+        "completed": "Complete",
+        "pending": "Pending",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+    }
+    return labels.get(status, status.capitalize() if status else "Unknown")
 
 
 def reservation_balance_egp(reservation: Reservation) -> tuple[Decimal, Decimal, Decimal]:
@@ -262,6 +290,7 @@ def enrich_sub_transaction_row(
     item["payment_method"] = parent_row.get("payment_method") or parent_row.get("transaction_type") or ""
     item["currency_code"] = parent_row.get("currency_code") or "EGP"
     item["currency_rate"] = parent_row.get("currency_rate") or "1"
+    item["parent_amount"] = parent_row.get("amount")
     item["parent_amount_egp"] = parent_row.get("amount_egp") or parent_row.get("converted_amount_egp")
     item["completion_status"] = parent_row.get("completion_status")
     item["paid_status"] = parent_row.get("paid_status")
@@ -276,6 +305,66 @@ def enrich_sub_transaction_row(
     return item
 
 
+def get_sub_transactions_for_reservation(
+    reservation_id: int,
+    *,
+    highlight_parent_id: int | None = None,
+) -> dict[str, Any]:
+    """All sub-lines for every completed payment on a reservation."""
+    from core import reception_services
+
+    hidden = reception_services.hidden_transaction_ids()
+    parents = list(
+        TransactionsLog.objects.filter(
+            reservation_id=reservation_id,
+            transaction_status__iexact="completed",
+        )
+        .exclude(id__in=hidden)
+        .select_related("reservation", "reservation__room", "transaction_type", "accounting_rate")
+        .order_by("processed_at", "id")
+    )
+    if not parents:
+        raise TransactionsLog.DoesNotExist()
+
+    clearance_map = ensure_payment_clearances(parents)
+    parent_rows: dict[int, dict[str, Any]] = {}
+    parent_by_id: dict[int, TransactionsLog] = {}
+    for txn in parents:
+        clearance = clearance_map.get(txn.id)
+        row = serialize_clearance_for_team(txn, clearance) if clearance else enrich_clearance_row({}, txn)
+        parent_rows[txn.id] = row
+        parent_by_id[txn.id] = txn
+        clearance_status = ""
+        if isinstance(row.get("clearance"), dict):
+            clearance_status = str(row["clearance"].get("clearance_status") or "")
+        if clearance_status in (PaymentClearance.APPROVED_TEAM, PaymentClearance.APPROVED_HEAD):
+            if SubTransaction.objects.filter(
+                parent_transaction_log_id=txn.id,
+                status=SubTransaction.STATUS_PENDING,
+            ).exists():
+                sync_subtransaction_clearance_status(transaction_log_id=txn.id, team_approved=True)
+
+    parent_ids = [p.id for p in parents]
+    subs = SubTransaction.objects.filter(parent_transaction_log_id__in=parent_ids).order_by(
+        "split_date", "parent_transaction_log_id", "id"
+    )
+    enriched_subs: list[dict[str, Any]] = []
+    for st in subs:
+        parent = parent_by_id[st.parent_transaction_log_id]
+        parent_row = parent_rows[st.parent_transaction_log_id]
+        enriched_subs.append(enrich_sub_transaction_row(st, parent, parent_row))
+
+    highlight_id = highlight_parent_id if highlight_parent_id in parent_by_id else parent_ids[0]
+    return {
+        "reservation_id": reservation_id,
+        "highlight_parent_id": highlight_id,
+        "parent_id": highlight_id,
+        "parent": parent_rows.get(highlight_id),
+        "parents": [parent_rows[pid] for pid in parent_ids],
+        "sub_transactions": enriched_subs,
+    }
+
+
 def get_sub_transactions_payload(parent_id: int) -> dict[str, Any]:
     parent = TransactionsLog.objects.select_related(
         "reservation",
@@ -283,26 +372,22 @@ def get_sub_transactions_payload(parent_id: int) -> dict[str, Any]:
         "transaction_type",
         "accounting_rate",
     ).get(pk=parent_id)
-    clearance_map = ensure_payment_clearances([parent])
-    clearance = clearance_map.get(parent.id)
-    parent_row: dict[str, Any] = (
-        serialize_clearance_for_team(parent, clearance) if clearance else enrich_clearance_row({}, parent)
-    )
-    clearance_status = ""
-    if isinstance(parent_row.get("clearance"), dict):
-        clearance_status = str(parent_row["clearance"].get("clearance_status") or "")
-    if clearance_status in (PaymentClearance.APPROVED_TEAM, PaymentClearance.APPROVED_HEAD):
-        if SubTransaction.objects.filter(
-            parent_transaction_log_id=parent.id,
-            status=SubTransaction.STATUS_PENDING,
-        ).exists():
-            sync_subtransaction_clearance_status(transaction_log_id=parent.id, team_approved=True)
-    subs = SubTransaction.objects.filter(parent_transaction_log=parent).order_by("split_date", "id")
-    return {
-        "parent_id": parent.id,
-        "parent": parent_row,
-        "sub_transactions": [enrich_sub_transaction_row(st, parent, parent_row) for st in subs],
-    }
+    if parent.reservation_id is None:
+        clearance_map = ensure_payment_clearances([parent])
+        clearance = clearance_map.get(parent.id)
+        parent_row: dict[str, Any] = (
+            serialize_clearance_for_team(parent, clearance) if clearance else enrich_clearance_row({}, parent)
+        )
+        subs = SubTransaction.objects.filter(parent_transaction_log=parent).order_by("split_date", "id")
+        return {
+            "reservation_id": None,
+            "highlight_parent_id": parent.id,
+            "parent_id": parent.id,
+            "parent": parent_row,
+            "parents": [parent_row],
+            "sub_transactions": [enrich_sub_transaction_row(st, parent, parent_row) for st in subs],
+        }
+    return get_sub_transactions_for_reservation(parent.reservation_id, highlight_parent_id=parent.id)
 
 
 def update_sub_transaction(
@@ -460,6 +545,65 @@ def _reservation_allows_auto_split(reservation: Reservation) -> bool:
     return outstanding <= Decimal("0.01")
 
 
+def _catalog_rate_to_egp(code: str) -> Decimal:
+    code_norm = (code or "EGP").upper().strip()[:10]
+    if code_norm == "EGP":
+        return Decimal("1")
+    row = Currency.objects.filter(code__iexact=code_norm, is_active=True).first()
+    if row is None:
+        return Decimal("1")
+    try:
+        rate = Decimal(str(row.conversion_rate_to_egp))
+    except Exception:
+        return Decimal("1")
+    return rate if rate > 0 else Decimal("1")
+
+
+def _website_night_pricing_usd(room: Room | None) -> dict[str, str]:
+    """Per-night website list price in USD (same basis as reception booking UI)."""
+    base = Decimal("0")
+    if room is not None:
+        try:
+            base = Decimal(str(room.websites_price_per_night or "0")).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        except Exception:
+            base = Decimal("0")
+    tax = (base * reception_services.BOOKING_TAX_RATE).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    total = (base + tax).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    return {
+        "website_base_usd": str(base),
+        "website_tax_usd": str(tax),
+        "website_total_usd": str(total),
+        "service_fee_percent": str(int(reception_services.BOOKING_TAX_RATE * 100)),
+    }
+
+
+def _website_per_night_in_currency(website_total_usd: Decimal, currency_code: str) -> Decimal:
+    """Convert website per-night total (USD) into payment/display currency via catalog EGP bridge."""
+    code = (currency_code or "EGP").upper().strip()[:10]
+    if website_total_usd <= 0:
+        return Decimal("0")
+    if code in ("USD", "US$"):
+        return website_total_usd.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    usd_rate = _catalog_rate_to_egp("USD")
+    egp_total = (website_total_usd * usd_rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    if code == "EGP":
+        return egp_total
+    pay_rate = _catalog_rate_to_egp(code)
+    if pay_rate <= 0:
+        return Decimal("0")
+    return (egp_total / pay_rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
+def _egp_to_payment_currency(egp_amount: Decimal, currency_code: str) -> Decimal:
+    code = (currency_code or "EGP").upper().strip()[:10]
+    if code == "EGP":
+        return egp_amount.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    pay_rate = _catalog_rate_to_egp(code)
+    if pay_rate <= 0:
+        return Decimal("0")
+    return (egp_amount / pay_rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
 def get_split_context(parent_id: int) -> dict[str, Any]:
     """Read-only context for the split modal (existing lines + remaining amount)."""
     parent = TransactionsLog.objects.select_related("reservation", "reservation__room").get(pk=parent_id)
@@ -516,6 +660,26 @@ def get_split_context(parent_id: int) -> dict[str, Any]:
             pending_total += amt
 
     pricing = per_night_pricing_egp(reservation)
+    room = getattr(reservation, "room", None)
+    room_name = ""
+    if room:
+        room_name = reception_services.format_room_label(
+            room_number=room.room_number,
+            room_name=room.room_name or "",
+            room_id=room.id,
+        )
+    website_usd = _website_night_pricing_usd(room)
+    usd_catalog_rate = _catalog_rate_to_egp("USD")
+    website_total_usd = Decimal(website_usd["website_total_usd"])
+    website_total_egp_per_night = (website_total_usd * usd_catalog_rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    pay_code, pay_rate = reception_services.read_transaction_currency(parent)
+    pay_amount = Decimal(str(parent.amount or "0")).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    catalog_rate = _catalog_rate_to_egp(pay_code)
+    min_per_night_egp = minimum_split_amount_per_night_egp(reservation)
+    if website_total_usd > 0:
+        min_per_night_payment = _website_per_night_in_currency(website_total_usd, pay_code)
+    else:
+        min_per_night_payment = _egp_to_payment_currency(min_per_night_egp, pay_code)
     return {
         "parent_id": parent.id,
         "payment_total_egp": str(total_egp),
@@ -541,6 +705,22 @@ def get_split_context(parent_id: int) -> dict[str, Any]:
         "paid_status": paid_status,
         "allow_auto_split": allow_auto_split,
         "duplicate_night_warning": existing_count > len(taken),
+        "room_name": room_name,
+        "room_website_rate_usd": website_usd["website_base_usd"],
+        "website_base_usd": website_usd["website_base_usd"],
+        "website_tax_usd": website_usd["website_tax_usd"],
+        "website_total_usd": website_usd["website_total_usd"],
+        "service_fee_percent": website_usd["service_fee_percent"],
+        "usd_catalog_rate_to_egp": str(usd_catalog_rate.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)),
+        "website_total_egp_per_night": str(website_total_egp_per_night),
+        "payment_currency_code": pay_code,
+        "payment_amount": str(pay_amount),
+        "payment_rate_to_egp": str(pay_rate.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)),
+        "payment_amount_egp": str(total_egp),
+        "catalog_rate_to_egp": str(catalog_rate.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)),
+        "min_per_night_egp": str(min_per_night_egp),
+        "min_per_night_payment_currency": str(min_per_night_payment),
+        "display_pricing_currency": pay_code,
         **pricing,
     }
 
@@ -564,8 +744,6 @@ def split_transaction(
     request=None,
 ) -> tuple[list[SubTransaction], Decimal]:
     require_accounting_mutator(actor)
-    if not accounting_within_edit_window(parent):
-        raise PermissionError("Edit/Delete expired. Contact Admin.")
     if parent.transaction_status == "deleted":
         raise ValueError("Deleted payments cannot be split.")
 
@@ -579,7 +757,6 @@ def split_transaction(
     check_in, check_out, nights = _reservation_stay_dates(reservation)
     if nights <= 1:
         raise ValueError("Single-night stays cannot be split. Approve the full payment on the parent row.")
-    min_per_night = minimum_split_amount_per_night_egp(reservation)
     before = list_sub_transactions(parent)
 
     with transaction.atomic():
@@ -644,11 +821,6 @@ def split_transaction(
                 amt = Decimal(str(row["amount"])).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
                 if amt <= 0:
                     raise ValueError("Each split amount must be greater than zero.")
-                if min_per_night > 0 and amt + Decimal("0.01") < min_per_night:
-                    raise ValueError(
-                        f"Each night must be at least {min_per_night} EGP "
-                        f"(room base + {int(reception_services.BOOKING_TAX_RATE * 100)}% service fee per night)."
-                    )
                 running_new += amt
                 parsed.append((split_date, amt))
             if running_new > remaining + Decimal("0.01"):
@@ -748,8 +920,9 @@ def enrich_clearance_row(row: dict[str, Any], txn: TransactionsLog) -> dict[str,
     needs_split = nights > 1 and not has_subs
     row["needs_split_attention"] = needs_split
     row["pending_workflow_egp"] = str(_pending_egp_for_transaction(txn))
-    row["can_split"] = editable and nights > 1
+    row["can_split"] = nights > 1
     row["completion_status"] = "complete" if (txn.transaction_status or "").lower() == "completed" else "incomplete"
+    row["completion_label"] = _completion_label(txn)
     if reservation:
         stay_total, paid_egp, outstanding = reservation_balance_egp(reservation)
         row["paid_status"] = "fully_paid" if outstanding <= Decimal("0.01") else "partial_paid"

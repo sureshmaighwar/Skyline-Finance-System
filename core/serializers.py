@@ -25,6 +25,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
 
 class CurrencySerializer(serializers.ModelSerializer):
+    last_updated_by_name = serializers.SerializerMethodField()
+
     class Meta:
         model = Currency
         fields = (
@@ -37,8 +39,17 @@ class CurrencySerializer(serializers.ModelSerializer):
             "is_active",
             "created_at",
             "updated_at",
+            "last_updated_by_name",
         )
-        read_only_fields = ("id", "is_fixed", "created_at", "updated_at")
+        read_only_fields = ("id", "is_fixed", "created_at", "updated_at", "last_updated_by_name")
+
+    def get_last_updated_by_name(self, obj: Currency) -> str:
+        from core.services import user_label
+
+        user = obj.updated_by or obj.created_by
+        if user is None:
+            return "—"
+        return user_label(user)
 
 
 class CurrencyWriteSerializer(serializers.ModelSerializer):
@@ -62,7 +73,7 @@ class SplitRowSerializer(serializers.Serializer):
 
 
 class TransactionRateSerializer(serializers.Serializer):
-    rate = serializers.DecimalField(max_digits=18, decimal_places=10)
+    rate = serializers.DecimalField(max_digits=18, decimal_places=2)
 
     def validate_rate(self, value) -> Decimal:
         from decimal import Decimal

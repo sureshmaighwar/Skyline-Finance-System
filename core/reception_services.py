@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 RECEPTION_TZ = ZoneInfo("Africa/Cairo")
 
 from django.contrib.auth.hashers import make_password
-from django.db import transaction as db_transaction
+from django.db import IntegrityError, transaction as db_transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
@@ -57,6 +57,8 @@ def compute_stay_pricing(*, check_in: date, check_out: date, price_per_night: De
         "tax_amount": str(tax),
         "suggested_total": str(suggested_total),
     }
+
+
 EDIT_WINDOW_MINUTES = 30
 ROUND_HALF_UP = "ROUND_HALF_UP"
 
@@ -122,8 +124,29 @@ def transaction_amount_egp(txn: TransactionsLog) -> Decimal:
     return (amount * rate).quantize(TWO_PLACES)
 
 
-def compute_reservation_paid_egp(reservation_id: int) -> Decimal:
-    """Sum completed payments on a reservation, normalized to EGP."""
+def compute_reservation_trigger_paid(reservation_id: int) -> Decimal:
+    """Raw DB trigger sum (SUM amount, non-failed/cancelled/pending). For integrity checks only."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT COALESCE(SUM(amount), 0)
+            FROM transactions_log
+            WHERE reservation_id = %s
+              AND LOWER(COALESCE(transaction_status, '')) NOT IN ('failed', 'cancelled', 'pending')
+            """,
+            [reservation_id],
+        )
+        raw = cursor.fetchone()[0]
+    return Decimal(str(raw or 0)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
+def compute_reservation_paid_egp(reservation_id: int, *, desk_visible_only: bool = True) -> Decimal:
+    """Sum guest payments for reception balance (default: desk-visible completed payments)."""
+    if not desk_visible_only:
+        return compute_reservation_trigger_paid(reservation_id)
+
     hidden = hidden_transaction_ids()
     total = Decimal("0")
     qs = TransactionsLog.objects.filter(
@@ -210,6 +233,17 @@ def desk_today(desk_date: str | None = None) -> date:
         except ValueError:
             pass
     return timezone.now().astimezone(RECEPTION_TZ).date()
+
+
+def parse_optional_date(value: date | str | None) -> date | None:
+    if value is None:
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        return None
 
 
 def filter_current_stay(qs, *, desk_date: str | None = None):
@@ -373,9 +407,17 @@ def list_reservations(
     limit: int = 20,
     current_stay_only: bool = True,
     desk_date: str | None = None,
+    stay_date_from: date | str | None = None,
+    stay_date_to: date | str | None = None,
+    balance_due_only: bool = False,
 ) -> dict[str, Any]:
     qs = Reservation.objects.select_related("user", "room", "platform")
-    if current_stay_only:
+    range_from = parse_optional_date(stay_date_from)
+    range_to = parse_optional_date(stay_date_to)
+    use_stay_range = range_from is not None and range_to is not None
+    if use_stay_range:
+        qs = qs.filter(check_in__lte=range_to, check_out__gte=range_from)
+    elif current_stay_only:
         qs = filter_current_stay(qs, desk_date=desk_date)
     if q:
         qs = qs.filter(_build_reservation_search_filter(q))
@@ -392,6 +434,17 @@ def list_reservations(
         qs = qs.filter(canceled=False)
     elif status == "canceled":
         qs = qs.filter(canceled=True)
+
+    if balance_due_only:
+        due_ids: list[int] = []
+        threshold = Decimal("0.01")
+        for row in qs.values("id", "total_payment"):
+            rid = int(row["id"])
+            total = Decimal(str(row["total_payment"] or 0))
+            paid = compute_reservation_paid_egp(rid)
+            if paid < total - threshold:
+                due_ids.append(rid)
+        qs = qs.filter(id__in=due_ids) if due_ids else qs.none()
 
     ordering_map = {
         "latest": ("-check_in", "-id"),
@@ -427,7 +480,21 @@ def list_reservations(
     meta_map = get_reservation_invoice_meta_map([int(row["id"]) for row in rows])
     results = [reservation_row_dict(row, meta=meta_map.get(int(row["id"]))) for row in rows]
     total_pages = max((total + limit - 1) // limit, 1)
-    return {"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": results}
+    payload: dict[str, Any] = {
+        "count": total,
+        "page": page,
+        "limit": limit,
+        "total_pages": total_pages,
+        "results": results,
+        "balance_due_only": balance_due_only,
+    }
+    if use_stay_range:
+        payload["filter_mode"] = "stay_range"
+        payload["stay_date_from"] = range_from.isoformat()
+        payload["stay_date_to"] = range_to.isoformat()
+    else:
+        payload["filter_mode"] = "current_stay"
+    return payload
 
 
 def format_room_label(*, room_number: str | None, room_name: str | None, room_id: int | None = None) -> str:
@@ -448,10 +515,10 @@ def list_active_rooms(*, q: str = "") -> list[dict[str, Any]]:
     for row in qs[:80]:
         rate = row.websites_price_per_night
         rows.append(
-            {
-                "id": row.id,
-                "room_name": row.room_name,
-                "room_number": row.room_number,
+        {
+            "id": row.id,
+            "room_name": row.room_name,
+            "room_number": row.room_number,
                 "label": format_room_label(room_number=row.room_number, room_name=row.room_name, room_id=row.id),
                 "websites_price_per_night": str(rate.quantize(TWO_PLACES)) if rate is not None else None,
                 "price_per_night": str(rate.quantize(TWO_PLACES)) if rate is not None else None,
@@ -522,6 +589,24 @@ def integrity_error_message(exc: IntegrityError) -> str:
     if "auth_provider" in raw:
         return "Invalid guest account metadata. Contact support if this persists."
     return f"Could not save reservation: {str(exc)[:220]}"
+
+
+def transaction_integrity_error_message(exc: IntegrityError) -> str:
+    raw = str(exc).lower()
+    if "reservations_actually_paid_total_check" in raw or (
+        "actually_paid" in raw and "total_payment" in raw and "check" in raw
+    ):
+        return (
+            "Payment would exceed the reservation invoice total on the ledger. "
+            "Collect only the remaining balance shown, or ask accounting to review hidden or duplicate payments."
+        )
+    if "payment_reference" in raw and "unique" in raw:
+        return "This payment reference is already used. Enter a different reference or leave it blank."
+    if "transactions_log_amount_check" in raw:
+        return "Payment amount cannot be zero."
+    if "transactions_log_status_check" in raw:
+        return "Invalid payment status for this transaction."
+    return f"Could not save payment: {str(exc)[:220]}"
 
 
 def create_walk_in_reservation(
@@ -611,7 +696,6 @@ def create_walk_in_reservation(
                 guest.mobile = mobile
             guest.user_type = user_type
             guest.save(update_fields=["firstname", "lastname", "mobile", "user_type"])
-
         reservation = Reservation.objects.create(
             user=guest,
             room=room,
@@ -649,15 +733,37 @@ def hidden_transaction_ids() -> set[int]:
     )
 
 
+def cancel_transaction_for_reception_hide(txn: TransactionsLog, *, reason: str) -> bool:
+    """Mark a payment cancelled so DB trigger excludes it; keep audit in gateway JSON."""
+    status = (txn.transaction_status or "").strip().lower()
+    if status in ("failed", "cancelled", "pending"):
+        return False
+
+    meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
+    hide_meta = meta.get("receptionist_hide") if isinstance(meta.get("receptionist_hide"), dict) else {}
+    if not hide_meta.get("original_status"):
+        hide_meta["original_status"] = txn.transaction_status
+    hide_meta["hidden_at"] = timezone.now().isoformat()
+    hide_meta["hidden_reason"] = (reason or "").strip()[:2000]
+    meta["receptionist_hide"] = hide_meta
+    txn.gateway_response = meta
+    txn.transaction_status = "cancelled"
+    txn.updated_at = timezone.now()
+    txn.save(update_fields=["transaction_status", "gateway_response", "updated_at"])
+    return True
+
+
 def hide_transaction_from_receptionist(*, transaction_log_id: int, reason: str) -> ReceptionistTransactionMeta:
     reason = (reason or "").strip() or "Confirmed by receptionist"
     meta, _ = ReceptionistTransactionMeta.objects.get_or_create(transaction_log_id=transaction_log_id)
     meta.is_hidden = True
     meta.hidden_reason = reason[:2000]
     meta.save(update_fields=["is_hidden", "hidden_reason", "updated_at"])
-    txn = TransactionsLog.objects.filter(pk=transaction_log_id).only("reservation_id").first()
-    if txn and txn.reservation_id:
-        sync_reservation_actually_paid(txn.reservation_id)
+    txn = TransactionsLog.objects.filter(pk=transaction_log_id).first()
+    if txn:
+        cancel_transaction_for_reception_hide(txn, reason=reason)
+        if txn.reservation_id:
+            sync_reservation_actually_paid(txn.reservation_id)
     return meta
 
 
