@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { BriefcaseBusiness, ChevronLeft, CreditCard, Crown, LayoutDashboard, LogOut, Menu, ReceiptText, ShieldUser, Users } from "lucide-react";
+import { BriefcaseBusiness, ChevronLeft, Coins, CreditCard, Crown, LayoutDashboard, LogOut, Menu, ReceiptText, ShieldUser, Users } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 import api from "../api";
@@ -21,6 +21,7 @@ const roleNav: Record<AppRole, NavItem[]> = {
   ],
   accounting_team: [
     { label: "Transactions", href: "/dashboard/accounting-team", icon: CreditCard },
+    { label: "Currencies", href: "/dashboard/accounting-team/currencies", icon: Coins },
   ],
   accounting_head: [
     { label: "Finance Control", href: "/dashboard/accounting-head", icon: BriefcaseBusiness },

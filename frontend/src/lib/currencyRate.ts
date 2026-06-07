@@ -1,4 +1,4 @@
-const RATE_DECIMALS = 4;
+const RATE_DECIMALS = 2;
 
 export function parsePositiveNumber(value: string): number | null {
   const trimmed = value.trim();

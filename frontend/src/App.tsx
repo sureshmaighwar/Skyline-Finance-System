@@ -11,6 +11,7 @@ const CEODashboard = lazy(() => import("./pages/CEODashboard"));
 const ReceptionistDashboard = lazy(() => import("./pages/ReceptionistDashboard"));
 const ReceptionistPaymentsPage = lazy(() => import("./pages/ReceptionistPaymentsPage"));
 const TeamDashboard = lazy(() => import("./pages/TeamDashboard"));
+const TeamCurrenciesPage = lazy(() => import("./pages/TeamCurrenciesPage"));
 
 function RouteFallback() {
   return (
@@ -144,6 +145,16 @@ export default function App() {
           <RequireAuth>
             <RequireRole role="accounting_team">
               <TeamDashboard />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/currencies"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <TeamCurrenciesPage />
             </RequireRole>
           </RequireAuth>
         }
