@@ -13,7 +13,7 @@ import { DashboardLayout, DashboardPageActions } from "../components/dashboard-l
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, Textarea } from "../components/ui";
 import { formatRoomLabel } from "../lib/roomDisplay";
 import { deskTodayIso } from "../lib/dateRange";
-import { formatStayRange } from "../lib/formatDate";
+import { formatStayDate, formatStayRange } from "../lib/formatDate";
 import { formatAmountDisplay, parseAmountInput } from "../lib/numberFormat";
 import {
   isReservationFullyPaid,
@@ -60,7 +60,18 @@ type ReservationSearchResponse = {
   limit: number;
   total_pages: number;
   results: SearchResult[];
+  desk_date?: string;
+  filter_mode?: "current_stay" | "stay_range";
+  stay_date_from?: string;
+  stay_date_to?: string;
+  balance_due_only?: boolean;
 };
+
+function isoDaysAgo(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+}
 
 type ColumnKey =
   | "reservation"
@@ -177,7 +188,10 @@ export default function ReceptionistDashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "available" | "canceled">("all");
-  const deskDate = deskTodayIso();
+  const [deskDate, setDeskDate] = useState(() => deskTodayIso());
+  const [stayDateFrom, setStayDateFrom] = useState("");
+  const [stayDateTo, setStayDateTo] = useState("");
+  const [balanceDueOnly, setBalanceDueOnly] = useState(false);
   const [ordering, setOrdering] = useState("latest");
   const [page, setPage] = useState(1);
   const [selectedReservation, setSelectedReservation] = useState<SearchResult | null>(null);
@@ -217,7 +231,9 @@ export default function ReceptionistDashboard() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearchTerm, statusFilter, ordering]);
+  }, [debouncedSearchTerm, statusFilter, ordering, stayDateFrom, stayDateTo, balanceDueOnly, deskDate]);
+
+  const useStayRange = Boolean(stayDateFrom && stayDateTo);
 
   useEffect(() => {
     window.sessionStorage.setItem(receptionistColumnStorageKey, JSON.stringify(visibleColumns));
@@ -238,7 +254,17 @@ export default function ReceptionistDashboard() {
   });
 
   const reservationsQuery = useQuery({
-    queryKey: ["reservation-current-stay", deskDate, debouncedSearchTerm, statusFilter, ordering, page],
+    queryKey: [
+      "reservation-current-stay",
+      deskDate,
+      stayDateFrom,
+      stayDateTo,
+      balanceDueOnly,
+      debouncedSearchTerm,
+      statusFilter,
+      ordering,
+      page,
+    ],
     enabled: searchReady && sessionReady,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
@@ -247,7 +273,10 @@ export default function ReceptionistDashboard() {
       apiData<ReservationSearchResponse>(
         await api.get("/api/reservations/current-stay/", {
           params: {
-            desk_date: deskDate,
+            desk_date: useStayRange ? undefined : deskDate,
+            stay_date_from: useStayRange ? stayDateFrom : undefined,
+            stay_date_to: useStayRange ? stayDateTo : undefined,
+            balance_due_only: balanceDueOnly || undefined,
             q: debouncedSearchTerm || undefined,
             status: statusFilter,
             ordering,
@@ -440,8 +469,41 @@ export default function ReceptionistDashboard() {
     setDebouncedSearchTerm("");
     setStatusFilter("all");
     setOrdering("latest");
+    setDeskDate(deskTodayIso());
+    setStayDateFrom("");
+    setStayDateTo("");
+    setBalanceDueOnly(false);
     setPage(1);
   }
+
+  function applyTodayInHouse() {
+    setDeskDate(deskTodayIso());
+    setStayDateFrom("");
+    setStayDateTo("");
+    setPage(1);
+  }
+
+  function applyLast60Days() {
+    const today = deskTodayIso();
+    setStayDateFrom(isoDaysAgo(60));
+    setStayDateTo(today);
+    setPage(1);
+  }
+
+  const listingFilterLabel = useMemo(() => {
+    if (useStayRange) {
+      return `Stays overlapping ${formatStayDate(stayDateFrom)} – ${formatStayDate(stayDateTo)}`;
+    }
+    return `In-house on ${deskDate}`;
+  }, [useStayRange, stayDateFrom, stayDateTo, deskDate]);
+
+  const listingDescription = useMemo(() => {
+    const base = useStayRange
+      ? `${listingFilterLabel}. Shows reservations whose stay overlaps the selected dates.`
+      : `${listingFilterLabel} (check-in ≤ today ≤ check-out).`;
+    const balanceHint = balanceDueOnly ? " Only reservations with balance due." : " All statuses shown by default;";
+    return `${base}${balanceHint} paid rows are green with Load disabled.`;
+  }, [useStayRange, listingFilterLabel, balanceDueOnly]);
 
   function handleReservationCreated(reservation: CreatedReservation) {
     void reservationsQuery.refetch();
@@ -453,6 +515,8 @@ export default function ReceptionistDashboard() {
   const activeFilterCount = [
     statusFilter !== "all" ? statusFilter : "",
     ordering !== "latest" ? ordering : "",
+    useStayRange ? "stay_range" : "",
+    balanceDueOnly ? "balance_due" : "",
   ].filter(Boolean).length;
 
   function resetVisibleColumns() {
@@ -568,8 +632,8 @@ export default function ReceptionistDashboard() {
       <div className="grid min-w-0 gap-6 2xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
         <Card className="min-w-0 overflow-hidden">
           <SectionHeader
-            title="In-House Reservations"
-            description={`In-house on ${deskDate} (check-in ≤ today ≤ check-out). All statuses shown by default; paid rows are green with Load disabled.`}
+            title={useStayRange ? "Reservations by stay dates" : "In-House Reservations"}
+            description={listingDescription}
             action={
               <div className="flex flex-wrap items-center gap-2">
                 <Button className="w-full sm:w-auto" onClick={() => setNewReservationOpen(true)}>
@@ -1042,6 +1106,45 @@ export default function ReceptionistDashboard() {
         description="Pick only the filters you need. Changes auto-apply to live reservation search."
       >
         <div className="space-y-5">
+          <div>
+            <p className="text-sm font-medium text-slate-700">Stay date range</p>
+            <p className="mt-1 text-xs text-slate-500">
+              Leave empty for today in-house. Set both dates to load past stays (e.g. partial payments after checkout).
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={applyTodayInHouse}>
+                Today in-house
+              </Button>
+              <Button variant="ghost" className="w-auto border border-slate-200 bg-white" onClick={applyLast60Days}>
+                Last 60 days
+              </Button>
+            </div>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <Field label="Stay from">
+                <Input
+                  type="date"
+                  value={stayDateFrom}
+                  onChange={(event) => setStayDateFrom(event.target.value)}
+                />
+              </Field>
+              <Field label="Stay to">
+                <Input
+                  type="date"
+                  value={stayDateTo}
+                  onChange={(event) => setStayDateTo(event.target.value)}
+                />
+              </Field>
+            </div>
+            <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-slate-300"
+                checked={balanceDueOnly}
+                onChange={(event) => setBalanceDueOnly(event.target.checked)}
+              />
+              Only with balance due
+            </label>
+          </div>
           <div>
             <p className="text-sm font-medium text-slate-700">Shortcut filters</p>
             <div className="mt-3 flex flex-wrap gap-2">

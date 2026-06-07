@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckSquare, Download, Eye, Filter, Pencil, Plus, RefreshCw, Trash2, WalletCards } from "lucide-react";
-import { appToast } from "../lib/appToast";
+import { accountingActionToast, appToast } from "../lib/appToast";
 
 import api from "../api";
 import { apiData } from "../envelope";
@@ -28,6 +28,7 @@ import { CreateAccountingPaymentModal } from "../components/accounting/CreateAcc
 import { SplitTransactionModal } from "../components/accounting/SplitTransactionModal";
 import { SubTransactionsPanel } from "../components/accounting/SubTransactionsPanel";
 import { ACCOUNTING_EDIT_EXPIRED_MESSAGE, isAccountingEditWindowOpen } from "../lib/accountingEditWindow";
+import { formatRateToEgp } from "../lib/currencyRate";
 import {
   accountingClearanceMobileCardClass,
   accountingClearanceRowClass,
@@ -90,7 +91,7 @@ const columnLabels: Record<ColumnKey, string> = {
   rate: "Currency-Rate",
   converted: "Amount-in-EGP",
   completion: "Status",
-  paid: "Paid",
+  paid: "Guest balance",
   status: "Workflow",
   processed: "Processed",
   actions: "Action",
@@ -115,6 +116,7 @@ const defaultColumns: ColumnKey[] = [
   "check_out",
   "method",
   "currency",
+  "amount",
   "rate",
   "converted",
   ...tailColumns,
@@ -214,18 +216,27 @@ export default function TeamDashboard() {
   const [viewRow, setViewRow] = useState<PaymentClearanceRow | null>(null);
   const [editRow, setEditRow] = useState<PaymentClearanceRow | null>(null);
   const [deleteRow, setDeleteRow] = useState<PaymentClearanceRow | null>(null);
+  const [showEditConfirm, setShowEditConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [paymentForm, setPaymentForm] = useState({ reservation_id: "", amount: "", method: "Cash", notes: "", reason: "" });
+  const [paymentForm, setPaymentForm] = useState({ reservation_id: "", amount: "", method: "Cash", notes: "" });
   const [customRangeOpen, setCustomRangeOpen] = useState(false);
   const [customRoomId, setCustomRoomId] = useState("");
   const [customDateFrom, setCustomDateFrom] = useState("");
   const [customDateTo, setCustomDateTo] = useState("");
   const [customRangeResult, setCustomRangeResult] = useState<CustomRoomTotalResult | null>(null);
   const [customRangeLoading, setCustomRangeLoading] = useState(false);
-  const [selectedParentId, setSelectedParentId] = useState<number | null>(null);
+  const [highlightParentId, setHighlightParentId] = useState<number | null>(null);
+  const [selectedReservationId, setSelectedReservationId] = useState<number | null>(null);
   const [splitRow, setSplitRow] = useState<PaymentClearanceRow | null>(null);
   const [rateDrafts, setRateDrafts] = useState<Record<number, string>>({});
+  const [editWindowTick, setEditWindowTick] = useState(0);
   const rateTimers = useRef<Record<number, number>>({});
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setEditWindowTick((tick) => tick + 1), 15_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setDebouncedFilters(filters), 350);
@@ -279,6 +290,12 @@ export default function TeamDashboard() {
       ),
   });
 
+  const currenciesQuery = useQuery({
+    queryKey: ["currencies"],
+    queryFn: async () =>
+      apiData<Array<{ code: string; conversion_rate_to_egp: string }>>(await api.get("/api/config/currencies/")),
+  });
+
   const totalsQuery = useQuery({
     queryKey: ["payment-totals", debouncedFilters.date_from, debouncedFilters.date_to, debouncedFilters.clearance_status],
     queryFn: async () =>
@@ -316,8 +333,10 @@ export default function TeamDashboard() {
   async function refreshClearanceListing() {
     await queryClient.invalidateQueries({ queryKey: ["payment-clearance"] });
     await queryClient.invalidateQueries({ queryKey: ["payment-totals"] });
-    if (selectedParentId != null) {
-      await queryClient.invalidateQueries({ queryKey: ["sub-transactions", selectedParentId] });
+    if (highlightParentId != null) {
+      await queryClient.invalidateQueries({
+        queryKey: ["sub-transactions", selectedReservationId ?? highlightParentId, highlightParentId],
+      });
     }
     await Promise.all([clearanceQuery.refetch({ cancelRefetch: false }), totalsQuery.refetch({ cancelRefetch: false })]);
   }
@@ -358,8 +377,10 @@ export default function TeamDashboard() {
     rateTimers.current[transactionId] = window.setTimeout(async () => {
       const numeric = Number(rate);
       if (!Number.isFinite(numeric) || numeric <= 0) return;
+      const rounded = Number(formatRateToEgp(numeric));
       try {
-        await api.patch(`/api/transactions/${transactionId}/rate/`, { rate: numeric });
+        await api.patch(`/api/transactions/${transactionId}/rate/`, { rate: rounded });
+        setRateDrafts((prev) => ({ ...prev, [transactionId]: formatRateToEgp(rounded) }));
         void queryClient.invalidateQueries({ queryKey: ["payment-totals"] });
         void clearanceQuery.refetch();
       } catch {
@@ -368,12 +389,49 @@ export default function TeamDashboard() {
     }, 450);
   }
 
-  function guardEdit(action: () => void, row: PaymentClearanceRow) {
-    if (!isAccountingEditWindowOpen(row)) {
-      appToast(ACCOUNTING_EDIT_EXPIRED_MESSAGE, "warning");
+  async function applyCatalogRate(transactionId: number, currencyCode: string) {
+    const catalog = currenciesQuery.data?.find((item) => item.code.toUpperCase() === currencyCode.toUpperCase());
+    if (!catalog) {
+      appToast("No catalog rate found for this currency.", "error");
       return;
     }
-    action();
+    const rounded = formatRateToEgp(Number(catalog.conversion_rate_to_egp) || 0);
+    setRateDrafts((prev) => ({ ...prev, [transactionId]: rounded }));
+    scheduleRateUpdate(transactionId, rounded);
+  }
+
+  function tryOpenEditPayment(row: PaymentClearanceRow) {
+    if (row.clearance.clearance_status === "approved_head") {
+      accountingActionToast("Head-approved payments cannot be edited.");
+      return;
+    }
+    if (!isAccountingEditWindowOpen(row)) {
+      accountingActionToast(ACCOUNTING_EDIT_EXPIRED_MESSAGE);
+      return;
+    }
+    openEditPayment(row);
+  }
+
+  function tryOpenDeletePayment(row: PaymentClearanceRow) {
+    if (row.clearance.clearance_status === "approved_head") {
+      accountingActionToast("Head-approved payments cannot be deleted.");
+      return;
+    }
+    if (!isAccountingEditWindowOpen(row)) {
+      accountingActionToast(ACCOUNTING_EDIT_EXPIRED_MESSAGE);
+      return;
+    }
+    openDeletePayment(row);
+  }
+
+  function toggleSubsPanel(row: PaymentClearanceRow) {
+    if (highlightParentId === row.transaction_id) {
+      setHighlightParentId(null);
+      setSelectedReservationId(null);
+      return;
+    }
+    setHighlightParentId(row.transaction_id);
+    setSelectedReservationId(row.reservation_id);
   }
 
   const reportPreviewQuery = useQuery({
@@ -456,14 +514,14 @@ export default function TeamDashboard() {
               amount: paymentForm.amount,
               payment_method: paymentForm.method,
               notes: paymentForm.notes,
-              reason: paymentForm.reason,
             }),
           )
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
-      appToast("Payment updated with audit reason.", "success");
+      appToast("Payment updated.", "success");
       setEditRow(null);
-      setPaymentForm({ reservation_id: "", amount: "", method: "Cash", notes: "", reason: "" });
+      setShowEditConfirm(false);
+      setPaymentForm({ reservation_id: "", amount: "", method: "Cash", notes: "" });
       void clearanceQuery.refetch();
     },
     onError: (error) => appToast(error instanceof Error ? error.message : "Payment update failed.", "error"),
@@ -474,14 +532,15 @@ export default function TeamDashboard() {
       deleteRow
         ? apiData(
             await api.delete(`/api/transactions/${deleteRow.transaction_id}/`, {
-              data: { reason: paymentForm.reason },
+              data: {},
             }),
           )
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
-      appToast("Payment deleted with audit reason.", "success");
+      appToast("Payment deleted.", "success");
       setDeleteRow(null);
-      setPaymentForm({ reservation_id: "", amount: "", method: "Cash", notes: "", reason: "" });
+      setShowDeleteConfirm(false);
+      setPaymentForm({ reservation_id: "", amount: "", method: "Cash", notes: "" });
       void clearanceQuery.refetch();
     },
     onError: (error) => appToast(error instanceof Error ? error.message : "Payment delete failed.", "error"),
@@ -519,6 +578,17 @@ export default function TeamDashboard() {
   }
 
   const rows = clearanceQuery.data?.results || [];
+  const firstRowByReservation = useMemo(() => {
+    const seen = new Set<number>();
+    const firstTxn = new Set<number>();
+    for (const row of rows) {
+      if (!seen.has(row.reservation_id)) {
+        seen.add(row.reservation_id);
+        firstTxn.add(row.transaction_id);
+      }
+    }
+    return firstTxn;
+  }, [rows]);
   const selectedRows = rows.filter((row) => selectedClearanceIds.includes(row.id));
   const selectedTeamCheckIds = selectedRows
     .filter((row) => row.clearance.clearance_status === "pending_team" || row.clearance.clearance_status === "rejected")
@@ -596,16 +666,22 @@ export default function TeamDashboard() {
 
   function openEditPayment(row: PaymentClearanceRow) {
     setEditRow(row);
-    setPaymentForm({ reservation_id: String(row.reservation_id), amount: String(row.amount), method: row.payment_method || "Cash", notes: "", reason: "" });
+    setShowEditConfirm(false);
+    setPaymentForm({
+      reservation_id: String(row.reservation_id),
+      amount: String(row.amount),
+      method: row.payment_method || "Cash",
+      notes: row.notes || "",
+    });
   }
 
   function openDeletePayment(row: PaymentClearanceRow) {
     setDeleteRow(row);
-    setPaymentForm((previous) => ({ ...previous, reason: "" }));
+    setShowDeleteConfirm(false);
   }
 
   function renderCell(row: PaymentClearanceRow, column: ColumnKey) {
-    const editable = isAccountingEditWindowOpen(row);
+    void editWindowTick;
     const code = (row.currency_code || "EGP").toUpperCase();
     const rateValue = rateDrafts[row.transaction_id] ?? row.currency_rate ?? "1";
 
@@ -617,50 +693,48 @@ export default function TeamDashboard() {
           <ClearanceToggleCell row={row} role="team" onCheck={setCheckRow} onUncheck={setUncheckRow} />
         );
       case "actions": {
-        const muted = !editable ? "opacity-50" : "";
+        const headLocked = row.clearance.clearance_status === "approved_head";
         return (
           <div className="flex flex-wrap gap-1">
-            <Button variant="ghost" className={`border border-slate-200 bg-white px-2 py-1 text-xs ${muted}`} onClick={() => setViewRow(row)}>
+            <Button variant="ghost" className="border border-slate-200 bg-white px-2 py-1 text-xs" onClick={() => setViewRow(row)}>
               <Eye className="h-3.5 w-3.5" />
               View
             </Button>
             <Button
               variant="ghost"
-              className={`border border-slate-200 bg-white px-2 py-1 text-xs ${muted}`}
-              disabled={!editable || row.clearance.clearance_status === "approved_head"}
-              onClick={() => guardEdit(() => openEditPayment(row), row)}
+              className={`border border-slate-200 bg-white px-2 py-1 text-xs ${headLocked ? "opacity-50" : ""}`}
+              disabled={headLocked}
+              onClick={() => tryOpenEditPayment(row)}
             >
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </Button>
             <Button
               variant="danger"
-              className={`px-2 py-1 text-xs ${muted}`}
-              disabled={!editable || row.clearance.clearance_status === "approved_head"}
-              onClick={() => guardEdit(() => openDeletePayment(row), row)}
+              className={`px-2 py-1 text-xs ${headLocked ? "opacity-50" : ""}`}
+              disabled={headLocked}
+              onClick={() => tryOpenDeletePayment(row)}
             >
               <Trash2 className="h-3.5 w-3.5" />
               Delete
             </Button>
             <Button
               variant="secondary"
-              className={`px-2 py-1 text-xs ${muted}`}
+              className="px-2 py-1 text-xs"
               disabled={!row.can_split}
               title={row.requires_split === false ? "Single-night stays are approved as one payment (no split)" : undefined}
-              onClick={() => guardEdit(() => setSplitRow(row), row)}
+              onClick={() => row.can_split && setSplitRow(row)}
             >
               {row.has_sub_transactions ? "Re-split" : "Split"}
             </Button>
             <Button
               variant="ghost"
               className={`border px-2 py-1 text-xs ${
-                selectedParentId === row.transaction_id
+                highlightParentId === row.transaction_id
                   ? "border-indigo-500 bg-indigo-600 text-white"
                   : "border-indigo-200 bg-indigo-50 text-indigo-700"
               }`}
-              onClick={() =>
-                setSelectedParentId((prev) => (prev === row.transaction_id ? null : row.transaction_id))
-              }
+              onClick={() => toggleSubsPanel(row)}
             >
               Subs
             </Button>
@@ -680,8 +754,8 @@ export default function TeamDashboard() {
             ) : null}
             <button
               type="button"
-              className={`font-medium text-left ${selectedParentId === row.transaction_id ? "text-indigo-700" : "text-slate-900"}`}
-              onClick={() => setSelectedParentId(row.transaction_id)}
+              className={`font-medium text-left ${highlightParentId === row.transaction_id ? "text-indigo-700" : "text-slate-900"}`}
+              onClick={() => toggleSubsPanel(row)}
             >
               #{row.transaction_id}
             </button>
@@ -706,7 +780,7 @@ export default function TeamDashboard() {
         return <span className="text-slate-600">{row.check_out?.slice(0, 10) || "—"}</span>;
       case "total":
         return (
-          <span className="font-semibold text-slate-800">
+          <span className="font-semibold text-slate-800" title="Reservation invoice total (EGP ledger)">
             {row.reservation_total ? `${formatCurrency(row.reservation_total)} EGP` : "—"}
           </span>
         );
@@ -715,45 +789,119 @@ export default function TeamDashboard() {
       case "amount":
         return (
           <span className="font-semibold text-slate-900">
-            {formatCurrency(row.amount)} {code !== "EGP" ? code : ""}
+            {formatCurrency(row.amount)} {code}
           </span>
         );
       case "rate":
         if (code === "EGP") return <span className="text-slate-400">—</span>;
+        {
+          const catalogRow = currenciesQuery.data?.find((item) => item.code.toUpperCase() === code);
+          const catalogRate = catalogRow ? formatRateToEgp(Number(catalogRow.conversion_rate_to_egp) || 0) : null;
+          return (
+            <div className="space-y-1">
+              <Input
+                className="max-w-[120px] py-1 text-sm"
+                inputMode="decimal"
+                step="0.01"
+                value={rateValue}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setRateDrafts((prev) => ({ ...prev, [row.transaction_id]: value }));
+                  scheduleRateUpdate(row.transaction_id, value);
+                }}
+                onBlur={() => {
+                  const rounded = formatRateToEgp(Number(rateValue) || 0);
+                  if (Number(rateValue) !== Number(rounded)) {
+                    setRateDrafts((prev) => ({ ...prev, [row.transaction_id]: rounded }));
+                    scheduleRateUpdate(row.transaction_id, rounded);
+                  }
+                }}
+              />
+              <p className="text-[11px] text-slate-500">
+                1 {code} = {formatRateToEgp(Number(rateValue) || 0)} EGP
+              </p>
+              {catalogRate ? (
+                <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                  <span>Catalog: {catalogRate} EGP</span>
+                  <Button
+                    variant="ghost"
+                    className="h-auto border border-slate-200 px-1.5 py-0.5 text-[10px]"
+                    onClick={() => void applyCatalogRate(row.transaction_id, code)}
+                  >
+                    Use catalog
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        }
+      case "converted": {
+        const egpValue = row.amount_egp || row.converted_amount_egp;
+        const rateDisplay = formatRateToEgp(Number(rateValue) || 0);
         return (
-          <Input
-            className="max-w-[120px] py-1 text-sm"
-            inputMode="decimal"
-            value={rateValue}
-            onChange={(e) => {
-              const value = e.target.value;
-              setRateDrafts((prev) => ({ ...prev, [row.transaction_id]: value }));
-              scheduleRateUpdate(row.transaction_id, value);
-            }}
-          />
+          <div className="space-y-0.5">
+            <span className="font-semibold text-indigo-800">
+              {egpValue != null && egpValue !== "" ? `${formatCurrency(egpValue)} EGP` : "—"}
+            </span>
+            {code !== "EGP" && row.amount ? (
+              <p className="text-[11px] text-slate-500">
+                {formatCurrency(row.amount)} {code} @ {rateDisplay} → EGP
+              </p>
+            ) : null}
+          </div>
         );
-      case "converted":
-        return <span className="font-semibold text-indigo-800">{formatCurrency(row.amount_egp || row.converted_amount_egp || row.amount)} EGP</span>;
+      }
       case "currency":
-        return <span className="text-slate-700">{code}</span>;
-      case "completion": {
-        const complete = (row.completion_status || row.transaction_status) === "complete" || row.transaction_status === "completed";
         return (
-          <Badge className={complete ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}>
-            {complete ? "Complete" : "Incomplete"}
+          <div className="space-y-0.5">
+            <span className="text-slate-700">{code}</span>
+            {row.amount ? (
+              <p className="text-[11px] text-slate-500">
+                {formatCurrency(row.amount)} {code}
+              </p>
+            ) : null}
+          </div>
+        );
+      case "completion": {
+        const label = row.completion_label || (row.completion_status === "complete" ? "Complete" : "Incomplete");
+        const complete = label === "Complete";
+        const failed = label === "Failed" || label === "Cancelled";
+        return (
+          <Badge
+            className={
+              complete
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : failed
+                  ? "border-rose-200 bg-rose-50 text-rose-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800"
+            }
+          >
+            {label}
           </Badge>
         );
       }
       case "paid": {
         const fullyPaid = row.paid_status === "fully_paid";
+        const paid = row.reservation_paid_egp;
+        const total = row.reservation_total;
         const outstanding = row.reservation_outstanding_egp;
+        const showDetails = firstRowByReservation.has(row.transaction_id);
+        const tooltip =
+          paid && total
+            ? `Reservation: Paid ${formatCurrency(paid)} of ${formatCurrency(total)} EGP${!fullyPaid && outstanding ? ` · Due ${formatCurrency(outstanding)} EGP` : ""}`
+            : "Whole reservation balance for this stay.";
         return (
-          <div className="space-y-1">
+          <div className="space-y-1" title={tooltip}>
             <Badge className={fullyPaid ? "border-indigo-200 bg-indigo-50 text-indigo-800" : "border-orange-200 bg-orange-50 text-orange-800"}>
               {fullyPaid ? "Fully-Paid" : "Partial Paid"}
             </Badge>
-            {!fullyPaid && outstanding ? (
-              <p className="text-xs text-slate-500">Due: {formatCurrency(outstanding)} EGP</p>
+            {showDetails && paid && total ? (
+              <p className="text-xs text-slate-500">
+                Paid {formatCurrency(paid)} of {formatCurrency(total)} EGP
+              </p>
+            ) : null}
+            {showDetails && !fullyPaid && outstanding ? (
+              <p className="text-xs text-slate-500">Due {formatCurrency(outstanding)} EGP</p>
             ) : null}
           </div>
         );
@@ -921,6 +1069,12 @@ export default function TeamDashboard() {
           </div>
         ) : null}
 
+        <p className="text-xs text-slate-500">
+          <strong>Original</strong> = amount in payment currency (e.g. 7.81 EUR) · <strong>Amount-in-EGP</strong> = ledger value with FX subline on foreign rows ·{" "}
+          <strong>Stay-Total</strong> = full reservation invoice (EGP) · <strong>Guest balance</strong> = badge on every row; paid/due details on the first payment row per stay ·{" "}
+          <strong>Workflow</strong> = accounting approval status. Hidden or cancelled reception payments are not listed here.
+        </p>
+
         <Card>
           <SectionHeader
             title="Payment clearance"
@@ -985,7 +1139,7 @@ export default function TeamDashboard() {
                   {rows.map((row) => (
                     <Card
                       key={row.id}
-                      className={`p-4 shadow-none ${accountingClearanceMobileCardClass(row, selectedParentId)}`}
+                      className={`p-4 shadow-none ${accountingClearanceMobileCardClass(row, highlightParentId)}`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="flex items-start gap-3">
@@ -1060,7 +1214,7 @@ export default function TeamDashboard() {
                     {rows.map((row, rowIndex) => (
                       <tr
                         key={row.id}
-                        className={accountingClearanceRowClass(row, { selectedParentId, rowIndex })}
+                        className={accountingClearanceRowClass(row, { selectedParentId: highlightParentId, rowIndex })}
                       >
                         {visibleColumns.map((column) => (
                           <td key={`${row.id}-${column}`} className="max-w-[260px] border-slate-100 px-4 py-3.5 align-top text-slate-700">
@@ -1080,8 +1234,10 @@ export default function TeamDashboard() {
         </Card>
 
         <SubTransactionsPanel
-          parentTransactionId={selectedParentId}
-          parentRow={rows.find((row) => row.transaction_id === selectedParentId) ?? null}
+          parentTransactionId={highlightParentId}
+          highlightParentId={highlightParentId}
+          reservationId={selectedReservationId}
+          parentRow={rows.find((row) => row.transaction_id === highlightParentId) ?? null}
           onRefreshParent={() => void refreshClearanceListing()}
         />
       </div>
@@ -1382,7 +1538,15 @@ export default function TeamDashboard() {
         ) : null}
       </Modal>
 
-      <Modal open={Boolean(editRow)} onClose={() => setEditRow(null)} title="Edit payment" description="Editing requires a reason and resets approval for review.">
+      <Drawer
+        open={Boolean(editRow)}
+        onClose={() => {
+          setEditRow(null);
+          setShowEditConfirm(false);
+        }}
+        title="Edit payment"
+        description="Changes reset team approval for review."
+      >
         <div className="space-y-4">
           <Field label="Amount">
             <Input value={paymentForm.amount} onChange={(event) => setPaymentForm((prev) => ({ ...prev, amount: event.target.value }))} />
@@ -1397,37 +1561,77 @@ export default function TeamDashboard() {
           <Field label="Notes">
             <Input value={paymentForm.notes} onChange={(event) => setPaymentForm((prev) => ({ ...prev, notes: event.target.value }))} />
           </Field>
-          <Field label="Reason for edit">
-            <Input value={paymentForm.reason} onChange={(event) => setPaymentForm((prev) => ({ ...prev, reason: event.target.value }))} placeholder="Explain why this payment is being edited" />
-          </Field>
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-            <Button variant="ghost" className="border border-slate-200 bg-white" onClick={() => setEditRow(null)}>
-              Cancel
-            </Button>
-            <Button loading={paymentEditMutation.isPending} disabled={paymentForm.reason.trim().length < 10 || !paymentForm.amount} onClick={() => paymentEditMutation.mutate()}>
-              Save edit
-            </Button>
-          </div>
+          <Button className="w-full" disabled={!paymentForm.amount} onClick={() => setShowEditConfirm(true)}>
+            Review edit
+          </Button>
         </div>
-      </Modal>
+      </Drawer>
 
-      <Modal open={Boolean(deleteRow)} onClose={() => setDeleteRow(null)} title="Delete payment" description="Payments are soft-deleted with an audit reason.">
+      <Drawer
+        open={Boolean(deleteRow)}
+        onClose={() => {
+          setDeleteRow(null);
+          setShowDeleteConfirm(false);
+        }}
+        title="Delete payment"
+        description="This marks the payment as deleted and keeps the audit trail."
+      >
         <div className="space-y-4">
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-            This will mark transaction #{deleteRow?.transaction_id} as deleted and keep the audit trail.
+            Transaction #{deleteRow?.transaction_id} · {formatCurrency(deleteRow?.amount || 0)}{" "}
+            {deleteRow?.currency_code ? deleteRow.currency_code.toUpperCase() : ""}
           </div>
-          <Field label="Reason for delete">
-            <Input value={paymentForm.reason} onChange={(event) => setPaymentForm((prev) => ({ ...prev, reason: event.target.value }))} placeholder="Explain why this payment is being deleted" />
-          </Field>
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-            <Button variant="ghost" className="border border-slate-200 bg-white" onClick={() => setDeleteRow(null)}>
-              Cancel
-            </Button>
-            <Button variant="danger" loading={paymentDeleteMutation.isPending} disabled={paymentForm.reason.trim().length < 10} onClick={() => paymentDeleteMutation.mutate()}>
-              Delete payment
-            </Button>
-          </div>
+          <Button variant="danger" className="w-full" onClick={() => setShowDeleteConfirm(true)}>
+            Review removal
+          </Button>
         </div>
+      </Drawer>
+
+      <Modal
+        open={showEditConfirm && Boolean(editRow)}
+        onClose={() => setShowEditConfirm(false)}
+        title="Confirm payment edit"
+        maxWidthClass="max-w-md"
+      >
+        {editRow ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Transaction #{editRow.transaction_id}: {formatCurrency(editRow.amount)} {editRow.currency_code || ""} →{" "}
+              {formatCurrency(paymentForm.amount)} {editRow.currency_code || ""}
+            </p>
+            <div className="flex gap-3">
+              <Button variant="ghost" className="flex-1 border border-slate-200" onClick={() => setShowEditConfirm(false)}>
+                Cancel
+              </Button>
+              <Button className="flex-1" loading={paymentEditMutation.isPending} onClick={() => paymentEditMutation.mutate()}>
+                Confirm edit
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={showDeleteConfirm && Boolean(deleteRow)}
+        onClose={() => setShowDeleteConfirm(false)}
+        title="Confirm payment removal"
+        maxWidthClass="max-w-md"
+      >
+        {deleteRow ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Permanently mark transaction #{deleteRow.transaction_id} as deleted? Reservation balance will adjust.
+            </p>
+            <div className="flex gap-3">
+              <Button variant="ghost" className="flex-1 border border-slate-200" onClick={() => setShowDeleteConfirm(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" className="flex-1" loading={paymentDeleteMutation.isPending} onClick={() => paymentDeleteMutation.mutate()}>
+                Confirm removal
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
 
       <CreateAccountingPaymentModal
