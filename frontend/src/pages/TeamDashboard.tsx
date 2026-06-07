@@ -1662,8 +1662,9 @@ export default function TeamDashboard() {
         loading={false}
         onClose={() => setSplitRow(null)}
         onSuccess={() => {
+          const parentId = splitRow?.transaction_id ?? null;
           void refreshClearanceListing();
-          if (splitRow) setSelectedParentId(splitRow.transaction_id);
+          if (parentId != null) setHighlightParentId(parentId);
         }}
       />
 
