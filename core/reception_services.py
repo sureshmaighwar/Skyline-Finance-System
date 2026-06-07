@@ -21,6 +21,7 @@ from core.models import (
     Platform,
     ReceptionistTransactionMeta,
     Reservation,
+    ReservationInvoiceMeta,
     Room,
     TransactionsLog,
     User,
@@ -62,28 +63,73 @@ ROUND_HALF_UP = "ROUND_HALF_UP"
 RECEPTION_PAYMENT_METHODS = frozenset({"Cash", "Instapay", "Visa", "Other", "Others"})
 
 
-def transaction_amount_egp(txn: TransactionsLog) -> Decimal:
-    """EGP value of a payment row (amount × stored receptionist rate)."""
-    amount = Decimal(str(txn.amount))
+def read_transaction_currency(txn: TransactionsLog) -> tuple[str, Decimal]:
+    """Return (code, EGP-per-unit rate), preferring DB columns over gateway JSON."""
+    code_raw = getattr(txn, "currency_code", None)
+    rate_raw = getattr(txn, "currency_rate", None)
+    if code_raw and str(code_raw).strip() and rate_raw is not None:
+        try:
+            rate = Decimal(str(rate_raw))
+            if rate > 0:
+                return str(code_raw).upper().strip()[:10], rate.quantize(FOUR_PLACES)
+        except Exception:
+            pass
     meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
     rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
-    code = (rc.get("code") or "EGP").upper()
+    code = (rc.get("code") or "EGP").upper().strip()[:10]
     try:
         rate = Decimal(str(rc.get("rate") or "1"))
     except Exception:
         rate = Decimal("1")
-    if code == "EGP" and rate == Decimal("1") and "rate" not in rc:
+    if rate <= 0:
         rate = Decimal("1")
+    return code, rate.quantize(FOUR_PLACES)
+
+
+def sync_transaction_currency(
+    txn: TransactionsLog,
+    *,
+    code: str,
+    rate: Decimal,
+    amount_egp: Decimal | None = None,
+) -> None:
+    """Persist currency on DB columns and keep gateway_response JSON in sync."""
+    code_norm = (code or "EGP").upper().strip()[:10]
+    rate_norm = Decimal(str(rate)).quantize(FOUR_PLACES)
+    if rate_norm <= 0:
+        rate_norm = Decimal("1")
+    txn.currency_code = code_norm
+    txn.currency_rate = rate_norm
+    meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
+    rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+    rc["code"] = code_norm
+    rc["rate"] = str(rate_norm)
+    if amount_egp is not None:
+        rc["amount_egp"] = str(amount_egp.quantize(TWO_PLACES))
+    meta["receptionist_currency"] = rc
+    txn.gateway_response = meta
+
+
+def transaction_currency_api_fields(txn: TransactionsLog) -> dict[str, str]:
+    code, rate = read_transaction_currency(txn)
+    return {"currency_code": code, "currency_rate": str(rate)}
+
+
+def transaction_amount_egp(txn: TransactionsLog) -> Decimal:
+    """EGP value of a payment row (amount × stored receptionist rate)."""
+    amount = Decimal(str(txn.amount))
+    _code, rate = read_transaction_currency(txn)
     return (amount * rate).quantize(TWO_PLACES)
 
 
 def compute_reservation_paid_egp(reservation_id: int) -> Decimal:
     """Sum completed payments on a reservation, normalized to EGP."""
+    hidden = hidden_transaction_ids()
     total = Decimal("0")
     qs = TransactionsLog.objects.filter(
         reservation_id=reservation_id,
         transaction_status__iexact="completed",
-    )
+    ).exclude(id__in=hidden)
     for txn in qs.iterator():
         total += transaction_amount_egp(txn)
     return total.quantize(TWO_PLACES)
@@ -97,6 +143,44 @@ def sync_reservation_actually_paid(reservation_id: int) -> Decimal:
         updated_at=timezone.now(),
     )
     return paid
+
+
+def get_reservation_invoice_meta_map(reservation_ids: list[int]) -> dict[int, ReservationInvoiceMeta]:
+    if not reservation_ids:
+        return {}
+    rows = ReservationInvoiceMeta.objects.filter(reservation_id__in=reservation_ids)
+    return {int(row.reservation_id): row for row in rows}
+
+
+def invoice_meta_payload(
+    *,
+    total_payment: Decimal | str,
+    actually_paid: Decimal | str,
+    meta: ReservationInvoiceMeta | None,
+) -> dict[str, str]:
+    """Guest invoice display fields; ledger amounts remain EGP in total_payment."""
+    total_egp = Decimal(str(total_payment or 0)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    paid_egp = Decimal(str(actually_paid or 0)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    remaining_egp = max(total_egp - paid_egp, Decimal("0")).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    if meta is not None:
+        code = (meta.currency_code or "EGP").upper()[:10]
+        invoice_amount = meta.invoice_amount.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        rate = Decimal(str(meta.rate_to_egp or "1")).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+    else:
+        code = "EGP"
+        invoice_amount = total_egp
+        rate = Decimal("1.0000")
+    if rate > 0:
+        remaining_invoice = (remaining_egp / rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    else:
+        remaining_invoice = remaining_egp
+    return {
+        "currency_code": code,
+        "invoice_amount": str(invoice_amount),
+        "invoice_rate_to_egp": str(rate),
+        "remaining_egp": str(remaining_egp),
+        "remaining_invoice": str(remaining_invoice),
+    }
 
 
 def normalize_payment_method(method: str) -> str:
@@ -134,12 +218,22 @@ def filter_current_stay(qs, *, desk_date: str | None = None):
     return qs.filter(check_in__lte=today, check_out__gte=today)
 
 
-def serialize_reservation_instance(reservation: Reservation) -> dict[str, Any]:
+def serialize_reservation_instance(
+    reservation: Reservation,
+    *,
+    meta: ReservationInvoiceMeta | None = None,
+) -> dict[str, Any]:
     user = reservation.user
     room = reservation.room
     platform = reservation.platform
     room_number = (room.room_number if room else "") or ""
     room_name = (room.room_name if room else "") or ""
+    paid = compute_reservation_paid_egp(reservation.id)
+    invoice_fields = invoice_meta_payload(
+        total_payment=reservation.total_payment,
+        actually_paid=paid,
+        meta=meta,
+    )
     return {
         "id": reservation.id,
         "reservation_id_display": reservation.ota_reservation_id or str(reservation.id),
@@ -153,13 +247,13 @@ def serialize_reservation_instance(reservation: Reservation) -> dict[str, Any]:
         "check_in": reservation.check_in.isoformat(),
         "check_out": reservation.check_out.isoformat(),
         "total_payment": str(reservation.total_payment),
-        "actually_paid": str(reservation.actually_paid),
+        "actually_paid": str(paid),
         "platform_name": (platform.name if platform else "") or "",
         "user_email": (user.email if user else "") or "",
         "user_phone": (user.mobile if user else "") or "",
         "user_name": f"{(user.firstname if user else '') or ''} {(user.lastname if user else '') or ''}".strip(),
         "canceled": bool(reservation.canceled),
-        "currency_code": "",
+        **invoice_fields,
     }
 
 
@@ -205,10 +299,15 @@ def _format_date_field(value: date | datetime | str | None) -> str:
     return value.isoformat()
 
 
-def reservation_row_dict(row: dict[str, Any]) -> dict[str, Any]:
+def reservation_row_dict(row: dict[str, Any], *, meta: ReservationInvoiceMeta | None = None) -> dict[str, Any]:
     room_number = row["room__room_number"] or ""
     room_name = row["room__room_name"] or ""
     paid = row["actually_paid"]
+    invoice_fields = invoice_meta_payload(
+        total_payment=row["total_payment"],
+        actually_paid=paid,
+        meta=meta,
+    )
     return {
         "id": row["id"],
         "reservation_id_display": row["ota_reservation_id"] or str(row["id"]),
@@ -224,7 +323,7 @@ def reservation_row_dict(row: dict[str, Any]) -> dict[str, Any]:
         "user_phone": row["user__mobile"] or "",
         "user_name": f"{row['user__firstname'] or ''} {row['user__lastname'] or ''}".strip(),
         "canceled": bool(row["canceled"]),
-        "currency_code": row.get("currency_code") or "",
+        **invoice_fields,
     }
 
 
@@ -325,7 +424,8 @@ def list_reservations(
     )
     for row in rows:
         row["actually_paid"] = compute_reservation_paid_egp(int(row["id"]))
-    results = [reservation_row_dict(row) for row in rows]
+    meta_map = get_reservation_invoice_meta_map([int(row["id"]) for row in rows])
+    results = [reservation_row_dict(row, meta=meta_map.get(int(row["id"]))) for row in rows]
     total_pages = max((total + limit - 1) // limit, 1)
     return {"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": results}
 
@@ -447,8 +547,13 @@ def create_walk_in_reservation(
     if room is None:
         raise ValueError("Selected room is not available.")
     code = currency_code.upper().strip()[:10]
-    if not Currency.objects.filter(code=code, is_active=True).exists():
+    currency = Currency.objects.filter(code=code, is_active=True).first()
+    if currency is None:
         raise ValueError("Unknown or inactive currency code.")
+    total_egp = (total_amount * Decimal(str(currency.conversion_rate_to_egp))).quantize(
+        TWO_PLACES,
+        rounding=ROUND_HALF_UP,
+    )
 
     user_type = _guest_user_type()
     if user_type is None:
@@ -515,7 +620,7 @@ def create_walk_in_reservation(
             check_in=check_in,
             check_out=check_out,
             notes=note_text,
-            total_payment=total_amount.quantize(TWO_PLACES),
+            total_payment=total_egp,
             actually_paid=Decimal("0.00"),
             confirmed=False,
             canceled=False,
@@ -525,6 +630,15 @@ def create_walk_in_reservation(
             updated_at=now,
             ota_source="walk_in",
             ota_reservation_id=walk_in_ref,
+        )
+        applied_rate = Decimal(str(currency.conversion_rate_to_egp)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+        ReservationInvoiceMeta.objects.update_or_create(
+            reservation_id=reservation.id,
+            defaults={
+                "currency_code": code,
+                "invoice_amount": total_amount.quantize(TWO_PLACES, rounding=ROUND_HALF_UP),
+                "rate_to_egp": applied_rate,
+            },
         )
     return reservation
 
@@ -536,13 +650,14 @@ def hidden_transaction_ids() -> set[int]:
 
 
 def hide_transaction_from_receptionist(*, transaction_log_id: int, reason: str) -> ReceptionistTransactionMeta:
-    reason = (reason or "").strip()
-    if len(reason) < 10:
-        raise ValueError("A hide reason of at least 10 characters is required.")
+    reason = (reason or "").strip() or "Confirmed by receptionist"
     meta, _ = ReceptionistTransactionMeta.objects.get_or_create(transaction_log_id=transaction_log_id)
     meta.is_hidden = True
     meta.hidden_reason = reason[:2000]
     meta.save(update_fields=["is_hidden", "hidden_reason", "updated_at"])
+    txn = TransactionsLog.objects.filter(pk=transaction_log_id).only("reservation_id").first()
+    if txn and txn.reservation_id:
+        sync_reservation_actually_paid(txn.reservation_id)
     return meta
 
 
@@ -638,9 +753,7 @@ def payment_collection_stats(
     for txn in qs.iterator():
         method = normalize_payment_method(txn.payment_method or "")
         amount_egp = transaction_amount_egp(txn)
-        meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-        rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
-        code = (rc.get("code") or "EGP").upper()
+        code, _rate = read_transaction_currency(txn)
         amount = Decimal(str(txn.amount)).quantize(TWO_PLACES)
 
         currency_totals[code] = currency_totals.get(code, Decimal("0")) + amount

@@ -5,6 +5,7 @@ from core.models import (
     DetailedTransactionLog,
     PaymentClearance,
     ReceptionistTransactionMeta,
+    ReservationInvoiceMeta,
     SecurityAuditLog,
     SubTransaction,
     TransactionRate,
@@ -34,6 +35,13 @@ class ReceptionistTransactionMetaAdmin(admin.ModelAdmin):
     list_display = ("transaction_log_id", "is_hidden", "created_at", "updated_at")
     list_filter = ("is_hidden",)
     search_fields = ("transaction_log_id", "hidden_reason")
+    readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(ReservationInvoiceMeta)
+class ReservationInvoiceMetaAdmin(admin.ModelAdmin):
+    list_display = ("reservation_id", "currency_code", "invoice_amount", "rate_to_egp", "updated_at")
+    search_fields = ("reservation_id", "currency_code")
     readonly_fields = ("created_at", "updated_at")
 
 

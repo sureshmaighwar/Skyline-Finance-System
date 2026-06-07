@@ -28,7 +28,7 @@ export function formatRoleLabel(role: string | null | undefined): string {
 }
 
 export function formatCurrency(value: string | number | null | undefined): string {
-  const numeric = Number(value ?? 0);
+  const numeric = Number(String(value ?? 0).replace(/,/g, ""));
   if (!Number.isFinite(numeric)) {
     return String(value ?? "0");
   }

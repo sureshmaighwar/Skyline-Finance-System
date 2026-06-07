@@ -8,10 +8,13 @@ import { bootstrapSession } from "../authSession";
 import { apiData } from "../envelope";
 import { defaultPaymentFilters, periodToDateRange, type PeriodPreset } from "../lib/dateRange";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
-import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, SortHeader } from "../components/ui";
+import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Modal, Pagination, SectionHeader, Select, SkeletonRows, SortHeader } from "../components/ui";
 import { ClearanceAuditPreview, type PaymentClearanceRow } from "../components/payment-clearance";
 import { PaymentCollectionTable } from "../components/PaymentCollectionTable";
+import { AmountInput } from "../components/AmountInput";
 import { isReceptionEditWindowOpen } from "../lib/receptionEditWindow";
+import { formatDateTimeCompact } from "../lib/formatDate";
+import { parseAmountInput } from "../lib/numberFormat";
 import { cn, formatCurrency } from "../lib/utils";
 
 /** Single toast slot — new warnings replace the previous one. */
@@ -87,16 +90,15 @@ const DEFAULT_VISIBLE_COLUMNS: PaymentColumnKey[] = [
 ];
 
 function formatDateTime(value?: string | null): string {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 16);
-  return new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
+  return formatDateTimeCompact(value);
+}
+
+function apiErrorMessage(error: unknown, fallback: string): string {
+  const data =
+    typeof error === "object" && error !== null && "response" in error
+      ? (error as { response?: { data?: { message?: string; error?: string } } }).response?.data
+      : undefined;
+  return data?.message || data?.error || fallback;
 }
 
 function statusBadgeClass(status: string): string {
@@ -124,7 +126,9 @@ export default function ReceptionistPaymentsPage() {
   const [viewRow, setViewRow] = useState<PaymentRow | null>(null);
   const [editRow, setEditRow] = useState<PaymentRow | null>(null);
   const [deleteRow, setDeleteRow] = useState<PaymentRow | null>(null);
-  const [form, setForm] = useState({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
+  const [form, setForm] = useState({ amount: "", method: "Cash", notes: "", currency_code: "EGP" });
+  const [showEditConfirm, setShowEditConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
   /** Re-evaluate 30-minute edit window without waiting for refetch */
   const [editWindowTick, setEditWindowTick] = useState(0);
@@ -184,31 +188,42 @@ export default function ReceptionistPaymentsPage() {
       editRow
         ? apiData(
             await api.patch(`/api/transactions/${editRow.id}/`, {
-              amount: form.amount,
+              amount: parseAmountInput(form.amount),
               payment_method: form.method,
               notes: form.notes,
-              reason: form.reason,
             }),
           )
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
+      toast.success("Payment updated.");
       setEditRow(null);
-      setForm({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
+      setShowEditConfirm(false);
+      setForm({ amount: "", method: "Cash", notes: "", currency_code: "EGP" });
       void queryClient.invalidateQueries({ queryKey: ["collection-stats"] });
+      void queryClient.invalidateQueries({ queryKey: ["reservation-current-stay"] });
       void paymentsQuery.refetch();
+    },
+    onError: (error: unknown) => {
+      toast.error(apiErrorMessage(error, "Failed to update payment."), { id: PAYMENT_ACTION_TOAST_ID });
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: async () =>
       deleteRow
-        ? apiData(await api.patch(`/api/transactions/${deleteRow.id}/hide/`, { reason: form.reason }))
+        ? apiData(await api.patch(`/api/transactions/${deleteRow.id}/hide/`, {}))
         : Promise.reject(new Error("No payment selected.")),
     onSuccess: () => {
+      toast.success("Payment removed. The amount has been returned to the reservation balance.");
       setDeleteRow(null);
-      setForm({ amount: "", method: "Cash", notes: "", reason: "", currency_code: "EGP" });
+      setShowDeleteConfirm(false);
+      setForm({ amount: "", method: "Cash", notes: "", currency_code: "EGP" });
       void queryClient.invalidateQueries({ queryKey: ["collection-stats"] });
+      void queryClient.invalidateQueries({ queryKey: ["reservation-current-stay"] });
       void paymentsQuery.refetch();
+    },
+    onError: (error: unknown) => {
+      toast.error(apiErrorMessage(error, "Failed to remove payment."), { id: PAYMENT_ACTION_TOAST_ID });
     },
   });
 
@@ -252,7 +267,6 @@ export default function ReceptionistPaymentsPage() {
       return;
     }
     setDeleteRow(row);
-    setForm((prev) => ({ ...prev, reason: "" }));
   }
 
   function renderPaymentActions(row: PaymentRow, layout: "table" | "card") {
@@ -368,7 +382,6 @@ export default function ReceptionistPaymentsPage() {
       amount: row.amount,
       method: row.payment_method || "Cash",
       notes: row.notes || "",
-      reason: "",
       currency_code: row.currency_code || "EGP",
     });
   }
@@ -462,7 +475,7 @@ export default function ReceptionistPaymentsPage() {
       case "status":
         return <Badge className={statusBadgeClass(row.transaction_status)}>{row.transaction_status}</Badge>;
       case "processed":
-        return <span className="text-slate-500">{formatDateTime(row.processed_at)}</span>;
+        return <span className="whitespace-nowrap text-slate-500">{formatDateTime(row.processed_at)}</span>;
       case "notes":
         return <span className="max-w-48 truncate text-slate-600">{row.notes?.trim() || "—"}</span>;
       case "actions":
@@ -647,7 +660,7 @@ export default function ReceptionistPaymentsPage() {
                         </div>
                         <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
                           <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Processed</p>
-                          <p className="mt-2 text-sm text-slate-700">{formatDateTime(row.processed_at)}</p>
+                          <p className="mt-2 whitespace-nowrap text-sm text-slate-700">{formatDateTime(row.processed_at)}</p>
                         </div>
                       </div>
                       <div className="mt-4">{renderPaymentActions(row, "card")}</div>
@@ -841,10 +854,10 @@ export default function ReceptionistPaymentsPage() {
         ) : null}
       </Drawer>
 
-      <Drawer open={Boolean(editRow)} onClose={() => setEditRow(null)} title="Edit payment" description="Editing requires a reason and resets approval for review.">
+      <Drawer open={Boolean(editRow)} onClose={() => { setEditRow(null); setShowEditConfirm(false); }} title="Edit payment" description="Update amount or method. Reservation balance will adjust automatically.">
         <div className="space-y-4">
           <Field label="Amount">
-            <Input value={form.amount} onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))} />
+            <AmountInput value={form.amount} onChange={(parsed) => setForm((prev) => ({ ...prev, amount: parsed }))} />
           </Field>
           <Field label="Payment method">
             <Select
@@ -870,33 +883,82 @@ export default function ReceptionistPaymentsPage() {
           <Field label={editNotesRequired ? "Notes (required)" : "Notes"}>
             <Input value={form.notes} onChange={(event) => setForm((prev) => ({ ...prev, notes: event.target.value }))} />
           </Field>
-          <Field label="Reason for edit">
-            <Input value={form.reason} onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))} placeholder="Explain why this payment is being edited" />
-          </Field>
           <Button
             className="w-full"
-            loading={editMutation.isPending}
-            disabled={form.reason.trim().length < 10 || !form.amount || (editNotesRequired && !form.notes.trim())}
-            onClick={() => editMutation.mutate()}
+            disabled={!form.amount || (editNotesRequired && !form.notes.trim())}
+            onClick={() => setShowEditConfirm(true)}
           >
-            Save edit
+            Review edit
           </Button>
         </div>
       </Drawer>
 
-      <Drawer open={Boolean(deleteRow)} onClose={() => setDeleteRow(null)} title="Hide payment" description="Within 30 minutes, reception can hide a payment from this desk. Accounting still sees it.">
+      <Drawer open={Boolean(deleteRow)} onClose={() => { setDeleteRow(null); setShowDeleteConfirm(false); }} title="Remove payment" description="Within 30 minutes, reception can remove a payment. The amount returns to the reservation balance.">
         <div className="space-y-4">
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-            Transaction #{deleteRow?.id} will be hidden from the receptionist view. The accounting team retains full visibility.
+            Transaction #{deleteRow?.id} · {formatCurrency(deleteRow?.amount || 0)} {deleteRow?.currency_code || ""} will be removed.
+            Any paid amount will be added back to the reservation pending balance.
           </div>
-          <Field label="Reason for delete">
-            <Input value={form.reason} onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))} placeholder="Explain why this payment is being deleted" />
-          </Field>
-          <Button variant="danger" className="w-full" loading={deleteMutation.isPending} disabled={form.reason.trim().length < 10} onClick={() => deleteMutation.mutate()}>
-            Hide payment
+          <Button variant="danger" className="w-full" onClick={() => setShowDeleteConfirm(true)}>
+            Review removal
           </Button>
         </div>
       </Drawer>
+
+      <Modal
+        open={showEditConfirm && Boolean(editRow)}
+        onClose={() => setShowEditConfirm(false)}
+        title="Confirm payment edit"
+        maxWidthClass="max-w-md"
+      >
+        {editRow ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Update transaction <strong>#{editRow.id}</strong> from{" "}
+              <strong>
+                {formatCurrency(editRow.amount)} {editRow.currency_code || ""}
+              </strong>{" "}
+              to{" "}
+              <strong>
+                {formatCurrency(parseAmountInput(form.amount) || 0)} {form.currency_code}
+              </strong>
+              ? The reservation balance will adjust accordingly.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" className="flex-1 border border-slate-200" onClick={() => setShowEditConfirm(false)}>
+                Cancel
+              </Button>
+              <Button className="flex-1" loading={editMutation.isPending} onClick={() => editMutation.mutate()}>
+                Confirm edit
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={showDeleteConfirm && Boolean(deleteRow)}
+        onClose={() => setShowDeleteConfirm(false)}
+        title="Confirm payment removal"
+        maxWidthClass="max-w-md"
+      >
+        {deleteRow ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Remove transaction <strong>#{deleteRow.id}</strong> ({formatCurrency(deleteRow.amount)} {deleteRow.currency_code || ""})?
+              This amount will return to reservation <strong>{deleteRow.reservation_id}</strong> as pending balance.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" className="flex-1 border border-slate-200" onClick={() => setShowDeleteConfirm(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" className="flex-1" loading={deleteMutation.isPending} onClick={() => deleteMutation.mutate()}>
+                Confirm removal
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </DashboardLayout>
   );
 }

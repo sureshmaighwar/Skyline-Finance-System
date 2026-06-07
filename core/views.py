@@ -29,6 +29,7 @@ from core.models import (
     DetailedTransactionLog,
     PaymentClearance,
     Reservation,
+    ReservationInvoiceMeta,
     SecurityAuditLog,
     SubTransaction,
     TransactionsLog,
@@ -449,8 +450,9 @@ class CreateReservationView(APIView):
                 details={"detail": str(exc)[:300]} if settings.DEBUG else {},
             )
         reservation = Reservation.objects.select_related("user", "room", "platform").get(pk=reservation.pk)
+        meta = ReservationInvoiceMeta.objects.filter(reservation_id=reservation.id).first()
         return ok(
-            reception_services.serialize_reservation_instance(reservation),
+            reception_services.serialize_reservation_instance(reservation, meta=meta),
             message="Reservation created successfully.",
             status=201,
         )
@@ -690,16 +692,15 @@ class TransactionListView(APIView):
         clearance_map = services.ensure_payment_clearances(transactions)
         rows = []
         for t in transactions:
-            meta = t.gateway_response if isinstance(t.gateway_response, dict) else {}
-            rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+            currency_fields = reception_services.transaction_currency_api_fields(t)
             clearance = clearance_map.get(t.id)
             rows.append(
                 {
                     "id": t.id,
                     "reservation_id": t.reservation_id,
                     "amount": str(t.amount),
-                    "currency_code": rc.get("code"),
-                    "currency_rate": rc.get("rate"),
+                    "currency_code": currency_fields["currency_code"],
+                    "currency_rate": currency_fields["currency_rate"],
                     "transaction_type": t.transaction_type.type if t.transaction_type_id else None,
                     "payment_method": t.payment_method,
                     "payment_reference": t.payment_reference,
@@ -843,15 +844,14 @@ class MyTransactionsView(APIView):
         clearance_map = services.ensure_payment_clearances(transactions)
         rows = []
         for t in transactions:
-            meta = t.gateway_response if isinstance(t.gateway_response, dict) else {}
-            rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+            currency_fields = reception_services.transaction_currency_api_fields(t)
             clearance = clearance_map.get(t.id)
             row = {
                 "id": t.id,
                 "reservation_id": t.reservation_id,
                 "amount": str(t.amount),
-                "currency_code": rc.get("code"),
-                "currency_rate": rc.get("rate"),
+                "currency_code": currency_fields["currency_code"],
+                "currency_rate": currency_fields["currency_rate"],
                 "payment_method": t.payment_method,
                 "transaction_type": t.transaction_type.type if t.transaction_type_id else None,
                 "processed_at": t.processed_at.isoformat() if t.processed_at else None,
@@ -1274,15 +1274,14 @@ class TransactionExportCsvView(APIView):
             ]
         )
         for t in qs:
-            meta = t.gateway_response if isinstance(t.gateway_response, dict) else {}
-            rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+            currency_fields = reception_services.transaction_currency_api_fields(t)
             w.writerow(
                 [
                     t.id,
                     t.reservation_id,
                     str(t.amount),
-                    rc.get("code") or "",
-                    rc.get("rate") or "",
+                    currency_fields["currency_code"],
+                    currency_fields["currency_rate"],
                     t.transaction_type.type if t.transaction_type_id else "",
                     t.payment_method or "",
                     t.payment_reference or "",

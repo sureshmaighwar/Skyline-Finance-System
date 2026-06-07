@@ -17,13 +17,38 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         entryFileNames: "static/js/[name]-[hash].js",
-        chunkFileNames: "static/js/[name].js",
+        chunkFileNames: "static/js/[name]-[hash].js",
         assetFileNames: "static/[ext]/[name][extname]",
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (
+            id.includes("react-dom") ||
+            id.includes("react-router") ||
+            id.includes("scheduler") ||
+            /[/\\]react[/\\]/.test(id)
+          ) {
+            return "vendor-react";
+          }
+          if (id.includes("@tanstack")) return "vendor-query";
+          if (id.includes("framer-motion")) return "vendor-motion";
+          if (id.includes("lucide-react")) return "vendor-icons";
+          if (id.includes("axios")) return "vendor-http";
+          if (id.includes("zod") || id.includes("@hookform") || id.includes("react-hook-form")) {
+            return "vendor-forms";
+          }
+          return undefined;
+        },
       },
     },
   },
   server: {
     port: 3000,
+    hmr: {
+      overlay: true,
+    },
+    watch: {
+      usePolling: false,
+    },
     proxy: {
       "/api": { target: "http://127.0.0.1:8000", changeOrigin: true },
     },

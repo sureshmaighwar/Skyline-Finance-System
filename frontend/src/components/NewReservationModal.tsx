@@ -12,8 +12,13 @@ import { apiData, apiDataWithMessage } from "../envelope";
 import { CountryCodeSelect } from "./CountryCodeSelect";
 import { RECEPTION_DEFAULT_DIAL } from "../data/countries";
 import { formatRoomLabel } from "../lib/roomDisplay";
-import { cn, formatCurrency } from "../lib/utils";
+import { convertWebsiteUsdTotal, findUsdCurrency, formatRateToEgp, rateLabel } from "../lib/currencyRate";
+import { formatAmountDisplay } from "../lib/numberFormat";
+import { cn } from "../lib/utils";
+import { AmountInput } from "./AmountInput";
 import { Button, Field, Input, Modal, Select, Textarea } from "./ui";
+
+const ROOM_PRICE_CURRENCY = "USD";
 
 type RoomOption = {
   id: number;
@@ -35,7 +40,12 @@ type Currency = {
   id: number;
   code: string;
   name: string;
+  conversion_rate_to_egp: string;
 };
+
+function formatUsd(amount: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+}
 
 export type CreatedReservation = {
   id: number;
@@ -112,6 +122,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
   const [walkInPlatformId, setWalkInPlatformId] = useState<number | null>(null);
   const [phoneCountryIso, setPhoneCountryIso] = useState("EG");
   const [selectedRoom, setSelectedRoom] = useState<RoomOption | null>(null);
+  const [amountTouched, setAmountTouched] = useState(false);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -156,6 +167,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
       setPhoneCountryIso("EG");
       setSelectedRoom(null);
       setRoomPickerOpen(false);
+      setAmountTouched(false);
     }
   }, [open, form]);
 
@@ -175,6 +187,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
     queryKey: ["currencies"],
     queryFn: async () => apiData<Currency[]>(await api.get("/api/config/currencies/")),
     enabled: open,
+    staleTime: 60_000,
   });
 
   const platformsQuery = useQuery({
@@ -223,7 +236,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
           check_in: values.check_in,
           check_out: values.check_out,
           currency: values.currency,
-          total_amount: values.total_amount,
+          total_amount: values.total_amount.replace(/,/g, ""),
           notes: values.notes?.trim() || "",
         }),
       );
@@ -248,13 +261,14 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
     form.setValue("room_id", room.id, { shouldValidate: true, shouldDirty: true });
     setRoomLabel(label);
     setSelectedRoom(room);
+    setAmountTouched(false);
     setRoomPickerOpen(false);
   }
 
   const pricingPreview = useMemo(() => {
     if (!selectedRoom || !checkIn || !checkOut || checkOut <= checkIn) return null;
     const nights = Math.max(1, Math.round((new Date(`${checkOut}T12:00:00`).getTime() - new Date(`${checkIn}T12:00:00`).getTime()) / 86400000));
-    const raw = selectedRoom.websites_price_per_night ?? selectedRoom.price_per_night;
+    const raw = selectedRoom.websites_price_per_night;
     const rate = raw != null && String(raw).trim() !== "" ? Number(raw) : NaN;
     if (!Number.isFinite(rate) || rate <= 0) {
       return { nights, rate: null as number | null, subtotal: null, tax: null, suggestedTotal: null };
@@ -265,9 +279,36 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
     return { nights, rate, subtotal, tax, suggestedTotal };
   }, [selectedRoom, checkIn, checkOut]);
 
+  const currencies = currenciesQuery.data || [];
+
+  const usdCurrency = useMemo(() => findUsdCurrency(currencies), [currencies]);
+
+  const selectedCurrency = useMemo(
+    () => currencies.find((c) => c.code.toUpperCase() === currencyCode.toUpperCase()),
+    [currencies, currencyCode],
+  );
+
+  const convertedSuggestedTotal = useMemo(() => {
+    if (pricingPreview?.suggestedTotal == null) return null;
+    return convertWebsiteUsdTotal(pricingPreview.suggestedTotal, selectedCurrency, usdCurrency);
+  }, [pricingPreview?.suggestedTotal, selectedCurrency, usdCurrency]);
+
+  useEffect(() => {
+    if (!open || amountTouched || convertedSuggestedTotal == null) return;
+    form.setValue("total_amount", convertedSuggestedTotal.toFixed(2), { shouldValidate: true, shouldDirty: true });
+  }, [open, amountTouched, convertedSuggestedTotal, form]);
+
+  useEffect(() => {
+    setAmountTouched(false);
+  }, [currencyCode, checkIn, checkOut, selectedRoom?.id]);
+
   function applySuggestedTotal() {
-    if (pricingPreview?.suggestedTotal != null) {
-      form.setValue("total_amount", pricingPreview.suggestedTotal.toFixed(2), { shouldValidate: true, shouldDirty: true });
+    const next =
+      convertedSuggestedTotal ??
+      (currencyCode.toUpperCase() === ROOM_PRICE_CURRENCY ? pricingPreview?.suggestedTotal ?? null : null);
+    if (next != null) {
+      setAmountTouched(false);
+      form.setValue("total_amount", next.toFixed(2), { shouldValidate: true, shouldDirty: true });
     }
   }
 
@@ -348,7 +389,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
               </button>
               {selectedRoom && pricingPreview?.rate != null ? (
                 <p className="mt-2 text-sm text-slate-600">
-                  Per-night rate: <strong>{formatCurrency(pricingPreview.rate)}</strong> {currencyCode || "EGP"}
+                  Main website rate: <strong>{formatUsd(pricingPreview.rate)}</strong> per night ({ROOM_PRICE_CURRENCY})
                 </p>
               ) : selectedRoom ? (
                 <p className="mt-2 text-sm text-amber-700">No nightly rate on file for this room — enter total manually.</p>
@@ -390,6 +431,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
             </div>
             {pricingPreview && selectedRoom ? (
               <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 px-4 py-3 text-sm text-slate-700">
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-indigo-700">Website pricing (USD)</p>
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
                   <span>
                     <span className="text-slate-500">Nights:</span> {pricingPreview.nights}
@@ -397,23 +439,39 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
                   {pricingPreview.rate != null ? (
                     <>
                       <span>
-                        <span className="text-slate-500">Subtotal:</span> {formatCurrency(pricingPreview.subtotal!)}
+                        <span className="text-slate-500">Subtotal:</span> {formatUsd(pricingPreview.subtotal!)}
                       </span>
                       <span>
-                        <span className="text-slate-500">Tax (10%):</span> {formatCurrency(pricingPreview.tax!)}
+                        <span className="text-slate-500">Tax (10%):</span> {formatUsd(pricingPreview.tax!)}
                       </span>
                       <span className="font-semibold text-indigo-900">
-                        Suggested total: {formatCurrency(pricingPreview.suggestedTotal!)}
+                        Suggested total: {formatUsd(pricingPreview.suggestedTotal!)}
                       </span>
                     </>
                   ) : null}
                 </div>
-                {pricingPreview.suggestedTotal != null ? (
+                {convertedSuggestedTotal != null && currencyCode.toUpperCase() !== ROOM_PRICE_CURRENCY ? (
+                  <p className="mt-2 text-sm text-indigo-900">
+                    Guest invoice ({currencyCode}):{" "}
+                    <strong>
+                      {formatAmountDisplay(convertedSuggestedTotal)} {currencyCode}
+                    </strong>
+                  </p>
+                ) : null}
+                {pricingPreview.suggestedTotal != null && convertedSuggestedTotal == null && currencyCode.toUpperCase() !== ROOM_PRICE_CURRENCY ? (
+                  <p className="mt-2 text-xs text-amber-700">
+                    {currenciesQuery.isLoading
+                      ? "Loading currency rates…"
+                      : "Add a USD/Dollar rate in Accounting Head → Currencies to auto-convert the stay total."}
+                  </p>
+                ) : null}
+                {convertedSuggestedTotal != null || pricingPreview.suggestedTotal != null ? (
                   <Button
                     type="button"
                     variant="ghost"
                     className="mt-2 h-8 border border-indigo-200 bg-white px-3 text-xs text-indigo-700"
                     onClick={applySuggestedTotal}
+                    disabled={convertedSuggestedTotal == null && currencyCode.toUpperCase() !== ROOM_PRICE_CURRENCY}
                   >
                     Use suggested total
                   </Button>
@@ -423,7 +481,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Currency" error={form.formState.errors.currency?.message}>
                 <Select {...form.register("currency")}>
-                  {(currenciesQuery.data || []).map((currency) => (
+                  {currencies.map((currency) => (
                     <option key={currency.id} value={currency.code}>
                       {currency.code} — {currency.name}
                     </option>
@@ -433,15 +491,45 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
               <Field
                 label="Total stay amount"
                 hint={
-                  pricingPreview?.suggestedTotal != null
-                    ? `Suggested: ${formatCurrency(pricingPreview.suggestedTotal)} (rate × nights + 10% tax)`
+                  convertedSuggestedTotal != null
+                    ? `Suggested: ${formatAmountDisplay(convertedSuggestedTotal)} ${currencyCode} (converted from ${formatUsd(pricingPreview?.suggestedTotal ?? 0)})`
                     : "Enter the full stay charge for this reservation"
                 }
                 error={form.formState.errors.total_amount?.message}
               >
-                <Input inputMode="decimal" placeholder="0.00" {...form.register("total_amount")} />
+                <Controller
+                  name="total_amount"
+                  control={form.control}
+                  render={({ field }) => (
+                    <AmountInput
+                      value={field.value}
+                      onChange={(parsed) => {
+                        setAmountTouched(true);
+                        field.onChange(parsed);
+                      }}
+                    />
+                  )}
+                />
               </Field>
             </div>
+            {usdCurrency && selectedCurrency && currencyCode.toUpperCase() !== ROOM_PRICE_CURRENCY && convertedSuggestedTotal != null ? (
+              <p className="text-xs text-slate-500">
+                {rateLabel(
+                  ROOM_PRICE_CURRENCY,
+                  Number(usdCurrency.conversion_rate_to_egp),
+                  currencyCode,
+                  Number(selectedCurrency.conversion_rate_to_egp),
+                )}
+                {" · "}
+                1 {currencyCode} = {formatRateToEgp(Number(selectedCurrency.conversion_rate_to_egp))} EGP (accounting-head rate)
+              </p>
+            ) : selectedCurrency && currencyCode.toUpperCase() === "EGP" ? (
+              <p className="text-xs text-slate-500">
+                {usdCurrency
+                  ? `Rate: 1 USD = ${formatRateToEgp(Number(usdCurrency.conversion_rate_to_egp))} EGP (accounting-head rate)`
+                  : "Configure USD/Dollar in Accounting Head to convert website prices to EGP."}
+              </p>
+            ) : null}
           </section>
 
           <div className="flex flex-col gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">

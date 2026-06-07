@@ -13,13 +13,25 @@ import { DashboardLayout, DashboardPageActions } from "../components/dashboard-l
 import { Badge, Button, Card, CompactFilterBar, DataTable, Drawer, EmptyState, Field, Input, Pagination, SectionHeader, Select, SkeletonRows, Textarea } from "../components/ui";
 import { formatRoomLabel } from "../lib/roomDisplay";
 import { deskTodayIso } from "../lib/dateRange";
-import { isReservationFullyPaid, paymentAmountToEgp, reservationRemaining } from "../lib/reservationBalance";
+import { formatStayRange } from "../lib/formatDate";
+import { formatAmountDisplay, parseAmountInput } from "../lib/numberFormat";
+import {
+  isReservationFullyPaid,
+  outstandingInPaymentCurrency,
+  paymentAmountToEgp,
+  reservationInvoiceCurrency,
+  reservationRemaining,
+  reservationRemainingInvoice,
+  type InvoiceBalanceFields,
+} from "../lib/reservationBalance";
+import { formatRateToEgp } from "../lib/currencyRate";
 import { cn, formatCurrency } from "../lib/utils";
+import { AmountInput } from "../components/AmountInput";
 import { bootstrapSession } from "../authSession";
 
 const LOAD_RESERVATION_TOAST_ID = "receptionist-load-reservation";
 
-type SearchResult = {
+type SearchResult = InvoiceBalanceFields & {
   id: number;
   reservation_id_display: string;
   room_name: string;
@@ -27,8 +39,6 @@ type SearchResult = {
   room_display?: string;
   check_in: string;
   check_out: string;
-  total_payment: string;
-  actually_paid: string;
   platform_name: string;
   user_email: string;
   user_phone: string;
@@ -93,32 +103,38 @@ const transactionSchema = z.object({
 
 type TxForm = z.infer<typeof transactionSchema>;
 
-function sanitizeDecimalInput(value: string, maxDecimals = 2): string {
-  const trimmed = value.trim();
-  const isNegative = trimmed.startsWith("-");
-  const normalized = trimmed.replace(/^-/, "").replace(/,/g, ".").replace(/[^\d.]/g, "");
-  if (!normalized) return isNegative ? "-" : "";
-
-  const hasDecimal = normalized.includes(".");
-  const [integerPartRaw = "", ...decimalParts] = normalized.split(".");
-  const integerPart = integerPartRaw.replace(/^0+(?=\d)/, "");
-  const decimalPart = decimalParts.join("").slice(0, maxDecimals);
-
-  let result: string;
-  if (hasDecimal) {
-    result = `${integerPart || "0"}.${decimalPart}`;
-  } else {
-    result = integerPart;
-  }
-  return isNegative && result ? `-${result}` : result;
-}
-
 function formatRate(value: string | number | null | undefined): string {
   const numeric = Number(value ?? 0);
   if (!Number.isFinite(numeric)) {
     return "0.00";
   }
   return numeric.toFixed(2);
+}
+
+function renderRemainingBalance(reservation: SearchResult, fullyPaid: boolean) {
+  if (fullyPaid) {
+    return (
+      <div>
+        <div className="font-semibold text-emerald-800">{formatAmountDisplay(0)} {reservationInvoiceCurrency(reservation)}</div>
+        <div className="text-xs font-medium text-emerald-600">Paid in full</div>
+      </div>
+    );
+  }
+  const currency = reservationInvoiceCurrency(reservation);
+  const remainingInvoice = reservationRemainingInvoice(reservation);
+  const remainingEgp = reservationRemaining(reservation);
+  return (
+    <div className="text-slate-700">
+      <div className="font-medium text-amber-900">
+        {formatAmountDisplay(remainingInvoice)} {currency}
+      </div>
+      {currency !== "EGP" ? (
+        <div className="text-xs text-slate-500">Ledger: {formatAmountDisplay(remainingEgp)} EGP</div>
+      ) : (
+        <div className="text-xs text-amber-700">Pending</div>
+      )}
+    </div>
+  );
 }
 
 function getApiErrorMessage(error: unknown, fallback: string): string {
@@ -170,6 +186,7 @@ export default function ReceptionistDashboard() {
   const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(() => readInitialVisibleColumns());
   const [newReservationOpen, setNewReservationOpen] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
+  const [amountTouched, setAmountTouched] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -248,7 +265,8 @@ export default function ReceptionistDashboard() {
           reservation_id: Number(values.reservation_id),
           transaction_type: values.transaction_type,
           currency_code: values.currency_code,
-          amount: values.amount,
+          currency_rate: parseAmountInput(values.currency_rate),
+          amount: parseAmountInput(values.amount),
           notes: values.notes,
         }),
       ),
@@ -256,6 +274,7 @@ export default function ReceptionistDashboard() {
       void queryClient.invalidateQueries({ queryKey: ["collection-stats"] });
       const paidReservationId = selectedReservation?.id;
       toast.success(message || "Transaction recorded.");
+      setAmountTouched(false);
       transactionForm.reset({
         reservation_id: selectedReservation?.id || 0,
         transaction_type: "Cash",
@@ -281,16 +300,21 @@ export default function ReceptionistDashboard() {
   const results = searchReady ? reservationsQuery.data?.results || [] : [];
   const activeCurrency = currenciesQuery.data?.find((item) => item.code === code);
   const totalPages = searchReady ? reservationsQuery.data?.total_pages || 1 : 1;
+  const rateNumeric = Number(currencyRate || 1);
+  const enteredAmount = Number(parseAmountInput(amount || "") || 0);
   const outstandingBalance = useMemo(() => {
     if (!selectedReservation) return 0;
     return reservationRemaining(selectedReservation);
   }, [selectedReservation]);
-  const enteredAmount = Number(amount || 0);
-  const rateNumeric = Number(currencyRate || 1);
+  const suggestedPaymentAmount = useMemo(() => {
+    if (!selectedReservation || outstandingBalance <= 0) return null;
+    return outstandingInPaymentCurrency(outstandingBalance, rateNumeric);
+  }, [selectedReservation, outstandingBalance, rateNumeric]);
   const enteredAmountEgp = useMemo(
     () => paymentAmountToEgp(enteredAmount, rateNumeric),
     [enteredAmount, rateNumeric],
   );
+  const paidLedgerEgp = useMemo(() => Number(selectedReservation?.actually_paid || 0), [selectedReservation]);
   const paymentValidationMessage = useMemo(() => {
     if (!selectedReservation) return "";
     if (notesRequired && !notesValue.trim()) return "Notes are required when payment method is Other.";
@@ -302,6 +326,12 @@ export default function ReceptionistDashboard() {
         return `Payment cannot exceed the remaining balance of ${formatCurrency(outstandingBalance)} EGP${currencyLabel}.`;
       }
     }
+    if (enteredAmount < 0) {
+      if (paidLedgerEgp <= 0) return "No payments on this reservation to reverse.";
+      if (Math.abs(enteredAmountEgp) > paidLedgerEgp + 0.005) {
+        return `Reversal cannot exceed collected total of ${formatCurrency(paidLedgerEgp)} EGP.`;
+      }
+    }
     return "";
   }, [
     amount,
@@ -311,13 +341,16 @@ export default function ReceptionistDashboard() {
     notesRequired,
     notesValue,
     outstandingBalance,
+    paidLedgerEgp,
     selectedReservation,
   ]);
   const canSavePayment =
     Boolean(selectedReservation) &&
     enteredAmount !== 0 &&
     !paymentValidationMessage &&
-    (enteredAmount < 0 || (outstandingBalance > 0 && enteredAmountEgp <= outstandingBalance + 0.005));
+    (enteredAmount < 0
+      ? Math.abs(enteredAmountEgp) <= paidLedgerEgp + 0.005
+      : outstandingBalance > 0 && enteredAmountEgp <= outstandingBalance + 0.005);
 
   useEffect(() => {
     if (!activeCurrency) return;
@@ -333,6 +366,15 @@ export default function ReceptionistDashboard() {
       }
     }
   }, [transactionType, currenciesQuery.data, transactionForm]);
+
+  useEffect(() => {
+    if (!selectedReservation || amountTouched || suggestedPaymentAmount == null) return;
+    transactionForm.setValue("amount", suggestedPaymentAmount.toFixed(2), { shouldValidate: true, shouldDirty: true });
+  }, [selectedReservation, amountTouched, suggestedPaymentAmount, transactionForm]);
+
+  useEffect(() => {
+    setAmountTouched(false);
+  }, [code, selectedReservation?.id]);
 
   useEffect(() => {
     if (!selectedReservation?.id) return;
@@ -372,12 +414,14 @@ export default function ReceptionistDashboard() {
       return;
     }
     setSelectedReservation(reservation);
+    setAmountTouched(false);
     transactionForm.setValue("reservation_id", reservation.id, { shouldValidate: true });
     toast.success(`Reservation ${reservation.reservation_id_display} loaded into the payment form.`);
   }
 
   function unloadReservation(options?: { silent?: boolean }) {
     setSelectedReservation(null);
+    setAmountTouched(false);
     transactionForm.reset({
       reservation_id: 0,
       transaction_type: "Cash",
@@ -430,7 +474,6 @@ export default function ReceptionistDashboard() {
   }
 
   function renderColumnValue(reservation: SearchResult, column: ColumnKey) {
-    const remaining = reservationRemaining(reservation);
     const fullyPaid = isReservationFullyPaid(reservation);
     switch (column) {
       case "reservation":
@@ -451,23 +494,12 @@ export default function ReceptionistDashboard() {
         return <span className="text-slate-700">{reservationRoomLabel(reservation)}</span>;
       case "stay":
         return (
-          <div className="text-slate-700">
-            <div>{reservation.check_in.slice(0, 10)}</div>
-            <div className="text-xs text-slate-500">{reservation.check_out.slice(0, 10)}</div>
-          </div>
+          <span className="whitespace-nowrap text-slate-700">
+            {formatStayRange(reservation.check_in, reservation.check_out)}
+          </span>
         );
       case "remaining":
-        return fullyPaid ? (
-          <div>
-            <div className="font-semibold text-emerald-800">{formatCurrency(0)}</div>
-            <div className="text-xs font-medium text-emerald-600">Paid in full</div>
-          </div>
-        ) : (
-          <div className="text-slate-700">
-            <div className="font-medium text-amber-900">{formatCurrency(remaining)}</div>
-            <div className="text-xs text-amber-700">Pending</div>
-          </div>
-        );
+        return renderRemainingBalance(reservation, fullyPaid);
       case "status":
         return (
           <Badge
@@ -488,10 +520,33 @@ export default function ReceptionistDashboard() {
         return <span className="break-all text-slate-700">{reservation.user_email || "—"}</span>;
       case "phone":
         return <span className="text-slate-700">{reservation.user_phone || "—"}</span>;
-      case "total_payment":
-        return <span className="font-medium text-slate-900">{formatCurrency(reservation.total_payment)}</span>;
-      case "actually_paid":
-        return <span className="font-medium text-slate-900">{formatCurrency(reservation.actually_paid)}</span>;
+      case "total_payment": {
+        const invCurrency = reservationInvoiceCurrency(reservation);
+        const invTotal = reservation.invoice_amount ?? reservation.total_payment;
+        return (
+          <div>
+            <span className="font-medium text-slate-900">
+              {formatAmountDisplay(invTotal)} {invCurrency}
+            </span>
+            {invCurrency !== "EGP" ? (
+              <div className="text-xs text-slate-500">Ledger: {formatAmountDisplay(reservation.total_payment)} EGP</div>
+            ) : null}
+          </div>
+        );
+      }
+      case "actually_paid": {
+        const invCurrency = reservationInvoiceCurrency(reservation);
+        const invTotal = Number(reservation.invoice_amount ?? reservation.total_payment);
+        const paidInv = Math.max(0, invTotal - reservationRemainingInvoice(reservation));
+        return (
+          <div>
+            <span className="font-medium text-slate-900">
+              {formatAmountDisplay(paidInv)} {invCurrency}
+            </span>
+            <div className="text-xs text-slate-500">Ledger: {formatAmountDisplay(reservation.actually_paid)} EGP</div>
+          </div>
+        );
+      }
       default:
         return "—";
     }
@@ -656,10 +711,10 @@ export default function ReceptionistDashboard() {
                 <>
                   <div className="md:hidden space-y-3">
                     {results.map((reservation) => {
-                      const remaining = reservationRemaining(reservation);
                       const isSelected = selectedReservation?.id === reservation.id;
                       const fullyPaid = isReservationFullyPaid(reservation);
                       const loadable = canLoadReservation(reservation);
+                      const remainingDisplay = renderRemainingBalance(reservation, fullyPaid);
                       return (
                         <Card
                           key={reservation.id}
@@ -690,7 +745,7 @@ export default function ReceptionistDashboard() {
                             </div>
 
                             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                              <p className="text-xs text-slate-500">Remaining balance: {formatCurrency(remaining)}</p>
+                              <div className="text-xs text-slate-500">{remainingDisplay}</div>
                               <Button
                                 type="button"
                                 className="w-full sm:w-auto"
@@ -882,13 +937,12 @@ export default function ReceptionistDashboard() {
               </Field>
 
               <Field label="Amount" error={transactionForm.formState.errors.amount?.message}>
-                <Input
-                  inputMode="decimal"
-                  placeholder="0.00"
+                <AmountInput
                   value={amount}
-                  onChange={(event) =>
-                    transactionForm.setValue("amount", sanitizeDecimalInput(event.target.value, 2), { shouldValidate: true, shouldDirty: true })
-                  }
+                  onChange={(parsed) => {
+                    setAmountTouched(true);
+                    transactionForm.setValue("amount", parsed, { shouldValidate: true, shouldDirty: true });
+                  }}
                 />
               </Field>
 
@@ -906,14 +960,57 @@ export default function ReceptionistDashboard() {
 
               {selectedReservation ? (
                 <>
-                  <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 2xl:col-span-1">
-                    Invoice <strong>{formatCurrency(selectedReservation.total_payment)} EGP</strong> · Paid (ledger){" "}
-                    <strong>{formatCurrency(selectedReservation.actually_paid)} EGP</strong> · Remaining{" "}
-                    <strong>{formatCurrency(outstandingBalance)} EGP</strong>.
-                    {code && code !== "EGP" && enteredAmount > 0 ? (
-                      <span className="mt-1 block text-xs text-slate-500">
-                        Entry: {enteredAmount} {code} × rate {rateNumeric.toFixed(2)} ≈ {formatCurrency(enteredAmountEgp)} EGP applied to balance.
-                      </span>
+                  <div className="sm:col-span-2 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 2xl:col-span-1">
+                    {suggestedPaymentAmount != null && outstandingBalance > 0 ? (
+                      <p className="font-medium text-indigo-900">
+                        Collect now ({code}):{" "}
+                        <strong>
+                          {formatAmountDisplay(suggestedPaymentAmount)} {code}
+                        </strong>
+                      </p>
+                    ) : null}
+                    <p className="text-xs text-slate-500">
+                      Rate: 1 {code} = {formatRateToEgp(rateNumeric)} EGP (accounting-head)
+                    </p>
+                    <p>
+                      Guest invoice ({reservationInvoiceCurrency(selectedReservation)}): Total{" "}
+                      <strong>
+                        {formatAmountDisplay(selectedReservation.invoice_amount ?? selectedReservation.total_payment)}{" "}
+                        {reservationInvoiceCurrency(selectedReservation)}
+                      </strong>{" "}
+                      · Paid{" "}
+                      <strong>
+                        {formatAmountDisplay(
+                          Math.max(
+                            0,
+                            Number(selectedReservation.invoice_amount ?? selectedReservation.total_payment) -
+                              reservationRemainingInvoice(selectedReservation),
+                          ),
+                        )}{" "}
+                        {reservationInvoiceCurrency(selectedReservation)}
+                      </strong>{" "}
+                      · Remaining{" "}
+                      <strong>
+                        {formatAmountDisplay(reservationRemainingInvoice(selectedReservation))}{" "}
+                        {reservationInvoiceCurrency(selectedReservation)}
+                      </strong>
+                    </p>
+                    <p>
+                      Ledger (EGP): Invoice <strong>{formatAmountDisplay(selectedReservation.total_payment)} EGP</strong> · Paid{" "}
+                      <strong>{formatAmountDisplay(selectedReservation.actually_paid)} EGP</strong> · Remaining{" "}
+                      <strong>{formatAmountDisplay(outstandingBalance)} EGP</strong>
+                    </p>
+                    {enteredAmount > 0 ? (
+                      <p className="text-xs text-slate-500">
+                        Your entry: {formatAmountDisplay(enteredAmount)} {code} × {formatRateToEgp(rateNumeric)} ≈{" "}
+                        {formatAmountDisplay(enteredAmountEgp)} EGP applied to ledger balance.
+                      </p>
+                    ) : null}
+                    {enteredAmount < 0 ? (
+                      <p className="text-xs text-amber-700">
+                        Reversal entry: {formatAmountDisplay(enteredAmount)} {code} × {formatRateToEgp(rateNumeric)} ≈{" "}
+                        {formatAmountDisplay(enteredAmountEgp)} EGP (use after edit window if an overpayment was recorded).
+                      </p>
                     ) : null}
                   </div>
                   {paymentValidationMessage ? (

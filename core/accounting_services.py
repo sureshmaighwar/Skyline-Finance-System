@@ -55,16 +55,7 @@ def accounting_within_edit_window(txn: TransactionsLog) -> bool:
 
 
 def _currency_from_gateway(txn: TransactionsLog) -> tuple[str, Decimal]:
-    meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-    rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
-    code = str(rc.get("code") or "EGP").upper().strip()[:10]
-    try:
-        rate = Decimal(str(rc.get("rate") or "1"))
-    except Exception:
-        rate = Decimal("1")
-    if rate <= 0:
-        rate = Decimal("1")
-    return code, rate.quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+    return reception_services.read_transaction_currency(txn)
 
 
 def _accounting_rate_row(txn: TransactionsLog) -> TransactionRate | None:

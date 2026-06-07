@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import api from "../../api";
 import { apiData } from "../../envelope";
 import { Badge, Button, Card, Field, Input, Modal, Select } from "../ui";
+import { AmountInput } from "../AmountInput";
+import { parseAmountInput } from "../../lib/numberFormat";
 import { formatCurrency } from "../../lib/utils";
 
 type Currency = { code: string; conversion_rate_to_egp: string };
@@ -86,7 +88,7 @@ export function CreateAccountingPaymentModal({
   }, [currencyCode, currenciesQuery.data, currencyLocked]);
 
   const amountEgp = useMemo(() => {
-    const a = Number(amount);
+    const a = Number(parseAmountInput(amount));
     const r = Number(rate);
     if (!Number.isFinite(a) || !Number.isFinite(r)) return 0;
     return Math.round(a * r * 100) / 100;
@@ -101,7 +103,7 @@ export function CreateAccountingPaymentModal({
           transaction_type: method,
           currency_code: currencyCode,
           currency_rate: rate,
-          amount,
+          amount: parseAmountInput(amount),
           notes,
         }),
       );
@@ -159,7 +161,7 @@ export function CreateAccountingPaymentModal({
         ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Amount">
-            <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <AmountInput value={amount} onChange={setAmount} />
           </Field>
           <Field label="Payment method">
             <Select value={method} onChange={(e) => setMethod(e.target.value)}>

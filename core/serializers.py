@@ -186,10 +186,11 @@ class CreateReservationSerializer(serializers.Serializer):
 
 
 class HideTransactionSerializer(serializers.Serializer):
-    reason = serializers.CharField(min_length=10, trim_whitespace=True)
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True, default="Confirmed by receptionist")
 
     def validate_reason(self, value: str) -> str:
-        return strip_html_tags(value)
+        cleaned = strip_html_tags((value or "").strip()) or "Confirmed by receptionist"
+        return cleaned
 
 
 class DropdownUserSerializer(serializers.ModelSerializer):
@@ -290,28 +291,26 @@ class PaymentClearanceBulkToggleSerializer(serializers.Serializer):
 
 class PaymentUpdateSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
-    payment_method = serializers.ChoiceField(choices=("Cash", "Instapay", "Others", "Booking.com"), required=False)
+    payment_method = serializers.ChoiceField(choices=("Cash", "Instapay", "Visa", "Other"), required=False)
     currency_code = serializers.CharField(max_length=10, required=False)
     currency_rate = serializers.DecimalField(max_digits=14, decimal_places=4, required=False)
     notes = serializers.CharField(required=False, allow_blank=True)
-    reason = serializers.CharField(trim_whitespace=True)
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True, default="Confirmed by receptionist")
 
     def validate_notes(self, value: str) -> str:
         return strip_html_tags(value or "")
 
     def validate_reason(self, value: str) -> str:
-        if len(value.strip()) < 10:
-            raise serializers.ValidationError("A reason of at least 10 characters is required.")
-        return strip_html_tags(value.strip())
+        cleaned = strip_html_tags((value or "").strip()) or "Confirmed by receptionist"
+        return cleaned
 
 
 class PaymentDeleteSerializer(serializers.Serializer):
-    reason = serializers.CharField(trim_whitespace=True)
+    reason = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True, default="Confirmed by receptionist")
 
     def validate_reason(self, value: str) -> str:
-        if len(value.strip()) < 10:
-            raise serializers.ValidationError("A delete reason of at least 10 characters is required.")
-        return value.strip()
+        cleaned = (value or "").strip() or "Confirmed by receptionist"
+        return cleaned
 
 
 class PaymentTotalsQuerySerializer(serializers.Serializer):

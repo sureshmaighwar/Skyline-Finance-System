@@ -1,15 +1,24 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import AdminDashboard from "./pages/AdminDashboard";
-import HeadDashboard from "./pages/HeadDashboard";
-import CEODashboard from "./pages/CEODashboard";
 import LoginPage from "./pages/LoginPage";
-import ReceptionistDashboard from "./pages/ReceptionistDashboard";
-import ReceptionistPaymentsPage from "./pages/ReceptionistPaymentsPage";
-import TeamDashboard from "./pages/TeamDashboard";
 import { bootstrapSession } from "./authSession";
 import { type AppRole, normalizeRole } from "./lib/utils";
+
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const HeadDashboard = lazy(() => import("./pages/HeadDashboard"));
+const CEODashboard = lazy(() => import("./pages/CEODashboard"));
+const ReceptionistDashboard = lazy(() => import("./pages/ReceptionistDashboard"));
+const ReceptionistPaymentsPage = lazy(() => import("./pages/ReceptionistPaymentsPage"));
+const TeamDashboard = lazy(() => import("./pages/TeamDashboard"));
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+      Loading…
+    </div>
+  );
+}
 
 type StoredUser = {
   id?: number;
@@ -98,7 +107,8 @@ function NotFound() {
 
 export default function App() {
   return (
-    <Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route
         path="/"
@@ -173,6 +183,7 @@ export default function App() {
       <Route path="/head" element={<Navigate to="/dashboard/accounting-head" replace />} />
       <Route path="/admin" element={<Navigate to="/dashboard/admin/users" replace />} />
       <Route path="*" element={<NotFound />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

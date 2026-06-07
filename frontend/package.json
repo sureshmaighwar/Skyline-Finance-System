@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && bash ../scripts/sync-spa-template.sh",
+    "build": "vite build && node ../scripts/sync-spa-template.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

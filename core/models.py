@@ -275,6 +275,8 @@ class TransactionsLog(models.Model):
         db_column="transaction_source_id",
     )
     amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency_code = models.CharField(max_length=10, blank=True, null=True)
+    currency_rate = models.DecimalField(max_digits=14, decimal_places=4, blank=True, null=True)
     payment_method = models.CharField(max_length=50, blank=True, null=True)
     payment_reference = models.CharField(max_length=100, blank=True, null=True)
     transaction_status = models.CharField(max_length=20)
@@ -459,6 +461,21 @@ class ReceptionistTransactionMeta(models.Model):
     class Meta:
         managed = True
         db_table = "core_receptionisttransactionmeta"
+
+
+class ReservationInvoiceMeta(models.Model):
+    """Guest invoice currency for walk-in reservations (ledger stays EGP in reservations.total_payment)."""
+
+    reservation_id = models.BigIntegerField(unique=True, db_index=True)
+    currency_code = models.CharField(max_length=10)
+    invoice_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    rate_to_egp = models.DecimalField(max_digits=14, decimal_places=4)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_reservationinvoicemeta"
 
 
 class TransactionRate(models.Model):

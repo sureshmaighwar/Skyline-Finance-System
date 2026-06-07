@@ -168,6 +168,14 @@ def create_receptionist_transaction(
                 f"Payment is {amount_egp} EGP ({normalized_amount} {code} × {applied_rate}) but only "
                 f"{outstanding_balance} EGP remains on this reservation."
             )
+    elif normalized_amount < 0:
+        if paid_egp <= 0:
+            raise ValueError("Cannot reverse payment when nothing has been collected on this reservation.")
+        if abs(amount_egp) > paid_egp:
+            raise ValueError(
+                f"Reversal is {abs(amount_egp)} EGP ({normalized_amount} {code} × {applied_rate}) but only "
+                f"{paid_egp} EGP has been collected on this reservation."
+            )
 
     tt = get_or_create_transaction_type("Payment")
     now = timezone.now()
@@ -186,6 +194,8 @@ def create_receptionist_transaction(
             transaction_type=tt,
             transaction_source=None,
             amount=normalized_amount,
+            currency_code=code,
+            currency_rate=applied_rate,
             payment_method=payment_method[:50],
             payment_reference=(payment_reference or "")[:100] or None,
             transaction_status="completed",
@@ -245,8 +255,7 @@ def ensure_payment_clearances(transactions: list[TransactionsLog]) -> dict[int, 
 
 
 def serialize_payment_clearance_row(txn: TransactionsLog, clearance: PaymentClearance) -> dict[str, Any]:
-    meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-    rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+    currency_fields = reception_services.transaction_currency_api_fields(txn)
     return {
         "id": clearance.id,
         "transaction_id": txn.id,
@@ -255,8 +264,8 @@ def serialize_payment_clearance_row(txn: TransactionsLog, clearance: PaymentClea
         "payment_method": txn.payment_method,
         "transaction_type": (txn.transaction_type.type if txn.transaction_type else None),
         "transaction_status": txn.transaction_status,
-        "currency_code": rc.get("code"),
-        "currency_rate": rc.get("rate"),
+        "currency_code": currency_fields["currency_code"],
+        "currency_rate": currency_fields["currency_rate"],
         "processed_at": txn.processed_at.isoformat() if txn.processed_at else None,
         "clearance": {
             "id": clearance.id,
@@ -310,16 +319,15 @@ def append_clearance_history(
 
 
 def _transaction_snapshot(txn: TransactionsLog) -> dict[str, Any]:
-    meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-    rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+    currency_fields = reception_services.transaction_currency_api_fields(txn)
     return {
         "id": txn.id,
         "reservation_id": txn.reservation_id,
         "amount": str(txn.amount),
         "payment_method": txn.payment_method,
         "transaction_status": txn.transaction_status,
-        "currency_code": rc.get("code"),
-        "currency_rate": rc.get("rate"),
+        "currency_code": currency_fields["currency_code"],
+        "currency_rate": currency_fields["currency_rate"],
         "notes": txn.notes,
         "processed_by": txn.processed_by,
         "processed_at": txn.processed_at.isoformat() if txn.processed_at else None,
@@ -357,10 +365,15 @@ def update_payment_transaction(*, txn: TransactionsLog, actor: User, values: dic
         raise PermissionError("Receptionists can only edit payments within 30 minutes of creation.")
 
     clearance = ensure_payment_clearances([txn]).get(txn.id)
-    reason = str(values.get("reason") or "").strip()
+    reason = str(values.get("reason") or "").strip() or "Confirmed by receptionist"
     before = _transaction_snapshot(txn)
     now = timezone.now()
     changed_fields = ["updated_at", "updated_by"]
+    reservation_id = txn.reservation_id
+    old_egp_contribution = (
+        reception_services.transaction_amount_egp(txn) if reservation_id else Decimal("0")
+    )
+    affects_balance = False
 
     if "amount" in values:
         amount = Decimal(str(values["amount"])).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
@@ -368,11 +381,14 @@ def update_payment_transaction(*, txn: TransactionsLog, actor: User, values: dic
             raise ValueError("Amount cannot be zero.")
         txn.amount = amount
         changed_fields.append("amount")
+        affects_balance = True
+        code, rate = reception_services.read_transaction_currency(txn)
+        amount_egp = (amount * rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        reception_services.sync_transaction_currency(txn, code=code, rate=rate, amount_egp=amount_egp)
+        changed_fields.extend(["currency_code", "currency_rate", "gateway_response"])
     if "payment_method" in values:
         method = reception_services.normalize_payment_method(str(values["payment_method"] or ""))
-        meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-        rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
-        code = str(rc.get("code") or "EGP")
+        code, _rate = reception_services.read_transaction_currency(txn)
         notes_val = str(values.get("notes") if "notes" in values else (txn.notes or ""))
         reception_services.validate_reception_payment_rules(
             payment_method=method,
@@ -385,23 +401,37 @@ def update_payment_transaction(*, txn: TransactionsLog, actor: User, values: dic
         txn.notes = str(values.get("notes") or "") or None
         changed_fields.append("notes")
     if "currency_code" in values or "currency_rate" in values:
-        meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-        rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
+        code, rate = reception_services.read_transaction_currency(txn)
         if "currency_code" in values:
             code = str(values["currency_code"] or "").upper().strip()[:10]
             currency = Currency.objects.filter(code=code, is_active=True).first()
             if currency is None:
                 raise ValueError("Unknown or inactive currency code.")
-            rc["code"] = code
-            rc["rate"] = str(Decimal(str(currency.conversion_rate_to_egp)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP))
+            rate = Decimal(str(currency.conversion_rate_to_egp)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
         if "currency_rate" in values:
             rate = Decimal(str(values["currency_rate"])).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
             if rate <= 0:
                 raise ValueError("Currency rate must be greater than 0.")
-            rc["rate"] = str(rate)
-        meta["receptionist_currency"] = rc
-        txn.gateway_response = meta
-        changed_fields.append("gateway_response")
+        amount_egp = (txn.amount * rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        reception_services.sync_transaction_currency(txn, code=code, rate=rate, amount_egp=amount_egp)
+        changed_fields.extend(["currency_code", "currency_rate", "gateway_response"])
+        affects_balance = True
+
+    if reservation_id and affects_balance:
+        reservation = Reservation.objects.filter(pk=reservation_id).only("total_payment").first()
+        if reservation is not None:
+            paid_total = reception_services.compute_reservation_paid_egp(reservation_id)
+            paid_without = paid_total - old_egp_contribution
+            new_egp_contribution = reception_services.transaction_amount_egp(txn)
+            new_paid = (paid_without + new_egp_contribution).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            invoice = Decimal(str(reservation.total_payment or 0)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            if new_paid < 0:
+                raise ValueError("Updated payment would reduce collected total below zero on this reservation.")
+            if new_paid > invoice:
+                raise ValueError(
+                    f"Updated payment would total {new_paid} EGP on the reservation, "
+                    f"which exceeds the invoice of {invoice} EGP."
+                )
 
     txn.updated_at = now
     txn.updated_by = (actor.email or user_label(actor))[:100]
@@ -448,6 +478,8 @@ def update_payment_transaction(*, txn: TransactionsLog, actor: User, values: dic
                     "updated_at",
                 ]
             )
+        if reservation_id:
+            reception_services.sync_reservation_actually_paid(reservation_id)
     return txn
 
 
@@ -511,6 +543,8 @@ def delete_payment_transaction(*, txn: TransactionsLog, actor: User, reason: str
                     "updated_at",
                 ]
             )
+        if txn.reservation_id:
+            reception_services.sync_reservation_actually_paid(txn.reservation_id)
     return txn
 
 
@@ -972,13 +1006,9 @@ def _txn_cell(txn: TransactionsLog, col: str) -> str:
             return str(txn.transaction_type.type)
         return ""
     if col == "currency_code":
-        meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-        rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
-        return str(rc.get("code") or "")
+        return reception_services.transaction_currency_api_fields(txn)["currency_code"]
     if col == "currency_rate":
-        meta = txn.gateway_response if isinstance(txn.gateway_response, dict) else {}
-        rc = meta.get("receptionist_currency") if isinstance(meta.get("receptionist_currency"), dict) else {}
-        return str(rc.get("rate") or "")
+        return reception_services.transaction_currency_api_fields(txn)["currency_rate"]
     if col == "creation_date":
         return txn.creation_date.isoformat() if txn.creation_date else ""
     if col == "created_by":
