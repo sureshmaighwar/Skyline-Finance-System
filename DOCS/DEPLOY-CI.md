@@ -39,7 +39,7 @@ Adjust paths if your server differs. Run `sudo visudo -c` after edits.
 
 [`scripts/vps-deploy.sh`](../scripts/vps-deploy.sh):
 
-1. `git pull origin main` (as stayline)
+1. `git fetch origin main` + `git reset --hard origin/main` (as stayline)
 2. `pip install -r requirements.txt`
 3. `migrate --noinput`
 4. `npm ci && npm run build` (frontend)

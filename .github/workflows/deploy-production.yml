@@ -62,13 +62,11 @@ jobs:
             export APP_DIR="${{ secrets.PROD_APP_DIR }}"
             export HEALTH_URL="${{ secrets.PROD_HEALTH_URL }}"
             cd "$APP_DIR"
+            echo "[deploy] Sync latest main (stayline user)..."
+            sudo -u stayline git fetch origin main
+            sudo -u stayline git reset --hard origin/main
             if [ ! -f scripts/vps-deploy.sh ]; then
-              echo "Bootstrap: scripts/vps-deploy.sh missing — syncing latest main as stayline..."
-              sudo -u stayline git fetch origin main
-              sudo -u stayline git reset --hard origin/main
-            fi
-            if [ ! -f scripts/vps-deploy.sh ]; then
-              echo "ERROR: scripts/vps-deploy.sh still missing after git pull." >&2
+              echo "ERROR: scripts/vps-deploy.sh missing after sync." >&2
               echo "Fix stayline git auth on VPS (SSH deploy key + git@github.com remote)." >&2
               exit 1
             fi
