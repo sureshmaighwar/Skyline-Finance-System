@@ -372,6 +372,13 @@ class Currency(models.Model):
         blank=True,
         related_name="currencies_created",
     )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="currencies_updated",
+    )
 
     class Meta:
         managed = True
