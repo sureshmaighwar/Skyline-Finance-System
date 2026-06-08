@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { BriefcaseBusiness, ChevronLeft, Coins, CreditCard, Crown, LayoutDashboard, LogOut, Menu, ReceiptText, ShieldUser, Users } from "lucide-react";
+import { BriefcaseBusiness, ChevronLeft, Coins, CreditCard, Crown, LayoutDashboard, LogOut, Menu, ReceiptText, ShieldUser, Users, Wallet, FolderTree, Landmark, Percent } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 import api from "../api";
@@ -21,6 +21,11 @@ const roleNav: Record<AppRole, NavItem[]> = {
   ],
   accounting_team: [
     { label: "Transactions", href: "/dashboard/accounting-team", icon: CreditCard },
+    { label: "Expenses", href: "/dashboard/accounting-team/expenses", icon: Wallet },
+    { label: "Expense Categories", href: "/dashboard/accounting-team/expense-categories", icon: FolderTree },
+    { label: "Payment Accounts", href: "/dashboard/accounting-team/expense-payment-accounts", icon: Landmark },
+    { label: "Tax Rates", href: "/dashboard/accounting-team/expense-tax-rates", icon: Percent },
+    { label: "Payment Methods", href: "/dashboard/accounting-team/expense-payment-methods", icon: CreditCard },
     { label: "Currencies", href: "/dashboard/accounting-team/currencies", icon: Coins },
   ],
   accounting_head: [
@@ -34,18 +39,33 @@ const roleNav: Record<AppRole, NavItem[]> = {
   ],
 };
 
+type ContentWidth = "default" | "wide" | "full";
+
+function contentWidthClass(width: ContentWidth): string {
+  switch (width) {
+    case "wide":
+      return "max-w-[1600px]";
+    case "full":
+      return "max-w-none px-4 lg:px-6";
+    default:
+      return "max-w-7xl";
+  }
+}
+
 export function DashboardLayout({
   role,
   title,
   subtitle,
   actions,
   children,
+  contentWidth = "default",
 }: {
   role: AppRole;
   title: string;
   subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;
+  contentWidth?: ContentWidth;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
@@ -71,7 +91,10 @@ export function DashboardLayout({
       <nav className="flex-1 space-y-2 px-3 py-4">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const active = location.pathname === item.href;
+          const active =
+            item.href === "/dashboard/accounting-team"
+              ? location.pathname === item.href
+              : location.pathname === item.href || location.pathname.startsWith(`${item.href}/`);
           return (
             <Link
               key={item.href}
@@ -146,7 +169,12 @@ export function DashboardLayout({
 
         <main className="min-w-0 flex-1 overflow-x-hidden">
           <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
-            <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+            <div
+              className={cn(
+                "mx-auto flex w-full flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8",
+                contentWidthClass(contentWidth),
+              )}
+            >
               <div className="flex min-w-0 items-start gap-3 sm:items-center">
                 <button className="rounded-xl border border-slate-200 p-2 text-slate-600 lg:hidden" onClick={() => setSidebarOpen(true)}>
                   <Menu className="h-5 w-5" />
@@ -168,7 +196,14 @@ export function DashboardLayout({
             </div>
           </header>
 
-          <div className="mx-auto w-full max-w-7xl min-w-0 px-4 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</div>
+          <div
+            className={cn(
+              "mx-auto w-full min-w-0 px-4 py-4 sm:px-6 sm:py-6 lg:px-8",
+              contentWidthClass(contentWidth),
+            )}
+          >
+            {children}
+          </div>
         </main>
       </div>
     </div>

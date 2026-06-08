@@ -2,6 +2,11 @@ import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import LoginPage from "./pages/LoginPage";
+import ExpenseCategoriesPage from "./pages/ExpenseCategoriesPage";
+import ExpensePaymentAccountsPage from "./pages/ExpensePaymentAccountsPage";
+import ExpenseTaxRatesPage from "./pages/ExpenseTaxRatesPage";
+import ExpensePaymentMethodsPage from "./pages/ExpensePaymentMethodsPage";
+// Eager-import expense master pages so routes register reliably (no lazy chunk 404 in dev).
 import { bootstrapSession } from "./authSession";
 import { type AppRole, normalizeRole } from "./lib/utils";
 
@@ -12,6 +17,8 @@ const ReceptionistDashboard = lazy(() => import("./pages/ReceptionistDashboard")
 const ReceptionistPaymentsPage = lazy(() => import("./pages/ReceptionistPaymentsPage"));
 const TeamDashboard = lazy(() => import("./pages/TeamDashboard"));
 const TeamCurrenciesPage = lazy(() => import("./pages/TeamCurrenciesPage"));
+const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
+const ExpenseFormPage = lazy(() => import("./pages/ExpenseFormPage"));
 
 function RouteFallback() {
   return (
@@ -155,6 +162,84 @@ export default function App() {
           <RequireAuth>
             <RequireRole role="accounting_team">
               <TeamCurrenciesPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/expenses"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ExpensesPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/expenses/new"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ExpenseFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/expenses/:id"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ExpenseFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/expense-categories"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ExpenseCategoriesPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/expense-payment-accounts"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ExpensePaymentAccountsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/expense-tax-rates"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ExpenseTaxRatesPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/payment-methods"
+        element={<Navigate to="/dashboard/accounting-team/expense-payment-methods" replace />}
+      />
+      <Route
+        path="/dashboard/accounting-team/expense-payment-method"
+        element={<Navigate to="/dashboard/accounting-team/expense-payment-methods" replace />}
+      />
+      <Route
+        path="/dashboard/accounting-team/expense-payment-methods"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ExpensePaymentMethodsPage />
             </RequireRole>
           </RequireAuth>
         }
