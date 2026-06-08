@@ -153,6 +153,65 @@ Column preferences are stored on disk under `var/report_column_prefs/` (see `REP
 
 ---
 
+## Expenses (accounting team)
+
+QuickBooks-style expense transactions — money already paid from a payment account.
+
+| Method | Path | Notes | Permission |
+|--------|------|-------|------------|
+| `GET` | `/api/expenses/` | Paginated list. Query: `search`, `date_from`, `date_to`, `payee_room_id`, `category_id`, `payment_account_id`, `currency`, `billable`, `ordering`, `page`, `limit` | Accounting team+ |
+| `POST` | `/api/expenses/` | Create expense with header + line items | Accounting team+ |
+| `GET` | `/api/expenses/<id>/` | Expense detail (lines, attachments, totals) | Accounting team+ |
+| `PUT` | `/api/expenses/<id>/` | Update expense | Accounting team+ |
+| `DELETE` | `/api/expenses/<id>/` | Hard delete | Accounting team+ |
+| `POST` | `/api/expenses/bulk-delete/` | Body: `{ "ids": [1, 2] }` | Accounting team+ |
+| `PATCH` | `/api/expenses/<id>/listing-category/` | Body: `{ "category_id" }` — inline list category patch | Accounting team+ |
+| `GET` | `/api/expenses/export.csv` | CSV export (same filters as list) | Accounting team+ |
+| `POST` | `/api/expenses/<id>/attachments/` | Multipart file upload (max 20 MB; PDF/JPEG/PNG) | Accounting team+ |
+| `DELETE` | `/api/expenses/attachments/<id>/` | Remove attachment | Accounting team+ |
+
+**Master data** (CRUD via DRF router; optional `?search=` and `?is_active=true|false`):
+
+| Resource | Base path |
+|----------|-----------|
+| Payment accounts | `/api/expenses/payment-accounts/` |
+| Categories | `/api/expenses/categories/` |
+| Tax rates | `/api/expenses/tax-rates/` |
+| Payment methods | `/api/expenses/payment-methods/` |
+
+**Create body (summary):**
+
+```json
+{
+  "payee_room_id": 12,
+  "payment_account_id": 1,
+  "payment_date": "2026-05-20",
+  "payment_method_id": 1,
+  "currency_id": 1,
+  "tax_mode": "exclusive",
+  "memo": "",
+  "lines": [
+    {
+      "category_id": 3,
+      "description": "",
+      "amount": "1000.00",
+      "tax_rate_id": 1,
+      "billable": false,
+      "project_room_id": null,
+      "sort_order": 0
+    }
+  ]
+}
+```
+
+**Validation:** `payee_room_id` required; at least one line with `category_id`; at least one line with `amount > 0`.
+
+**Tax modes:** `exclusive` (amount before VAT), `inclusive` (gross/receipt total), `out_of_scope` (no VAT).
+
+**Ordering (list):** `payment_date`, `ref_no`, `total`, `created_at`, `payee_room__room_number` (prefix `-` for descending).
+
+---
+
 ## HTTP status codes (typical)
 
 | Code | When |
