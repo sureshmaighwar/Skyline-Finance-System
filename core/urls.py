@@ -4,10 +4,15 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from core import views
+from core import expense_views
 
 router = DefaultRouter()
 router.register(r"config/currencies", views.CurrencyViewSet, basename="currencies")
 router.register(r"admin/users", views.AdminUserViewSet, basename="admin-users")
+router.register(r"expenses/payment-accounts", expense_views.ExpensePaymentAccountViewSet, basename="expense-payment-accounts")
+router.register(r"expenses/categories", expense_views.ExpenseCategoryViewSet, basename="expense-categories")
+router.register(r"expenses/tax-rates", expense_views.ExpenseTaxRateViewSet, basename="expense-tax-rates")
+router.register(r"expenses/payment-methods", expense_views.ExpensePaymentMethodViewSet, basename="expense-payment-methods")
 
 urlpatterns = [
     path("health/", views.HealthView.as_view()),
@@ -52,4 +57,11 @@ urlpatterns = [
     path("reports/ceo-action/<int:clearance_id>/", views.CEOActionView.as_view()),
     path("transactions/clearance/<int:clearance_id>/resubmit-ceo/", views.HeadResubmitToCEOView.as_view()),
     path("admin/users/<int:user_id>/reset-password/", views.AdminUserResetPasswordView.as_view()),
+    path("expenses/export.csv", expense_views.ExpenseExportCsvView.as_view()),
+    path("expenses/bulk-delete/", expense_views.ExpenseBulkDeleteView.as_view()),
+    path("expenses/", expense_views.ExpenseListCreateView.as_view()),
+    path("expenses/<int:expense_id>/", expense_views.ExpenseDetailView.as_view()),
+    path("expenses/<int:expense_id>/listing-category/", expense_views.ExpenseListingCategoryView.as_view()),
+    path("expenses/<int:expense_id>/attachments/", expense_views.ExpenseAttachmentUploadView.as_view()),
+    path("expenses/attachments/<int:attachment_id>/", expense_views.ExpenseAttachmentDeleteView.as_view()),
 ] + router.urls

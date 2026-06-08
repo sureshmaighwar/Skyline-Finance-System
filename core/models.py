@@ -550,3 +550,224 @@ class SubTransaction(models.Model):
             models.Index(fields=["parent_transaction_log"], name="subtxn_parent_idx"),
             models.Index(fields=["split_date"], name="subtxn_split_date_idx"),
         ]
+
+
+class ExpensePaymentAccount(models.Model):
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=255)
+    currency = models.ForeignKey(
+        Currency,
+        models.PROTECT,
+        related_name="expense_payment_accounts",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expense_payment_accounts_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expense_payment_accounts_updated",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_expense_payment_account"
+        ordering = ["code"]
+
+
+class ExpenseCategory(models.Model):
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=255)
+    parent = models.ForeignKey(
+        "self",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="children",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expense_categories_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expense_categories_updated",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_expense_category"
+        ordering = ["code"]
+
+
+class ExpenseTaxRate(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    rate_percent = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0"))
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_expense_tax_rate"
+        ordering = ["name"]
+
+
+class ExpensePaymentMethod(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_expense_payment_method"
+        ordering = ["name"]
+
+
+class Expense(models.Model):
+    TAX_EXCLUSIVE = "exclusive"
+    TAX_INCLUSIVE = "inclusive"
+    TAX_OUT_OF_SCOPE = "out_of_scope"
+    TAX_MODE_CHOICES = (
+        (TAX_EXCLUSIVE, "Exclusive of Tax"),
+        (TAX_INCLUSIVE, "Inclusive of Tax"),
+        (TAX_OUT_OF_SCOPE, "Out of Scope of Tax"),
+    )
+
+    ref_no = models.PositiveIntegerField(unique=True)
+    payee_room = models.ForeignKey(
+        Room,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expenses_as_payee",
+        db_constraint=False,
+    )
+    payment_account = models.ForeignKey(
+        ExpensePaymentAccount,
+        models.PROTECT,
+        related_name="expenses",
+    )
+    payment_date = models.DateField()
+    payment_method = models.ForeignKey(
+        ExpensePaymentMethod,
+        models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="expenses",
+    )
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="expenses")
+    tax_mode = models.CharField(max_length=20, choices=TAX_MODE_CHOICES, default=TAX_EXCLUSIVE)
+    memo = models.TextField(blank=True)
+    subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    tax_total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    total_egp = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expenses_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expenses_updated",
+        db_constraint=False,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_expense"
+        indexes = [
+            models.Index(fields=["payment_date"], name="expense_payment_date_idx"),
+            models.Index(fields=["ref_no"], name="expense_ref_no_idx"),
+        ]
+
+
+class ExpenseLine(models.Model):
+    expense = models.ForeignKey(Expense, models.CASCADE, related_name="lines")
+    category = models.ForeignKey(
+        ExpenseCategory,
+        models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="expense_lines",
+    )
+    description = models.CharField(max_length=500, blank=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    tax_rate = models.ForeignKey(
+        ExpenseTaxRate,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expense_lines",
+    )
+    tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    billable = models.BooleanField(default=False)
+    project_room = models.ForeignKey(
+        Room,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expense_lines_as_project",
+        db_constraint=False,
+    )
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        managed = True
+        db_table = "core_expense_line"
+        ordering = ["sort_order", "id"]
+
+
+def expense_attachment_upload_to(instance: "ExpenseAttachment", filename: str) -> str:
+    return f"expense_attachments/{instance.expense_id}/{filename}"
+
+
+class ExpenseAttachment(models.Model):
+    expense = models.ForeignKey(Expense, models.CASCADE, related_name="attachments")
+    file = models.FileField(upload_to=expense_attachment_upload_to)
+    original_name = models.CharField(max_length=255)
+    size_bytes = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="expense_attachments_uploaded",
+        db_constraint=False,
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_expense_attachment"

@@ -186,7 +186,12 @@ else:
     SECURE_SSL_REDIRECT = False
     SECURE_HSTS_SECONDS = 0
 
-DATA_UPLOAD_MAX_MEMORY_SIZE = min(int(os.environ.get("DATA_UPLOAD_MAX_MEMORY_SIZE", str(1_048_576))), 10_485_760)
+DATA_UPLOAD_MAX_MEMORY_SIZE = min(int(os.environ.get("DATA_UPLOAD_MAX_MEMORY_SIZE", str(20 * 1024 * 1024))), 20 * 1024 * 1024)
+FILE_UPLOAD_MAX_MEMORY_SIZE = DATA_UPLOAD_MAX_MEMORY_SIZE
+
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "var" / "media"
+MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
 REPORT_COLUMN_PREFS_DIR = BASE_DIR / "var" / "report_column_prefs"
 REPORT_COLUMN_PREFS_DIR.mkdir(parents=True, exist_ok=True)
