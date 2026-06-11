@@ -1,0 +1,167 @@
+import api from "../api";
+import { apiData } from "../envelope";
+import { downloadBlob } from "./utils";
+
+export type BankAccountRow = {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  account_type: string;
+  account_type_label: string;
+  detail_type: string;
+  detail_type_label: string;
+  parent_id: number | null;
+  parent_label: string | null;
+  is_subaccount: boolean;
+  currency_id: number;
+  currency_code: string;
+  starting_balance: string;
+  balance_as_of_date: string | null;
+  receptionist_register: boolean;
+  is_active: boolean;
+  quickbooks_balance: string;
+  bank_balance: string;
+};
+
+export type RegisterEntryRow = {
+  id: number | string;
+  source: "manual" | "receptionist";
+  editable?: boolean;
+  entry_date: string;
+  recorded_at: string | null;
+  transaction_type: string;
+  transaction_type_id?: number | null;
+  name: string;
+  unit_room_id?: number | null;
+  unit_label?: string;
+  memo: string;
+  category_id?: number | null;
+  category_label: string;
+  product_service_id?: number | null;
+  product_service_label: string;
+  side?: string;
+  debit: string;
+  credit: string;
+  amount: string;
+  balance: string | null;
+};
+
+export type RegisterResponse = {
+  starting_balance: string;
+  ending_balance: string;
+  count: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  results: RegisterEntryRow[];
+};
+
+export type PaginatedBankAccounts = {
+  count: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  results: BankAccountRow[];
+};
+
+export async function fetchBankAccounts(params: Record<string, string | number | undefined>): Promise<PaginatedBankAccounts> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== "") qs.set(k, String(v));
+  });
+  const q = qs.toString();
+  return apiData(await api.get(q ? `/api/bank-accounts/?${q}` : "/api/bank-accounts/"));
+}
+
+export async function fetchBankAccount(
+  id: number,
+  params?: Record<string, string | number | undefined>,
+): Promise<BankAccountRow> {
+  const qs = new URLSearchParams();
+  Object.entries(params ?? {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== "") qs.set(k, String(v));
+  });
+  const q = qs.toString();
+  return apiData(await api.get(q ? `/api/bank-accounts/${id}/?${q}` : `/api/bank-accounts/${id}/`));
+}
+
+export async function fetchRegister(accountId: number, params: Record<string, string | number | undefined>): Promise<RegisterResponse> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== "") qs.set(k, String(v));
+  });
+  const q = qs.toString();
+  return apiData(await api.get(q ? `/api/bank-accounts/${accountId}/register/?${q}` : `/api/bank-accounts/${accountId}/register/`));
+}
+
+export type RegisterEntryPayload = {
+  entry_date: string;
+  transaction_type_id: number;
+  unit_room_id?: number | null;
+  unit_label?: string | null;
+  memo?: string;
+  category_id?: number | null;
+  chart_account_id?: number | null;
+  side: "debit" | "credit";
+  amount: string;
+  product_service_id?: number | null;
+};
+
+export async function updateRegisterEntry(accountId: number, entryId: number, payload: RegisterEntryPayload) {
+  return apiData(await api.put(`/api/bank-accounts/${accountId}/register/${entryId}/`, payload));
+}
+
+export async function deleteRegisterEntry(accountId: number, entryId: number) {
+  return apiData(await api.delete(`/api/bank-accounts/${accountId}/register/${entryId}/`));
+}
+
+export async function deleteBankAccount(id: number) {
+  return apiData(await api.delete(`/api/bank-accounts/${id}/`));
+}
+
+export async function exportBankAccountsCsv(params: Record<string, string | undefined>) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v) qs.set(k, v);
+  });
+  const q = qs.toString();
+  try {
+    const res = await api.get(`/api/bank-accounts/export.csv${q ? `?${q}` : ""}`, { responseType: "blob" });
+    downloadBlob(res.data as Blob, `bank-accounts-${new Date().toISOString().slice(0, 10)}.csv`);
+    return;
+  } catch {
+    /* fallback: client-side export from list API */
+  }
+  const data = await fetchBankAccounts({ ...params, page: 1, limit: 500 });
+  const header = ["Code", "Name", "Account Type", "Currency", "QB Balance", "Bank Balance", "Active"];
+  const lines = data.results.map((r) =>
+    [
+      r.code,
+      `"${r.name.replace(/"/g, '""')}"`,
+      r.account_type_label || r.account_type,
+      r.currency_code,
+      r.quickbooks_balance,
+      r.bank_balance,
+      r.is_active ? "Active" : "Inactive",
+    ].join(","),
+  );
+  const csv = [header.join(","), ...lines].join("\n");
+  downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `bank-accounts-${new Date().toISOString().slice(0, 10)}.csv`);
+}
+
+export async function exportRegisterCsv(accountId: number, params: Record<string, string | undefined>) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v) qs.set(k, v);
+  });
+  const q = qs.toString();
+  const res = await api.get(`/api/bank-accounts/${accountId}/register/export.csv${q ? `?${q}` : ""}`, { responseType: "blob" });
+  downloadBlob(res.data as Blob, `register-${accountId}.csv`);
+}
+
+export function formatBankMoney(value: string | number, currency = "EGP"): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return new Intl.NumberFormat("en-EG", { style: "currency", currency, minimumFractionDigits: 2 }).format(n);
+}

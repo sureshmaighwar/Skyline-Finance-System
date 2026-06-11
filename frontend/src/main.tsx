@@ -6,6 +6,7 @@ import { Toaster } from "sonner";
 import App from "./App";
 import "./styles.css";
 import "./styles/quickbooks-expenses.css";
+import "./styles/quickbooks-bank.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

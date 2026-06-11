@@ -1,8 +1,9 @@
 import { ExpenseMasterPanel, MasterStatusBadge } from "../components/expenses/ExpenseMasterPanel";
 
-export default function ExpenseTaxRatesPage() {
+export default function ExpenseTaxRatesPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <ExpenseMasterPanel
+      embedded={embedded}
       title="Tax Rates"
       subtitle="Sales tax rates for expense line items."
       apiPath="tax-rates"

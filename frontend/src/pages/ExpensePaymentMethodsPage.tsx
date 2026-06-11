@@ -1,8 +1,9 @@
 import { ExpenseMasterPanel, MasterStatusBadge } from "../components/expenses/ExpenseMasterPanel";
 
-export default function ExpensePaymentMethodsPage() {
+export default function ExpensePaymentMethodsPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <ExpenseMasterPanel
+      embedded={embedded}
       title="Payment Methods"
       subtitle="How expenses were paid — cash, card, cheque, etc."
       apiPath="payment-methods"

@@ -179,7 +179,66 @@ QuickBooks-style expense transactions — money already paid from a payment acco
 | Tax rates | `/api/expenses/tax-rates/` |
 | Payment methods | `/api/expenses/payment-methods/` |
 
-**Create body (summary):**
+### Bank accounts & register
+
+| Resource | Base path |
+|----------|-----------|
+| Bank accounts | `/api/bank-accounts/` |
+| Bank accounts CSV export | `/api/bank-accounts/export.csv` |
+| Account register | `/api/bank-accounts/{id}/register/` |
+| Register CSV export | `/api/bank-accounts/{id}/register/export.csv` |
+| Transaction types (register) | `/api/bank-register/transaction-types/` |
+| Product/service (register) | `/api/bank-register/product-services/` |
+
+Register list merges manual entries with receptionist clearance rows when `receptionist_register=true` on the account (seed account `11107`).
+
+**Bank account list query params:** `include_balance` (default `true`). Set `include_balance=false` for fast dropdown/chart loads without balance computation. `search`, `account_type`, `is_active`, `ordering`, `page`, `limit`.
+
+**Register entry POST body:**
+
+```json
+{
+  "entry_date": "2026-05-20",
+  "transaction_type_id": 1,
+  "unit_room_id": 8,
+  "unit_label": "",
+  "memo": "دفع نقدي",
+  "chart_account_id": 3,
+  "category_id": null,
+  "side": "debit",
+  "amount": "800.00",
+  "product_service_id": 1
+}
+```
+
+**Register entry fields:** `chart_account_id` preferred over legacy `category_id`. `unit_label` for static rental units (no room id). `name` is derived as `Cash customer EGP: {unit}` when a unit is selected.
+
+### Accounting documents
+
+| Resource | Base path |
+|----------|-----------|
+| Journal entries | `/api/journal-entries/` |
+| Next journal number | `/api/journal-entries/next-number/` |
+| Journal CSV import | `POST /api/journal-entries/import/` |
+| Transfers | `/api/transfers/` |
+| Suppliers | `/api/suppliers/` |
+| Supplier dropdown | `/api/suppliers/dropdown/` |
+| Supplier CSV export | `/api/suppliers/export.csv` |
+| Customers | `/api/customers/` |
+| Bill payment terms | `/api/bill-payment-terms/` |
+| Bills | `/api/bills/` |
+| Pay bills (list/create) | `/api/pay-bills/` |
+| Pay bills summary | `/api/pay-bills/summary/` |
+
+Journal entries **post to bank register** on save (one `BankRegisterEntry` per line, `source_type=journal`). Transfers create paired credit/debit register rows. Bill payments debit the payment account and reduce bill `balance_due`.
+
+**Bill payment terms** (`/api/bill-payment-terms/`): `name`, `days` (0 = due on receipt), `is_active`. Seeded: Due on receipt, Net 15/30/60.
+
+**Pay bills list** (`GET /api/pay-bills/`): requires `currency_id`. Returns rows with `supplier_label`, `ref_no`, `open_balance`, `payment` (default = balance), `status` (`open` | `overdue`), `due_date`, `bill_date`. Filters: `search`, `date_from`, `date_to`, `payment_account_id`, `ordering`, `page`, `limit`.
+
+**Bills** accept `payment_term_id` (alias for `term_id`). Bill lines support `line_memo` on category and item lines.
+
+**Expense line fields (updated):** `chart_account_id`, `line_memo` (replaces project column in UI).
 
 ```json
 {
@@ -208,7 +267,33 @@ QuickBooks-style expense transactions — money already paid from a payment acco
 
 **Tax modes:** `exclusive` (amount before VAT), `inclusive` (gross/receipt total), `out_of_scope` (no VAT).
 
+**Payment account (migration 0022):** `payment_account_id` on expenses now references **`core_bank_account`** (chart-of-accounts bank register), not the legacy `core_expense_payment_account` table. The API field name is unchanged; list/create/update payloads still use `payment_account_id`. Dropdowns should load from `/api/bank-accounts/?include_balance=false` for performance.
+
 **Ordering (list):** `payment_date`, `ref_no`, `total`, `created_at`, `payee_room__room_number` (prefix `-` for descending).
+
+### Unified tax flow (creation forms)
+
+Bill, Expense, and Journal Entry forms share the same client-side tax preview pattern. Shared frontend utilities:
+
+| Module | Role |
+|--------|------|
+| `frontend/src/lib/taxTotals.ts` | `buildTaxRatesById`, `computeBillLiveTotals`, `computeJournalTaxSummary` — live subtotal / tax / total |
+| `QbTaxModeSelect` | Tax mode dropdown (`exclusive`, `inclusive`, `out_of_scope`) with help text |
+| `QbDocumentTaxSummary` | Footer or sidebar breakdown (subtotal, sales tax, total, EGP equivalent) |
+
+**Preview vs authority:** Line grids update totals in real time on the client. On save, the **backend** recomputes amounts (`expense_services.compute_line_totals`, `accounting_docs_services` for bills). Treat API response totals as authoritative if preview and server differ (rounding).
+
+| Form | Tax control | Persisted to API | Live summary |
+|------|-------------|------------------|--------------|
+| **Expense** | Header `tax_mode` | Yes — `tax_mode` on create/update | `QbDocumentTaxSummary` (footer) |
+| **Bill** | Header `amounts_are` (`exclusive` \| `inclusive`) | Yes — `amounts_are`; per-line `tax_rate_id` | Sidebar **Balance due** includes tax via `computeBillLiveTotals` |
+| **Journal entry** | `tax_mode` in UI only | No header field — lines carry `tax_rate_id`; debits must equal credits | Informational **Implied total (with tax)**; does not affect journal balance |
+
+**Bill:** Category and item lines each support `tax_rate_id`. Item lines with zero `amount` derive amount from `qty × rate` in the live preview.
+
+**Journal entry:** Tax mode and per-line tax rates are for operator guidance and reporting context; posting still requires balanced debits and credits. Tax summary uses the non-zero side of each line (debit or credit).
+
+**Tests:** `frontend/src/lib/taxTotals.test.ts` (Vitest) covers exclusive/inclusive bill lines, item qty×rate, and journal debit tax derivation.
 
 ---
 

@@ -1,0 +1,144 @@
+.qb-page-compact.qb-expenses-root {
+  min-height: 0 !important;
+}
+
+.qb-register-inline-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--qb-border, #d4d7dc);
+}
+
+.qb-register-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--qb-border, #d4d7dc);
+  background: linear-gradient(90deg, rgba(224, 242, 254, 0.8) 0%, rgba(254, 243, 199, 0.35) 100%);
+}
+
+.qb-register-starting-balance {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  font-size: 0.875rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.qb-register-starting-balance__label {
+  background: #111827;
+  color: #fbbf24;
+  padding: 0.5rem 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.qb-register-starting-balance__value {
+  background: #1f2937;
+  color: #ffffff;
+  padding: 0.5rem 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.qb-register-table thead {
+  background: #e5e7eb;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.qb-register-table tbody tr:nth-child(even) {
+  background: #f9fafb;
+}
+
+.qb-register-table tbody tr:hover {
+  background: #eff6ff;
+}
+
+.qb-bank-choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 1rem;
+  border: 2px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #fff;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  cursor: pointer;
+  text-align: center;
+  min-height: 120px;
+}
+
+.qb-bank-choice-card:hover {
+  border-color: #0ea5e9;
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.15);
+}
+
+.qb-doc-line-table tbody tr:nth-child(even) {
+  background: #f9fafb;
+}
+
+.qb-doc-line-table tbody tr:hover {
+  background: #eff6ff;
+}
+
+@media (max-width: 640px) {
+  .qb-bank-choice-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .qb-print-register,
+  .qb-print-register *,
+  .qb-print-report,
+  .qb-print-report * {
+    visibility: visible;
+  }
+
+  .qb-print-register {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+
+  .qb-print-report {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 1rem;
+  }
+
+  .qb-print-register .qb-register-table,
+  .qb-print-report table {
+    font-size: 10px;
+  }
+
+  .qb-no-print {
+    display: none !important;
+  }
+
+  .qb-print-register .qb-register-starting-balance {
+    margin-bottom: 0.5rem;
+  }
+
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+}

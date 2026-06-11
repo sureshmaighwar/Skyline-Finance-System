@@ -193,13 +193,18 @@ def serialize_expense_list_row(expense: Expense) -> dict[str, Any]:
 
 def serialize_expense_detail(expense: Expense) -> dict[str, Any]:
     lines = []
-    for ln in expense.lines.select_related("category", "tax_rate", "project_room").all():
+    for ln in expense.lines.select_related("category", "chart_account", "tax_rate", "project_room").all():
         lines.append(
             {
                 "id": ln.id,
                 "category_id": ln.category_id,
                 "category_label": f"{ln.category.code} {ln.category.name}" if ln.category else "",
+                "chart_account_id": ln.chart_account_id,
+                "chart_account_label": (
+                    f"{ln.chart_account.code} {ln.chart_account.name}" if ln.chart_account else ""
+                ),
                 "description": ln.description,
+                "line_memo": ln.line_memo,
                 "amount": str(ln.amount),
                 "tax_rate_id": ln.tax_rate_id,
                 "tax_amount": str(ln.tax_amount),
@@ -286,7 +291,9 @@ def _sync_lines(expense: Expense, lines_payload: list[dict[str, Any]], tax_mode:
         ExpenseLine.objects.create(
             expense=expense,
             category_id=row.get("category_id") or None,
+            chart_account_id=row.get("chart_account_id") or None,
             description=(row.get("description") or "")[:500],
+            line_memo=(row.get("line_memo") or "")[:500],
             amount=_quantize_money(amount),
             tax_rate=tax_rate,
             tax_amount=tax_amount,
@@ -298,6 +305,10 @@ def _sync_lines(expense: Expense, lines_payload: list[dict[str, Any]], tax_mode:
 
 @transaction.atomic
 def create_expense(payload: dict[str, Any], user) -> dict[str, Any]:
+    from core.models import BankAccount
+
+    if not BankAccount.objects.filter(pk=payload["payment_account_id"]).exists():
+        raise ValueError("Payment account not found in chart of accounts.")
     currency = Currency.objects.get(pk=payload["currency_id"])
     lines = payload.get("lines") or [{}]
     totals = compute_expense_totals(lines, tax_mode=payload.get("tax_mode", Expense.TAX_EXCLUSIVE), currency=currency)

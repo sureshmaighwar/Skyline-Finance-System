@@ -5,6 +5,8 @@ from rest_framework.routers import DefaultRouter
 
 from core import views
 from core import expense_views
+from core import bank_views
+from core import accounting_docs_views
 
 router = DefaultRouter()
 router.register(r"config/currencies", views.CurrencyViewSet, basename="currencies")
@@ -13,6 +15,13 @@ router.register(r"expenses/payment-accounts", expense_views.ExpensePaymentAccoun
 router.register(r"expenses/categories", expense_views.ExpenseCategoryViewSet, basename="expense-categories")
 router.register(r"expenses/tax-rates", expense_views.ExpenseTaxRateViewSet, basename="expense-tax-rates")
 router.register(r"expenses/payment-methods", expense_views.ExpensePaymentMethodViewSet, basename="expense-payment-methods")
+router.register(r"bank-register/transaction-types", bank_views.BankTransactionTypeViewSet, basename="bank-transaction-types")
+router.register(r"bank-register/product-services", bank_views.BankProductServiceViewSet, basename="bank-product-services")
+router.register(
+    r"bill-payment-terms",
+    accounting_docs_views.BillPaymentTermViewSet,
+    basename="bill-payment-terms",
+)
 
 urlpatterns = [
     path("health/", views.HealthView.as_view()),
@@ -64,4 +73,32 @@ urlpatterns = [
     path("expenses/<int:expense_id>/listing-category/", expense_views.ExpenseListingCategoryView.as_view()),
     path("expenses/<int:expense_id>/attachments/", expense_views.ExpenseAttachmentUploadView.as_view()),
     path("expenses/attachments/<int:attachment_id>/", expense_views.ExpenseAttachmentDeleteView.as_view()),
+    path("bank-accounts/export.csv", bank_views.BankAccountExportCsvView.as_view()),
+    path("bank-accounts/", bank_views.BankAccountListCreateView.as_view()),
+    path("bank-accounts/<int:account_id>/", bank_views.BankAccountDetailView.as_view()),
+    path("bank-accounts/<int:account_id>/register/", bank_views.BankAccountRegisterView.as_view()),
+    path(
+        "bank-accounts/<int:account_id>/register/<int:entry_id>/",
+        bank_views.BankAccountRegisterEntryDetailView.as_view(),
+    ),
+    path("bank-accounts/<int:account_id>/register/export.csv", bank_views.BankAccountRegisterExportCsvView.as_view()),
+    path("journal-entries/", accounting_docs_views.JournalEntryListCreateView.as_view()),
+    path("journal-entries/next-number/", accounting_docs_views.JournalEntryNextNumberView.as_view()),
+    path("journal-entries/import/", accounting_docs_views.JournalEntryImportView.as_view()),
+    path("journal-entries/export.csv", accounting_docs_views.JournalEntryExportCsvView.as_view()),
+    path("journal-entries/<int:entry_id>/", accounting_docs_views.JournalEntryDetailView.as_view()),
+    path("transfers/", accounting_docs_views.BankTransferListCreateView.as_view()),
+    path("transfers/<int:transfer_id>/", accounting_docs_views.BankTransferDetailView.as_view()),
+    path("suppliers/", accounting_docs_views.SupplierListCreateView.as_view()),
+    path("suppliers/dropdown/", accounting_docs_views.SupplierDropdownView.as_view()),
+    path("suppliers/export.csv", accounting_docs_views.SupplierExportCsvView.as_view()),
+    path("suppliers/<int:supplier_id>/", accounting_docs_views.SupplierDetailView.as_view()),
+    path("suppliers/<int:supplier_id>/attachments/", accounting_docs_views.SupplierAttachmentUploadView.as_view()),
+    path("suppliers/attachments/<int:attachment_id>/", accounting_docs_views.SupplierAttachmentDeleteView.as_view()),
+    path("customers/", accounting_docs_views.CustomerListCreateView.as_view()),
+    path("customers/<int:customer_id>/", accounting_docs_views.CustomerDetailView.as_view()),
+    path("bills/", accounting_docs_views.BillListCreateView.as_view()),
+    path("bills/<int:bill_id>/", accounting_docs_views.BillDetailView.as_view()),
+    path("pay-bills/", accounting_docs_views.PayBillsView.as_view()),
+    path("pay-bills/summary/", accounting_docs_views.PayBillsSummaryView.as_view()),
 ] + router.urls

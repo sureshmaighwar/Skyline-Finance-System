@@ -14,8 +14,12 @@ import {
   formatExpenseMoney,
   stripAmountCommas,
 } from "../lib/expenses";
+import { buildTaxRatesById } from "../lib/taxTotals";
+import { QbDocumentTaxSummary } from "../components/accounting/qb/QbDocumentTaxSummary";
+import { QbChartAccountSelect } from "../components/bank/QbChartAccountSelect";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { ExpenseLineGrid } from "../components/expenses/ExpenseLineGrid";
+import { useChartAccountOptions } from "../lib/useChartAccountOptions";
 import {
   QbAttachmentZone,
   QbCard,
@@ -72,19 +76,7 @@ export default function ExpenseFormPage() {
     },
   });
 
-  const accountsQuery = useQuery({
-    queryKey: ["expense-payment-accounts", "active"],
-    queryFn: async () =>
-      apiData<{ id: number; code: string; name: string; currency_id: number; currency_code: string; conversion_rate_to_egp?: string }[]>(
-        await api.get(`/api/expenses/payment-accounts/${ACTIVE_QUERY}`),
-      ),
-  });
-
-  const categoriesQuery = useQuery({
-    queryKey: ["expense-categories", "active"],
-    queryFn: async () =>
-      apiData<{ id: number; code: string; name: string }[]>(await api.get(`/api/expenses/categories/${ACTIVE_QUERY}`)),
-  });
+  const chartAccounts = useChartAccountOptions();
 
   const taxRatesQuery = useQuery({
     queryKey: ["expense-tax-rates", "active"],
@@ -116,6 +108,8 @@ export default function ExpenseFormPage() {
       (d.lines.length ? d.lines : [emptyLine()]).map((ln) => ({
         ...ln,
         id: asDuplicate ? undefined : ln.id,
+        chart_account_id: ln.chart_account_id ?? ln.category_id ?? null,
+        line_memo: ln.line_memo ?? "",
       })),
     );
     setAttachments(asDuplicate ? [] : d.attachments);
@@ -137,31 +131,16 @@ export default function ExpenseFormPage() {
   }, [duplicateQuery.data, isNew, duplicateFromId, hydratedFrom]);
 
   useEffect(() => {
-    if (isNew && accountsQuery.data?.length && !paymentAccountId && !duplicateFromId) {
-      const preferred = accountsQuery.data.find((a) => a.code === "11107") ?? accountsQuery.data[0];
+    if (isNew && chartAccounts.rows.length && !paymentAccountId && !duplicateFromId) {
+      const preferred = chartAccounts.rows.find((a) => a.code === "11107") ?? chartAccounts.rows[0];
       setPaymentAccountId(String(preferred.id));
       setCurrencyId(String(preferred.currency_id));
     }
-  }, [isNew, accountsQuery.data, paymentAccountId, duplicateFromId]);
+  }, [isNew, chartAccounts.rows, paymentAccountId, duplicateFromId]);
 
   const roomOptions = useMemo(
     () => (roomsQuery.data ?? []).map((r) => ({ value: String(r.id), label: r.label, subLabel: "Room" })),
     [roomsQuery.data],
-  );
-
-  const accountOptions = useMemo(
-    () =>
-      (accountsQuery.data ?? []).map((a) => ({
-        value: String(a.id),
-        label: `${a.code} ${a.name}`,
-        subLabel: a.currency_code,
-      })),
-    [accountsQuery.data],
-  );
-
-  const categoryOptions = useMemo(
-    () => (categoriesQuery.data ?? []).map((c) => ({ value: String(c.id), label: `${c.code} ${c.name}`, subLabel: "Expense" })),
-    [categoriesQuery.data],
   );
 
   const taxOptions = useMemo(
@@ -179,13 +158,7 @@ export default function ExpenseFormPage() {
     currenciesQuery.data?.find((c) => String(c.id) === currencyId)?.conversion_rate_to_egp ?? "1",
   );
 
-  const taxRatesById = useMemo(() => {
-    const map: Record<number, string> = {};
-    for (const t of taxRatesQuery.data ?? []) {
-      map[t.id] = t.rate_percent;
-    }
-    return map;
-  }, [taxRatesQuery.data]);
+  const taxRatesById = useMemo(() => buildTaxRatesById(taxRatesQuery.data ?? []), [taxRatesQuery.data]);
 
   const liveTotals = useMemo(
     () => computeExpenseLiveTotals(lines, taxMode, taxRatesById, conversionRateToEgp, currencyCode),
@@ -202,8 +175,8 @@ export default function ExpenseFormPage() {
     } else if (!paymentAccountId) {
       errors.paymentAccount = true;
       message = "Payment account is required.";
-    } else if (!lines.some((ln) => ln.category_id)) {
-      errors.categoryLines = lines.map((ln, i) => i).filter((i) => !lines[i].category_id);
+    } else if (!lines.some((ln) => ln.chart_account_id || ln.category_id)) {
+      errors.categoryLines = lines.map((ln, i) => i).filter((i) => !lines[i].chart_account_id && !lines[i].category_id);
       message = "At least one category is required.";
     } else if (!lines.some((ln) => Number.parseFloat(stripAmountCommas(ln.amount)) > 0)) {
       message = "At least one line must have an amount greater than zero.";
@@ -227,12 +200,14 @@ export default function ExpenseFormPage() {
     tax_mode: taxMode,
     memo,
     lines: lines.map((ln, index) => ({
-      category_id: ln.category_id,
+      category_id: ln.chart_account_id ?? ln.category_id,
+      chart_account_id: ln.chart_account_id ?? ln.category_id,
       description: ln.description,
       amount: stripAmountCommas(ln.amount) || "0",
       tax_rate_id: taxMode === "out_of_scope" ? null : ln.tax_rate_id,
       billable: ln.billable,
-      project_room_id: ln.project_room_id,
+      line_memo: ln.line_memo ?? "",
+      project_room_id: null,
       sort_order: index,
       ...(ln.id && !isNew ? { id: ln.id } : {}),
     })),
@@ -248,7 +223,7 @@ export default function ExpenseFormPage() {
     setFieldErrors({});
     setPaymentDate(deskTodayIso());
     setHydratedFrom(null);
-    const preferred = accountsQuery.data?.find((a) => a.code === "11107") ?? accountsQuery.data?.[0];
+    const preferred = chartAccounts.rows.find((a) => a.code === "11107") ?? chartAccounts.rows[0];
     if (preferred) {
       setPaymentAccountId(String(preferred.id));
       setCurrencyId(String(preferred.currency_id));
@@ -371,21 +346,20 @@ export default function ExpenseFormPage() {
               }}
               error={fieldErrors.payee}
             />
-            <div>
-              <QbSearchableSelect
-                label="Payment account *"
-                value={paymentAccountId}
-                options={accountOptions}
-                onChange={(v) => {
-                  setPaymentAccountId(v);
-                  if (v) setFieldErrors((prev) => ({ ...prev, paymentAccount: false }));
-                  const acct = accountsQuery.data?.find((a) => String(a.id) === v);
-                  if (acct) setCurrencyId(String(acct.currency_id));
-                }}
-                error={fieldErrors.paymentAccount}
-              />
-              <p className="mt-1 text-xs text-slate-400">Balance — display only</p>
-            </div>
+            <QbChartAccountSelect
+              label="Payment account *"
+              value={paymentAccountId}
+              options={chartAccounts.options}
+              isLoading={chartAccounts.isLoading}
+              isError={chartAccounts.isError}
+              onChange={(v) => {
+                setPaymentAccountId(v);
+                if (v) setFieldErrors((prev) => ({ ...prev, paymentAccount: false }));
+                const acct = chartAccounts.byId.get(v);
+                if (acct) setCurrencyId(String(acct.currency_id));
+              }}
+              error={fieldErrors.paymentAccount}
+            />
             <QbDatePicker label="Payment date" value={paymentDate} onChange={setPaymentDate} />
             <QbSearchableSelect label="Payment method" value={paymentMethodId} options={methodOptions} onChange={setPaymentMethodId} />
             <div>
@@ -407,9 +381,10 @@ export default function ExpenseFormPage() {
               currencyCode={currencyCode}
               taxMode={taxMode}
               onTaxModeChange={setTaxMode}
-              categoryOptions={categoryOptions}
               taxOptions={taxOptions}
-              roomOptions={roomOptions}
+              categoryOptions={chartAccounts.options}
+              categoryOptionsLoading={chartAccounts.isLoading}
+              categoryOptionsError={chartAccounts.isError}
               onUpdateLine={updateLine}
               onAddLine={addLine}
               onCopyLine={copyLine}
@@ -419,22 +394,7 @@ export default function ExpenseFormPage() {
             />
           </div>
 
-          <div className="mt-4 rounded border border-[var(--qb-border)] bg-slate-50 px-4 py-3 text-sm">
-            <div className="flex flex-wrap justify-end gap-x-8 gap-y-1">
-              <span>
-                Subtotal: <strong>{formatExpenseMoney(liveTotals.subtotal, currencyCode)}</strong>
-              </span>
-              <span>
-                Sales tax: <strong>{formatExpenseMoney(liveTotals.taxTotal, currencyCode)}</strong>
-              </span>
-              <span>
-                Total: <strong>{formatExpenseMoney(liveTotals.total, currencyCode)}</strong>
-              </span>
-              <span className="text-slate-600">
-                Total EGP: <strong>{formatExpenseMoney(liveTotals.totalEgp, "EGP")}</strong>
-              </span>
-            </div>
-          </div>
+          <QbDocumentTaxSummary {...liveTotals} currencyCode={currencyCode} />
 
           <div className="qb-section-divider">
             <h3 className="mb-4 text-sm font-semibold text-slate-800">Memo &amp; attachments</h3>

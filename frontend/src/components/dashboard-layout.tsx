@@ -1,6 +1,23 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { BriefcaseBusiness, ChevronLeft, Coins, CreditCard, Crown, LayoutDashboard, LogOut, Menu, ReceiptText, ShieldUser, Users, Wallet, FolderTree, Landmark, Percent } from "lucide-react";
+import {
+  ArrowLeftRight,
+  BookOpen,
+  BriefcaseBusiness,
+  ChevronLeft,
+  CreditCard,
+  Crown,
+  FileText,
+  FolderTree,
+  Landmark,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  ReceiptText,
+  ShieldUser,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 import api from "../api";
@@ -20,23 +37,19 @@ const roleNav: Record<AppRole, NavItem[]> = {
     { label: "Payment Transactions", href: "/dashboard/receptionist/payments", icon: CreditCard },
   ],
   accounting_team: [
-    { label: "Transactions", href: "/dashboard/accounting-team", icon: CreditCard },
+    { label: "Chart of Account", href: "/dashboard/accounting-team/chart-of-accounts", icon: BookOpen },
+    { label: "Bank Accounts", href: "/dashboard/accounting-team/bank-accounts", icon: Landmark },
     { label: "Expenses", href: "/dashboard/accounting-team/expenses", icon: Wallet },
-    { label: "Expense Categories", href: "/dashboard/accounting-team/expense-categories", icon: FolderTree },
-    { label: "Payment Accounts", href: "/dashboard/accounting-team/expense-payment-accounts", icon: Landmark },
-    { label: "Tax Rates", href: "/dashboard/accounting-team/expense-tax-rates", icon: Percent },
-    { label: "Payment Methods", href: "/dashboard/accounting-team/expense-payment-methods", icon: CreditCard },
-    { label: "Currencies", href: "/dashboard/accounting-team/currencies", icon: Coins },
+    { label: "Journal Entry", href: "/dashboard/accounting-team/journal-entries", icon: FileText },
+    { label: "Transfer", href: "/dashboard/accounting-team/transfers", icon: ArrowLeftRight },
+    { label: "Suppliers", href: "/dashboard/accounting-team/suppliers", icon: Users },
+    { label: "Bills", href: "/dashboard/accounting-team/bills", icon: ReceiptText },
+    { label: "Pay Bills", href: "/dashboard/accounting-team/pay-bills", icon: Wallet },
+    { label: "Dropdown Setup", href: "/dashboard/accounting-team/dropdown-setup", icon: FolderTree },
   ],
-  accounting_head: [
-    { label: "Finance Control", href: "/dashboard/accounting-head", icon: BriefcaseBusiness },
-  ],
-  ceo: [
-    { label: "Executive Review", href: "/dashboard/ceo", icon: Crown },
-  ],
-  admin: [
-    { label: "User Management", href: "/dashboard/admin/users", icon: Users },
-  ],
+  accounting_head: [{ label: "Finance Control", href: "/dashboard/accounting-head", icon: BriefcaseBusiness }],
+  ceo: [{ label: "Executive Review", href: "/dashboard/ceo", icon: Crown }],
+  admin: [{ label: "User Management", href: "/dashboard/admin/users", icon: Users }],
 };
 
 type ContentWidth = "default" | "wide" | "full";
@@ -196,14 +209,7 @@ export function DashboardLayout({
             </div>
           </header>
 
-          <div
-            className={cn(
-              "mx-auto w-full min-w-0 px-4 py-4 sm:px-6 sm:py-6 lg:px-8",
-              contentWidthClass(contentWidth),
-            )}
-          >
-            {children}
-          </div>
+          <div className={cn("mx-auto w-full min-w-0 px-4 py-4 sm:px-6 sm:py-6 lg:px-8", contentWidthClass(contentWidth))}>{children}</div>
         </main>
       </div>
     </div>

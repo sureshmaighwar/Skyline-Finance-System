@@ -37,6 +37,8 @@ type ExpenseMasterPanelProps = {
   title: string;
   subtitle: string;
   apiPath: string;
+  apiBase?: string;
+  embedded?: boolean;
   fields: FieldDef[];
   columns: ColumnDef[];
   defaultRow: Record<string, unknown>;
@@ -49,6 +51,8 @@ export function ExpenseMasterPanel({
   title,
   subtitle,
   apiPath,
+  apiBase = "/api/expenses",
+  embedded = false,
   fields,
   columns,
   defaultRow,
@@ -77,7 +81,7 @@ export function ExpenseMasterPanel({
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (statusFilter) params.set("is_active", statusFilter);
       const q = params.toString();
-      const url = q ? `/api/expenses/${apiPath}/?${q}` : `/api/expenses/${apiPath}/`;
+      const url = q ? `${apiBase}/${apiPath}/?${q}` : `${apiBase}/${apiPath}/`;
       return apiData<Record<string, unknown>[]>(await api.get(url));
     },
   });
@@ -86,9 +90,9 @@ export function ExpenseMasterPanel({
     mutationFn: async () => {
       const payload = { ...form };
       if (editing?.id) {
-        return apiData(await api.put(`/api/expenses/${apiPath}/${editing.id}/`, payload));
+        return apiData(await api.put(`${apiBase}/${apiPath}/${editing.id}/`, payload));
       }
-      return apiData(await api.post(`/api/expenses/${apiPath}/`, payload));
+      return apiData(await api.post(`${apiBase}/${apiPath}/`, payload));
     },
     onSuccess: () => {
       toast.success(editing ? "Updated." : "Created.");
@@ -102,7 +106,7 @@ export function ExpenseMasterPanel({
 
   const deleteMutation = useMutation({
     mutationFn: async (ids: number[]) => {
-      await Promise.all(ids.map((id) => api.delete(`/api/expenses/${apiPath}/${id}/`)));
+      await Promise.all(ids.map((id) => api.delete(`${apiBase}/${apiPath}/${id}/`)));
     },
     onSuccess: (_data, ids) => {
       toast.success(ids.length === 1 ? "Deleted." : `Deleted ${ids.length} records.`);
@@ -230,143 +234,148 @@ export function ExpenseMasterPanel({
 
   const deleting = deleteMutation.isPending;
 
-  return (
-    <DashboardLayout role="accounting_team" contentWidth="wide" title={title} subtitle={subtitle}>
-      <QbPageShell
-        title={title}
-        actions={
-          <button
-            type="button"
-            onClick={openCreate}
-            className="qb-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:shadow-md"
-          >
-            <Plus className="h-4 w-4" />
-            New
-          </button>
-        }
-      >
-        <QbCard className={selected.length > 0 ? "overflow-visible" : "overflow-hidden"}>
-          <QbMasterToolbar
-            search={search}
-            onSearchChange={setSearch}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
-            recordCount={rows.length}
-            loading={listQuery.isLoading}
-          />
+  const newButton = (
+    <button
+      type="button"
+      onClick={openCreate}
+      className="qb-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:shadow-md"
+    >
+      <Plus className="h-4 w-4" />
+      New
+    </button>
+  );
 
-          {selected.length > 0 ? (
-            <QbBatchBar
-              label={`${selected.length} selected`}
-              onDelete={() => setDeleteState({ rows: selectedRows })}
-              onClearSelection={() => setSelected([])}
-              deleting={deleting}
-            />
-          ) : null}
+  const tableCard = (
+    <QbCard className={selected.length > 0 ? "overflow-visible" : "overflow-hidden"}>
+      <QbMasterToolbar
+        search={search}
+        onSearchChange={setSearch}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        recordCount={rows.length}
+        loading={listQuery.isLoading}
+      />
 
-          <div className="overflow-x-auto">
-            <table className="qb-master-table min-w-full text-left text-sm">
-              <thead className="text-[11px] uppercase tracking-wide">
-                <tr>
-                  <th className="w-10 px-3 py-3">
+      {selected.length > 0 ? (
+        <QbBatchBar
+          label={`${selected.length} selected`}
+          onDelete={() => setDeleteState({ rows: selectedRows })}
+          onClearSelection={() => setSelected([])}
+          deleting={deleting}
+        />
+      ) : null}
+
+      <div className="overflow-x-auto">
+        <table className="qb-master-table min-w-full text-left text-sm">
+          <thead className="text-[11px] uppercase tracking-wide">
+            <tr>
+              <th className="w-10 px-3 py-3">
+                <input
+                  type="checkbox"
+                  className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                  checked={sortedRows.length > 0 && selected.length === sortedRows.length}
+                  onChange={(e) => toggleSelectAll(e.target.checked)}
+                />
+              </th>
+              {columns.map((col) => (
+                <QbSortableHeader
+                  key={col.key}
+                  label={col.label}
+                  sortKey={col.sortable !== false ? col.key : undefined}
+                  activeSortKey={sortKey}
+                  sortDir={sortDir}
+                  onSort={handleSort}
+                  align={col.align}
+                />
+              ))}
+              <th className="px-4 py-3 font-semibold text-slate-500">ACTION</th>
+            </tr>
+          </thead>
+          <tbody>
+            {listQuery.isLoading ? (
+              Array.from({ length: 4 }).map((_, i) => (
+                <tr key={i} className="border-b border-slate-100">
+                  <td colSpan={columns.length + 2} className="px-4 py-4">
+                    <div className="h-4 animate-pulse rounded bg-slate-100" />
+                  </td>
+                </tr>
+              ))
+            ) : sortedRows.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length + 2} className="px-4 py-16 text-center">
+                  <FolderOpen className="mx-auto h-10 w-10 text-sky-300" />
+                  <p className="mt-3 text-base font-medium text-slate-700">No records found</p>
+                  <p className="mt-1 text-sm text-slate-500">Try adjusting filters or create your first record.</p>
+                  <button
+                    type="button"
+                    onClick={openCreate}
+                    className="qb-btn-primary mt-4 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Create first record
+                  </button>
+                </td>
+              </tr>
+            ) : (
+              sortedRows.map((row, index) => (
+                <tr
+                  key={String(row.id)}
+                  className={`border-b border-slate-100 transition hover:bg-sky-50/60 ${index % 2 === 1 ? "bg-slate-50/40" : "bg-white"}`}
+                >
+                  <td className="px-3 py-3">
                     <input
                       type="checkbox"
                       className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                      checked={sortedRows.length > 0 && selected.length === sortedRows.length}
-                      onChange={(e) => toggleSelectAll(e.target.checked)}
+                      checked={selected.includes(Number(row.id))}
+                      onChange={(e) => toggleRow(Number(row.id), e.target.checked)}
                     />
-                  </th>
+                  </td>
                   {columns.map((col) => (
-                    <QbSortableHeader
+                    <td
                       key={col.key}
-                      label={col.label}
-                      sortKey={col.sortable !== false ? col.key : undefined}
-                      activeSortKey={sortKey}
-                      sortDir={sortDir}
-                      onSort={handleSort}
-                      align={col.align}
-                    />
+                      className={`px-4 py-3 text-slate-700 ${col.align === "right" ? "text-right tabular-nums" : ""}`}
+                    >
+                      {col.render ? col.render(row) : String(row[col.key] ?? "—")}
+                    </td>
                   ))}
-                  <th className="px-4 py-3 font-semibold text-slate-500">ACTION</th>
-                </tr>
-              </thead>
-              <tbody>
-                {listQuery.isLoading ? (
-                  Array.from({ length: 4 }).map((_, i) => (
-                    <tr key={i} className="border-b border-slate-100">
-                      <td colSpan={columns.length + 2} className="px-4 py-4">
-                        <div className="h-4 animate-pulse rounded bg-slate-100" />
-                      </td>
-                    </tr>
-                  ))
-                ) : sortedRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={columns.length + 2} className="px-4 py-16 text-center">
-                      <FolderOpen className="mx-auto h-10 w-10 text-sky-300" />
-                      <p className="mt-3 text-base font-medium text-slate-700">No records found</p>
-                      <p className="mt-1 text-sm text-slate-500">Try adjusting filters or create your first record.</p>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <div className="qb-master-row-actions">
+                      <button type="button" title="Edit" onClick={() => openEdit(row)} className="qb-master-btn-edit">
+                        <Pencil className="h-3.5 w-3.5 shrink-0" />
+                        <span>Edit</span>
+                      </button>
                       <button
                         type="button"
-                        onClick={openCreate}
-                        className="qb-btn-primary mt-4 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold"
+                        title="Delete"
+                        onClick={() => setDeleteState({ rows: [row] })}
+                        className="qb-master-btn-delete"
                       >
-                        <Plus className="h-4 w-4" />
-                        Create first record
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Delete</span>
                       </button>
-                    </td>
-                  </tr>
-                ) : (
-                  sortedRows.map((row, index) => (
-                    <tr
-                      key={String(row.id)}
-                      className={`border-b border-slate-100 transition hover:bg-sky-50/60 ${index % 2 === 1 ? "bg-slate-50/40" : "bg-white"}`}
-                    >
-                      <td className="px-3 py-3">
-                        <input
-                          type="checkbox"
-                          className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                          checked={selected.includes(Number(row.id))}
-                          onChange={(e) => toggleRow(Number(row.id), e.target.checked)}
-                        />
-                      </td>
-                      {columns.map((col) => (
-                        <td
-                          key={col.key}
-                          className={`px-4 py-3 text-slate-700 ${col.align === "right" ? "text-right tabular-nums" : ""}`}
-                        >
-                          {col.render ? col.render(row) : String(row[col.key] ?? "—")}
-                        </td>
-                      ))}
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="qb-master-row-actions">
-                          <button
-                            type="button"
-                            title="Edit"
-                            onClick={() => openEdit(row)}
-                            className="qb-master-btn-edit"
-                          >
-                            <Pencil className="h-3.5 w-3.5 shrink-0" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            title="Delete"
-                            onClick={() => setDeleteState({ rows: [row] })}
-                            className="qb-master-btn-delete"
-                          >
-                            <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </QbCard>
-      </QbPageShell>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </QbCard>
+  );
+
+  const panelBody = (
+    <>
+      {embedded ? (
+        <div>
+          <div className="mb-3 flex justify-end">{newButton}</div>
+          {tableCard}
+        </div>
+      ) : (
+        <QbPageShell title={title} actions={newButton}>
+          {tableCard}
+        </QbPageShell>
+      )}
 
       <QbDrawer
         open={drawerOpen}
@@ -412,6 +421,16 @@ export function ExpenseMasterPanel({
         deleting={deleting}
         previewKeys={deletePreviewKeys}
       />
+    </>
+  );
+
+  if (embedded) {
+    return panelBody;
+  }
+
+  return (
+    <DashboardLayout role="accounting_team" contentWidth="wide" title={title} subtitle={subtitle}>
+      {panelBody}
     </DashboardLayout>
   );
 }

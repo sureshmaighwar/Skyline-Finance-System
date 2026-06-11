@@ -1,0 +1,145 @@
+import { useEffect, useMemo, useState } from "react";
+import { Columns3, Download, Printer } from "lucide-react";
+
+export type RegisterColumnId =
+  | "recorded_at"
+  | "name"
+  | "memo"
+  | "category"
+  | "product"
+  | "source"
+  | "debit"
+  | "credit"
+  | "amount"
+  | "balance";
+
+const ALL_COLUMNS: { id: RegisterColumnId; label: string; default: boolean }[] = [
+  { id: "recorded_at", label: "Recorded At", default: true },
+  { id: "name", label: "Name", default: true },
+  { id: "memo", label: "Memo", default: true },
+  { id: "category", label: "Category", default: true },
+  { id: "product", label: "Product/Service", default: true },
+  { id: "source", label: "Source", default: true },
+  { id: "debit", label: "Debit", default: true },
+  { id: "credit", label: "Credit", default: true },
+  { id: "amount", label: "Amount", default: true },
+  { id: "balance", label: "Balance", default: true },
+];
+
+const STORAGE_KEY = "skyline_bank_register_columns";
+
+function loadVisibleColumns(): Set<RegisterColumnId> {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as RegisterColumnId[];
+      return new Set(parsed);
+    }
+  } catch {
+    /* ignore */
+  }
+  return new Set(ALL_COLUMNS.filter((c) => c.default).map((c) => c.id));
+}
+
+type BankRegisterToolbarProps = {
+  search: string;
+  onSearchChange: (v: string) => void;
+  dateFrom: string;
+  dateTo: string;
+  onDateFromChange: (v: string) => void;
+  onDateToChange: (v: string) => void;
+  onExport: () => void;
+  onPrint: () => void;
+  onColumnsChange: (visible: Set<RegisterColumnId>) => void;
+};
+
+export function BankRegisterToolbar({
+  search,
+  onSearchChange,
+  dateFrom,
+  dateTo,
+  onDateFromChange,
+  onDateToChange,
+  onExport,
+  onPrint,
+  onColumnsChange,
+}: BankRegisterToolbarProps) {
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [visible, setVisible] = useState<Set<RegisterColumnId>>(() => loadVisibleColumns());
+
+  useEffect(() => {
+    onColumnsChange(visible);
+  }, [visible, onColumnsChange]);
+
+  const toggleColumn = (id: RegisterColumnId) => {
+    setVisible((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        if (next.size <= 3) return prev;
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  };
+
+  const columnLabels = useMemo(() => ALL_COLUMNS, []);
+
+  return (
+    <div className="qb-register-toolbar qb-no-print">
+      <h2 className="text-lg font-semibold text-slate-800">Account register</h2>
+      <input
+        value={search}
+        onChange={(e) => onSearchChange(e.target.value)}
+        placeholder="Search register…"
+        className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+      />
+      <input
+        type="date"
+        value={dateFrom}
+        onChange={(e) => onDateFromChange(e.target.value)}
+        className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+        title="From date"
+      />
+      <input
+        type="date"
+        value={dateTo}
+        onChange={(e) => onDateToChange(e.target.value)}
+        className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+        title="To date"
+      />
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setColumnsOpen((o) => !o)}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+        >
+          <Columns3 className="h-4 w-4" />
+          Columns
+        </button>
+        {columnsOpen ? (
+          <div className="absolute right-0 top-full z-20 mt-1 min-w-[200px] rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+            {columnLabels.map((col) => (
+              <label key={col.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-slate-50">
+                <input type="checkbox" checked={visible.has(col.id)} onChange={() => toggleColumn(col.id)} />
+                {col.label}
+              </label>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <button type="button" onClick={onPrint} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+        <Printer className="h-4 w-4" />
+        Print
+      </button>
+      <button type="button" onClick={onExport} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+        <Download className="h-4 w-4" />
+        Export
+      </button>
+    </div>
+  );
+}
+
+export { ALL_COLUMNS as REGISTER_COLUMNS };

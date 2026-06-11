@@ -2,10 +2,13 @@ import type { ReactNode } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import LoginPage from "./pages/LoginPage";
-import ExpenseCategoriesPage from "./pages/ExpenseCategoriesPage";
-import ExpensePaymentAccountsPage from "./pages/ExpensePaymentAccountsPage";
 import ExpenseTaxRatesPage from "./pages/ExpenseTaxRatesPage";
 import ExpensePaymentMethodsPage from "./pages/ExpensePaymentMethodsPage";
+import BankAccountsPage from "./pages/BankAccountsPage";
+import BankAccountFormPage from "./pages/BankAccountFormPage";
+import BankRegisterEntryPage from "./pages/BankRegisterEntryPage";
+import ChartOfAccountsPage from "./pages/ChartOfAccountsPage";
+import DropdownSetupPage from "./pages/DropdownSetupPage";
 // Eager-import expense master pages so routes register reliably (no lazy chunk 404 in dev).
 import { bootstrapSession } from "./authSession";
 import { type AppRole, normalizeRole } from "./lib/utils";
@@ -17,6 +20,15 @@ const ReceptionistDashboard = lazy(() => import("./pages/ReceptionistDashboard")
 const ReceptionistPaymentsPage = lazy(() => import("./pages/ReceptionistPaymentsPage"));
 const TeamDashboard = lazy(() => import("./pages/TeamDashboard"));
 const TeamCurrenciesPage = lazy(() => import("./pages/TeamCurrenciesPage"));
+const JournalEntriesPage = lazy(() => import("./pages/JournalEntriesPage"));
+const JournalEntryFormPage = lazy(() => import("./pages/JournalEntryFormPage"));
+const TransfersPage = lazy(() => import("./pages/TransfersPage"));
+const TransferFormPage = lazy(() => import("./pages/TransferFormPage"));
+const SuppliersPage = lazy(() => import("./pages/SuppliersPage"));
+const SupplierFormPage = lazy(() => import("./pages/SupplierFormPage"));
+const BillsPage = lazy(() => import("./pages/BillsPage"));
+const BillFormPage = lazy(() => import("./pages/BillFormPage"));
+const PayBillsPage = lazy(() => import("./pages/PayBillsPage"));
 const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
 const ExpenseFormPage = lazy(() => import("./pages/ExpenseFormPage"));
 
@@ -92,7 +104,7 @@ function RequireRole({ role, children }: { role: AppRole; children: ReactNode })
 function RoleHome() {
   const role = readRole();
   if (role === "receptionist") return <Navigate to="/dashboard/receptionist" replace />;
-  if (role === "accounting_team") return <Navigate to="/dashboard/accounting-team" replace />;
+  if (role === "accounting_team") return <Navigate to="/dashboard/accounting-team/bank-accounts" replace />;
   if (role === "accounting_head") return <Navigate to="/dashboard/accounting-head" replace />;
   if (role === "ceo") return <Navigate to="/dashboard/ceo" replace />;
   if (role === "admin") return <Navigate to="/dashboard/admin/users" replace />;
@@ -148,10 +160,204 @@ export default function App() {
       />
       <Route
         path="/dashboard/accounting-team"
+        element={<Navigate to="/dashboard/accounting-team/bank-accounts" replace />}
+      />
+      <Route
+        path="/dashboard/accounting-team/chart-of-accounts"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ChartOfAccountsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bank-accounts"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <BankAccountsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bank-accounts/new"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <BankAccountFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bank-accounts/:accountId/edit"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <BankAccountFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bank-accounts/:accountId/receptionist"
         element={
           <RequireAuth>
             <RequireRole role="accounting_team">
               <TeamDashboard />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bank-accounts/:accountId/register"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <BankRegisterEntryPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/journal-entries"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <JournalEntriesPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/journal-entries/new"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <JournalEntryFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/journal-entries/:id"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <JournalEntryFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/transfers"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <TransfersPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/transfers/new"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <TransferFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/transfers/:id"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <TransferFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/suppliers"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <SuppliersPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/suppliers/new"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <SupplierFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/suppliers/:id"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <SupplierFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bills"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <BillsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bills/new"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <BillFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/bills/:id"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <BillFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/pay-bills"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <PayBillsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/dropdown-setup"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <DropdownSetupPage />
             </RequireRole>
           </RequireAuth>
         }
@@ -198,23 +404,11 @@ export default function App() {
       />
       <Route
         path="/dashboard/accounting-team/expense-categories"
-        element={
-          <RequireAuth>
-            <RequireRole role="accounting_team">
-              <ExpenseCategoriesPage />
-            </RequireRole>
-          </RequireAuth>
-        }
+        element={<Navigate to="/dashboard/accounting-team/chart-of-accounts" replace />}
       />
       <Route
         path="/dashboard/accounting-team/expense-payment-accounts"
-        element={
-          <RequireAuth>
-            <RequireRole role="accounting_team">
-              <ExpensePaymentAccountsPage />
-            </RequireRole>
-          </RequireAuth>
-        }
+        element={<Navigate to="/dashboard/accounting-team/chart-of-accounts" replace />}
       />
       <Route
         path="/dashboard/accounting-team/expense-tax-rates"
@@ -275,7 +469,7 @@ export default function App() {
         }
       />
       <Route path="/receptionist" element={<Navigate to="/dashboard/receptionist" replace />} />
-      <Route path="/accounting" element={<Navigate to="/dashboard/accounting-team" replace />} />
+      <Route path="/accounting" element={<Navigate to="/dashboard/accounting-team/bank-accounts" replace />} />
       <Route path="/head" element={<Navigate to="/dashboard/accounting-head" replace />} />
       <Route path="/admin" element={<Navigate to="/dashboard/admin/users" replace />} />
       <Route path="*" element={<NotFound />} />

@@ -10,7 +10,9 @@ from core.models import Expense
 class ExpenseLineWriteSerializer(serializers.Serializer):
     id = serializers.IntegerField(required=False)
     category_id = serializers.IntegerField(required=False, allow_null=True)
+    chart_account_id = serializers.IntegerField(required=False, allow_null=True)
     description = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    line_memo = serializers.CharField(required=False, allow_blank=True, max_length=500)
     amount = serializers.DecimalField(max_digits=14, decimal_places=2)
     tax_rate_id = serializers.IntegerField(required=False, allow_null=True)
     billable = serializers.BooleanField(required=False, default=False)

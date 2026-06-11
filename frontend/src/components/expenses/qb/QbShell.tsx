@@ -124,6 +124,9 @@ export function QbSearchableSelect({
   addNewLabel = "+ Add new",
   disabled,
   error,
+  isLoading,
+  isError,
+  emptyMessage,
   onSearchChange,
 }: {
   label?: string;
@@ -135,6 +138,9 @@ export function QbSearchableSelect({
   addNewLabel?: string;
   disabled?: boolean;
   error?: boolean;
+  isLoading?: boolean;
+  isError?: boolean;
+  emptyMessage?: string;
   onSearchChange?: (query: string) => void;
 }) {
   const { open, setOpen } = useQbOverlayControl();
@@ -152,10 +158,12 @@ export function QbSearchableSelect({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter(
-      (o) => o.label.toLowerCase().includes(q) || (o.subLabel && o.subLabel.toLowerCase().includes(q)),
-    );
+    const pool = q
+      ? options.filter(
+          (o) => o.label.toLowerCase().includes(q) || (o.subLabel && o.subLabel.toLowerCase().includes(q)),
+        )
+      : options.slice(0, 50);
+    return pool;
   }, [options, search]);
 
   return (
@@ -173,7 +181,9 @@ export function QbSearchableSelect({
           disabled && "cursor-not-allowed opacity-60",
         )}
       >
-        <span className={cn("truncate", !selected && "text-slate-400")}>{selected?.label || placeholder || "Select…"}</span>
+        <span className={cn("truncate", !selected && "text-slate-400")}>
+          {isLoading ? "Loading…" : selected?.label || placeholder || "Select…"}
+        </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
       </button>
       <QbDropdownPortal open={open} triggerRef={triggerRef} className="max-h-64 overflow-auto">
@@ -196,22 +206,30 @@ export function QbSearchableSelect({
               {addNewLabel.replace("+ ", "")}
             </button>
           ) : null}
-          {filtered.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
-              onClick={() => {
-                onChange(opt.value);
-                setOpen(false);
-                setSearch("");
-              }}
-            >
-              <span className="truncate">{opt.label}</span>
-              {opt.subLabel ? <span className="shrink-0 text-xs text-slate-400">{opt.subLabel}</span> : null}
-            </button>
-          ))}
-          {filtered.length === 0 ? <p className="px-3 py-2 text-sm text-slate-400">No matches</p> : null}
+          {isLoading ? (
+            <p className="px-3 py-2 text-sm text-slate-400">Loading options…</p>
+          ) : isError ? (
+            <p className="px-3 py-2 text-sm text-rose-600">Failed to load options</p>
+          ) : filtered.length === 0 ? (
+            <p className="px-3 py-2 text-sm text-slate-400">{emptyMessage ?? "No matches"}</p>
+          ) : null}
+          {!isLoading && !isError
+            ? filtered.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                    setSearch("");
+                  }}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {opt.subLabel ? <span className="shrink-0 text-xs text-slate-400">{opt.subLabel}</span> : null}
+                </button>
+              ))
+            : null}
         </div>
       </QbDropdownPortal>
     </div>
@@ -389,10 +407,12 @@ export function QbAmountInput({
   value,
   onChange,
   currencyCode = "EGP",
+  disabled,
 }: {
   value: string;
   onChange: (v: string) => void;
   currencyCode?: string;
+  disabled?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const raw = stripAmountCommas(value);
@@ -403,6 +423,7 @@ export function QbAmountInput({
       type="text"
       inputMode="decimal"
       value={display}
+      disabled={disabled}
       onFocus={() => setFocused(true)}
       onChange={(e) => onChange(e.target.value.replace(/[^\d.-]/g, ""))}
       onBlur={() => {
@@ -529,6 +550,55 @@ export function QbStickyFooter({
               options={[{ label: "Save and close", onClick: onSave }]}
             />
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function QbInlineFormFooter({
+  onCancel,
+  onClear,
+  onPrint,
+  onSave,
+  onSaveAndNew,
+  saving,
+}: {
+  onCancel: () => void;
+  onClear: () => void;
+  onPrint: () => void;
+  onSave: () => void;
+  onSaveAndNew: () => void;
+  saving?: boolean;
+}) {
+  return (
+    <div className="qb-register-inline-footer qb-no-print">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={onCancel} className="rounded border border-[var(--qb-border)] px-4 py-2 text-sm hover:bg-slate-50">
+          Cancel
+        </button>
+        <button type="button" onClick={onClear} className="rounded border border-[var(--qb-border)] px-4 py-2 text-sm hover:bg-slate-50">
+          Clear
+        </button>
+        <button type="button" onClick={onPrint} className="qb-link py-2 text-sm">
+          Print
+        </button>
+      </div>
+      <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end lg:w-auto">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onSave}
+          className="qb-btn-primary w-full rounded px-4 py-2 text-sm disabled:opacity-60 sm:w-auto"
+        >
+          Save
+        </button>
+        <div className="w-full sm:w-auto">
+          <QbSplitButton
+            label="Save and new"
+            onPrimary={onSaveAndNew}
+            options={[{ label: "Save and close", onClick: onSave }]}
+          />
         </div>
       </div>
     </div>

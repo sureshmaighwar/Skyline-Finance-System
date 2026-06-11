@@ -1,0 +1,61 @@
+/* QuickBooks-style bill form polish */
+
+.qb-bill-form .qb-bill-mailing-input {
+  max-width: 100%;
+}
+
+@media (min-width: 768px) {
+  .qb-bill-form .qb-bill-mailing-input {
+    max-width: 28rem;
+  }
+}
+
+.qb-bill-form .qb-bill-totals-card {
+  position: sticky;
+  top: 1rem;
+}
+
+.qb-bill-form .qb-bill-line-grid {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.qb-bill-form .qb-bill-line-grid table {
+  min-width: 720px;
+}
+
+.qb-bill-form .qb-bill-line-grid tbody tr:nth-child(even) {
+  background-color: rgb(248 250 252 / 0.6);
+}
+
+.qb-bill-form .qb-bill-line-grid input,
+.qb-bill-form .qb-bill-line-grid .qb-select {
+  font-size: 0.8125rem;
+}
+
+.qb-bill-form .qb-bill-section-title {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--qb-border, #e2e8f0);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+@media (max-width: 767px) {
+  .qb-bill-form .qb-bill-totals-card {
+    position: static;
+  }
+
+  .qb-bill-form .qb-bill-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 768px) {
+  .qb-bill-form .qb-bill-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}

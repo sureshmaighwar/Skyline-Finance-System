@@ -4,10 +4,14 @@
  */
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
+  test: {
+    environment: "node",
+    include: ["src/**/*.test.ts"],
+  },
   base: mode === "production" ? "/static/" : "/",
   esbuild: mode === "production" ? { drop: ["console", "debugger"] } : undefined,
   build: {

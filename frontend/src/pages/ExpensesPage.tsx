@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import api from "../api";
 import { apiData } from "../envelope";
+import { fetchBankAccounts } from "../lib/bankAccounts";
 import {
   EXPENSE_COLUMNS,
   type ExpenseColumnId,
@@ -108,15 +109,16 @@ export default function ExpensesPage() {
   }, [visibleColumns]);
 
   const categoriesQuery = useQuery({
-    queryKey: ["expense-categories", "active"],
+    queryKey: ["chart-accounts-expense-list"],
     queryFn: async () =>
-      apiData<{ id: number; code: string; name: string }[]>(await api.get("/api/expenses/categories/?is_active=true")),
-  });
-
-  const accountsQuery = useQuery({
-    queryKey: ["expense-payment-accounts", "active"],
-    queryFn: async () =>
-      apiData<{ id: number; code: string; name: string }[]>(await api.get("/api/expenses/payment-accounts/?is_active=true")),
+      (
+        await fetchBankAccounts({
+          is_active: "true",
+          limit: 500,
+          ordering: "code",
+          include_balance: "false",
+        })
+      ).results,
   });
 
   const roomsQuery = useQuery({
@@ -136,14 +138,7 @@ export default function ExpensesPage() {
     [categoriesQuery.data],
   );
 
-  const accountOptions = useMemo(
-    () =>
-      (accountsQuery.data ?? []).map((a) => ({
-        value: String(a.id),
-        label: `${a.code} ${a.name}`,
-      })),
-    [accountsQuery.data],
-  );
+  const accountOptions = categoryOptions;
 
   const roomOptions = useMemo(
     () => (roomsQuery.data ?? []).map((r) => ({ value: String(r.id), label: r.label })),

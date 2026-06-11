@@ -1,6 +1,6 @@
-import { Link } from "react-router-dom";
-
-import { type ExpenseDetail, type ExpenseLine, TAX_MODE_HELP, TAX_MODE_LABELS } from "../../lib/expenses";
+import { type ExpenseDetail, type ExpenseLine } from "../../lib/expenses";
+import { QbChartAccountSelect } from "../bank/QbChartAccountSelect";
+import { QbTaxModeSelect } from "../accounting/qb/QbTaxModeSelect";
 import {
   QbAmountInput,
   QbLineActions,
@@ -13,9 +13,10 @@ type ExpenseLineGridProps = {
   currencyCode: string;
   taxMode: ExpenseDetail["tax_mode"];
   onTaxModeChange: (mode: ExpenseDetail["tax_mode"]) => void;
-  categoryOptions: QbSelectOption[];
   taxOptions: QbSelectOption[];
-  roomOptions: QbSelectOption[];
+  categoryOptions?: QbSelectOption[];
+  categoryOptionsLoading?: boolean;
+  categoryOptionsError?: boolean;
   onUpdateLine: (index: number, patch: Partial<ExpenseLine>) => void;
   onAddLine: () => void;
   onCopyLine: (index: number) => void;
@@ -29,9 +30,10 @@ export function ExpenseLineGrid({
   currencyCode,
   taxMode,
   onTaxModeChange,
-  categoryOptions,
   taxOptions,
-  roomOptions,
+  categoryOptions,
+  categoryOptionsLoading,
+  categoryOptionsError,
   onUpdateLine,
   onAddLine,
   onCopyLine,
@@ -40,6 +42,12 @@ export function ExpenseLineGrid({
   categoryLineErrors = [],
 }: ExpenseLineGridProps) {
   const taxDisabled = taxMode === "out_of_scope";
+
+  const accountValue = (line: ExpenseLine) => {
+    if (line.chart_account_id) return String(line.chart_account_id);
+    if (line.category_id) return String(line.category_id);
+    return "";
+  };
 
   return (
     <div>
@@ -50,28 +58,9 @@ export function ExpenseLineGrid({
             Mark lines as <strong>Billable</strong> when the cost should be recovered from a guest or project room later.
           </p>
         </div>
-        <div className="flex min-w-[240px] flex-col items-end gap-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <Link to="/dashboard/accounting-team/expense-tax-rates" className="qb-link text-xs">
-              Manage tax rates
-            </Link>
-            <select
-              value={taxMode}
-              onChange={(e) => onTaxModeChange(e.target.value as ExpenseDetail["tax_mode"])}
-              className="rounded border border-[var(--qb-border)] px-3 py-1.5 text-sm"
-            >
-              {(Object.keys(TAX_MODE_LABELS) as ExpenseDetail["tax_mode"][]).map((mode) => (
-                <option key={mode} value={mode}>
-                  {TAX_MODE_LABELS[mode]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <p className="text-right text-xs text-slate-500">{TAX_MODE_HELP[taxMode]}</p>
-        </div>
+        <QbTaxModeSelect value={taxMode} onChange={onTaxModeChange} />
       </div>
 
-      {/* Desktop table */}
       <div className="qb-line-grid-desktop -mx-2 hidden overflow-x-auto px-2 lg:block">
         <table className="w-full min-w-[1180px] text-sm">
           <thead className="sticky top-0 z-10 border-b bg-white text-[11px] uppercase text-slate-500">
@@ -84,7 +73,7 @@ export function ExpenseLineGrid({
               <th className="min-w-[72px] px-2 py-2 text-center" title="Recover this cost from a guest/project later">
                 Billable
               </th>
-              <th className="min-w-[200px] px-2 py-2 text-left">Project</th>
+              <th className="min-w-[200px] px-2 py-2 text-left">Memo</th>
               <th className="min-w-[72px] px-2 py-2" />
             </tr>
           </thead>
@@ -93,10 +82,17 @@ export function ExpenseLineGrid({
               <tr key={index} className="border-b border-slate-100 align-top">
                 <td className="px-2 py-2 pt-3">{index + 1}</td>
                 <td className="px-2 py-2">
-                  <QbSearchableSelect
-                    value={line.category_id ? String(line.category_id) : ""}
+                  <QbChartAccountSelect
+                    value={accountValue(line)}
                     options={categoryOptions}
-                    onChange={(v) => onUpdateLine(index, { category_id: v ? Number(v) : null })}
+                    isLoading={categoryOptionsLoading}
+                    isError={categoryOptionsError}
+                    onChange={(v) =>
+                      onUpdateLine(index, {
+                        chart_account_id: v ? Number(v) : null,
+                        category_id: v ? Number(v) : null,
+                      })
+                    }
                     error={categoryLineErrors.includes(index)}
                   />
                 </td>
@@ -108,11 +104,7 @@ export function ExpenseLineGrid({
                   />
                 </td>
                 <td className="px-2 py-2">
-                  <QbAmountInput
-                    value={line.amount}
-                    currencyCode={currencyCode}
-                    onChange={(v) => onUpdateLine(index, { amount: v })}
-                  />
+                  <QbAmountInput value={line.amount} currencyCode={currencyCode} onChange={(v) => onUpdateLine(index, { amount: v })} />
                 </td>
                 <td className="px-2 py-2">
                   <QbSearchableSelect
@@ -132,10 +124,12 @@ export function ExpenseLineGrid({
                   />
                 </td>
                 <td className="px-2 py-2">
-                  <QbSearchableSelect
-                    value={line.project_room_id ? String(line.project_room_id) : ""}
-                    options={roomOptions}
-                    onChange={(v) => onUpdateLine(index, { project_room_id: v ? Number(v) : null })}
+                  <input
+                    value={line.line_memo ?? ""}
+                    onChange={(e) => onUpdateLine(index, { line_memo: e.target.value })}
+                    dir="auto"
+                    className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5"
+                    placeholder="Line memo…"
                   />
                 </td>
                 <td className="px-2 py-2 pt-2">
@@ -147,17 +141,23 @@ export function ExpenseLineGrid({
         </table>
       </div>
 
-      {/* Mobile cards */}
       <div className="qb-line-grid-mobile space-y-3 lg:hidden">
         {lines.map((line, index) => (
           <div key={index} className="rounded border border-[var(--qb-border)] bg-slate-50/50 p-3">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Line {index + 1}</p>
             <div className="space-y-3">
-              <QbSearchableSelect
+              <QbChartAccountSelect
                 label="Category *"
-                value={line.category_id ? String(line.category_id) : ""}
+                value={accountValue(line)}
                 options={categoryOptions}
-                onChange={(v) => onUpdateLine(index, { category_id: v ? Number(v) : null })}
+                isLoading={categoryOptionsLoading}
+                isError={categoryOptionsError}
+                onChange={(v) =>
+                  onUpdateLine(index, {
+                    chart_account_id: v ? Number(v) : null,
+                    category_id: v ? Number(v) : null,
+                  })
+                }
                 error={categoryLineErrors.includes(index)}
               />
               <div>
@@ -171,11 +171,7 @@ export function ExpenseLineGrid({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">Amount ({currencyCode})</label>
-                  <QbAmountInput
-                    value={line.amount}
-                    currencyCode={currencyCode}
-                    onChange={(v) => onUpdateLine(index, { amount: v })}
-                  />
+                  <QbAmountInput value={line.amount} currencyCode={currencyCode} onChange={(v) => onUpdateLine(index, { amount: v })} />
                 </div>
                 <QbSearchableSelect
                   label="Tax"
@@ -188,19 +184,18 @@ export function ExpenseLineGrid({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={line.billable}
-                    onChange={(e) => onUpdateLine(index, { billable: e.target.checked })}
-                  />
+                  <input type="checkbox" checked={line.billable} onChange={(e) => onUpdateLine(index, { billable: e.target.checked })} />
                   Billable
                 </label>
-                <QbSearchableSelect
-                  label="Project"
-                  value={line.project_room_id ? String(line.project_room_id) : ""}
-                  options={roomOptions}
-                  onChange={(v) => onUpdateLine(index, { project_room_id: v ? Number(v) : null })}
-                />
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Memo</label>
+                  <input
+                    value={line.line_memo ?? ""}
+                    onChange={(e) => onUpdateLine(index, { line_memo: e.target.value })}
+                    dir="auto"
+                    className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5 text-sm"
+                  />
+                </div>
               </div>
               <div className="flex justify-end border-t border-slate-200 pt-2">
                 <QbLineActions onCopy={() => onCopyLine(index)} onDelete={() => onRemoveLine(index)} />

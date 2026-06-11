@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckSquare, Download, Eye, Filter, Pencil, Plus, RefreshCw, Trash2, WalletCards } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import { CheckSquare, Download, Eye, Filter, Pencil, Plus, Printer, RefreshCw, Trash2, WalletCards } from "lucide-react";
 import { accountingActionToast, appToast } from "../lib/appToast";
 
 import api from "../api";
@@ -26,6 +27,7 @@ import {
 } from "../components/payment-clearance";
 import { CreateAccountingPaymentModal } from "../components/accounting/CreateAccountingPaymentModal";
 import { SplitTransactionModal } from "../components/accounting/SplitTransactionModal";
+import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { SubTransactionsPanel } from "../components/accounting/SubTransactionsPanel";
 import { ACCOUNTING_EDIT_EXPIRED_MESSAGE, isAccountingEditWindowOpen } from "../lib/accountingEditWindow";
 import { formatRateToEgp } from "../lib/currencyRate";
@@ -35,6 +37,7 @@ import {
   countSplitAttentionRows,
 } from "../lib/accountingRowVisual";
 import { deskTodayIso, reservationStayNights } from "../lib/dateRange";
+import { fetchBankAccount } from "../lib/bankAccounts";
 import { downloadBlob, formatCurrency } from "../lib/utils";
 
 function defaultClearanceDateFilters() {
@@ -196,6 +199,13 @@ function readInitialFilters() {
 
 export default function TeamDashboard() {
   const queryClient = useQueryClient();
+  const { accountId } = useParams();
+  const bankAccountQuery = useQuery({
+    queryKey: ["bank-account-receptionist", accountId],
+    enabled: Boolean(accountId),
+    queryFn: () => fetchBankAccount(Number(accountId)),
+  });
+  const bankAccount = bankAccountQuery.data;
   const [filters, setFilters] = useState(readInitialFilters);
   const [debouncedFilters, setDebouncedFilters] = useState(filters);
   const [page, setPage] = useState(Number(new URLSearchParams(window.location.search).get("page") || 1));
@@ -550,6 +560,10 @@ export default function TeamDashboard() {
     setReportFilters(filters);
     setReportColumns((previous) => (previous.length ? previous : visibleColumns.length ? visibleColumns : defaultReportColumns));
     setReportOpen(true);
+  }
+
+  function printReportPreview() {
+    window.print();
   }
 
   async function exportCsv() {
@@ -941,8 +955,12 @@ export default function TeamDashboard() {
   return (
     <DashboardLayout
       role="accounting_team"
-      title="Accounting Team"
-      subtitle="Approve payments, convert foreign amounts to EGP, split by night, and track cleared totals on the dashboard cards."
+      title={bankAccount ? `${bankAccount.code} — Receptionist` : "Accounting Team"}
+      subtitle={
+        bankAccount
+          ? `${bankAccount.name} · Payment clearance`
+          : "Approve payments, convert foreign amounts to EGP, split by night, and track cleared totals on the dashboard cards."
+      }
       actions={
         <DashboardPageActions>
           <Button variant="secondary" className="w-full sm:w-auto" onClick={openReportPreview}>
@@ -952,6 +970,20 @@ export default function TeamDashboard() {
         </DashboardPageActions>
       }
     >
+      {bankAccount ? (
+        <div className="mb-2">
+          <QbBackButton fallbackPath="/dashboard/accounting-team/bank-accounts" />
+          <div className="text-sm text-slate-500">
+            <Link to="/dashboard/accounting-team/bank-accounts" className="text-sky-600 hover:underline">
+              Bank Accounts
+            </Link>
+            {" › "}
+            <span className="text-slate-700">{bankAccount.name}</span>
+            {" › "}
+            <span className="font-medium text-slate-800">Receptionist</span>
+          </div>
+        </div>
+      ) : null}
       <div className="space-y-6">
         <PaymentSummaryCards
           totals={totalsQuery.data?.totals}
@@ -1339,7 +1371,7 @@ export default function TeamDashboard() {
         description="Choose date range, filters, and columns before exporting the final clearance report."
         maxWidthClass="max-w-6xl"
       >
-        <div className="space-y-5">
+        <div className="qb-no-print space-y-5">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
             <Field label="Date from">
               <Input type="date" value={reportFilters.date_from} onChange={(event) => setReportFilters((prev) => ({ ...prev, date_from: event.target.value }))} />
@@ -1427,7 +1459,9 @@ export default function TeamDashboard() {
           {reportPreviewQuery.isLoading ? (
             <SkeletonRows rows={6} />
           ) : (reportPreviewQuery.data?.results.length ?? 0) > 0 ? (
-            <DataTable columns={reportColumns.map((column) => columnLabels[column])} scrollClassName="max-h-[50vh] overflow-auto" stickyHeader>
+            <div className="qb-print-report">
+              <h3 className="mb-3 text-lg font-semibold text-slate-900">Clearance Report Preview</h3>
+              <DataTable columns={reportColumns.map((column) => columnLabels[column])} scrollClassName="max-h-[50vh] overflow-auto" stickyHeader>
               {(reportPreviewQuery.data?.results || []).slice(0, 10).map((row) => (
                 <tr key={row.id} className="hover:bg-slate-50/80">
                   {reportColumns.map((column) => (
@@ -1438,13 +1472,18 @@ export default function TeamDashboard() {
                 </tr>
               ))}
             </DataTable>
+            </div>
           ) : (
             <EmptyState title="No rows in this report range" description="Adjust date range, filters, or clearance status before exporting." />
           )}
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+          <div className="qb-no-print flex flex-col gap-3 sm:flex-row sm:justify-end">
             <Button variant="ghost" className="border border-slate-200 bg-white" onClick={() => setReportOpen(false)}>
               Cancel
+            </Button>
+            <Button variant="ghost" className="border border-slate-200 bg-white" onClick={printReportPreview} disabled={(reportPreviewQuery.data?.count ?? 0) === 0}>
+              <Printer className="h-4 w-4" />
+              Print
             </Button>
             <Button onClick={() => void exportCsv()} disabled={!reportColumns.length || (reportPreviewQuery.data?.count ?? 0) === 0}>
               <Download className="h-4 w-4" />
@@ -1660,6 +1699,7 @@ export default function TeamDashboard() {
         open={Boolean(splitRow)}
         row={splitRow}
         loading={false}
+        bankReceptionist={Boolean(bankAccount)}
         onClose={() => setSplitRow(null)}
         onSuccess={() => {
           const parentId = splitRow?.transaction_id ?? null;

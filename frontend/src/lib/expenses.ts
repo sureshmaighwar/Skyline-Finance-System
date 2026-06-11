@@ -21,6 +21,7 @@ export type ExpenseListRow = {
 export type ExpenseLine = {
   id?: number;
   category_id: number | null;
+  chart_account_id?: number | null;
   category_label?: string;
   description: string;
   amount: string;
@@ -29,6 +30,7 @@ export type ExpenseLine = {
   billable: boolean;
   project_room_id: number | null;
   project_room_label?: string;
+  line_memo: string;
   sort_order?: number;
 };
 
@@ -97,11 +99,13 @@ export async function exportExpensesCsv(params: Record<string, string | undefine
 export function emptyLine(): ExpenseLine {
   return {
     category_id: null,
+    chart_account_id: null,
     description: "",
     amount: "0",
     tax_rate_id: null,
     billable: false,
     project_room_id: null,
+    line_memo: "",
     sort_order: 0,
   };
 }

@@ -625,6 +625,7 @@ class ExpenseCategory(models.Model):
 class ExpenseTaxRate(models.Model):
     name = models.CharField(max_length=100, unique=True)
     rate_percent = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0"))
+    kind = models.CharField(max_length=20, default="both")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -666,7 +667,7 @@ class Expense(models.Model):
         db_constraint=False,
     )
     payment_account = models.ForeignKey(
-        ExpensePaymentAccount,
+        "BankAccount",
         models.PROTECT,
         related_name="expenses",
     )
@@ -722,6 +723,13 @@ class ExpenseLine(models.Model):
         blank=True,
         related_name="expense_lines",
     )
+    chart_account = models.ForeignKey(
+        "BankAccount",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expense_lines",
+    )
     description = models.CharField(max_length=500, blank=True)
     amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     tax_rate = models.ForeignKey(
@@ -741,6 +749,7 @@ class ExpenseLine(models.Model):
         related_name="expense_lines_as_project",
         db_constraint=False,
     )
+    line_memo = models.CharField(max_length=500, blank=True, default="")
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:
@@ -771,3 +780,587 @@ class ExpenseAttachment(models.Model):
     class Meta:
         managed = True
         db_table = "core_expense_attachment"
+
+
+class BankAccount(models.Model):
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default="")
+    account_type = models.CharField(max_length=64)
+    detail_type = models.CharField(max_length=64, blank=True, default="")
+    parent = models.ForeignKey(
+        "self",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="children",
+    )
+    is_subaccount = models.BooleanField(default=False)
+    currency = models.ForeignKey(
+        Currency,
+        models.PROTECT,
+        related_name="bank_accounts",
+    )
+    starting_balance = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    balance_as_of_date = models.DateField(null=True, blank=True)
+    receptionist_register = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_accounts_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_accounts_updated",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_bank_account"
+        ordering = ["code"]
+
+
+class BankTransactionType(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    kind = models.CharField(max_length=20, default="other")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_transaction_types_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_transaction_types_updated",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_bank_transaction_type"
+        ordering = ["name"]
+
+
+class BankProductService(models.Model):
+    name = models.CharField(max_length=255, unique=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_product_services_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_product_services_updated",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_bank_product_service"
+        ordering = ["name"]
+
+
+class BankRegisterEntry(models.Model):
+    SOURCE_MANUAL = "manual"
+    SOURCE_RECEPTIONIST = "receptionist"
+    SOURCE_JOURNAL = "journal"
+    SOURCE_TRANSFER = "transfer"
+    SOURCE_BILL_PAYMENT = "bill_payment"
+    SOURCE_CHOICES = [
+        (SOURCE_MANUAL, "Manual"),
+        (SOURCE_RECEPTIONIST, "Receptionist"),
+        (SOURCE_JOURNAL, "Journal"),
+        (SOURCE_TRANSFER, "Transfer"),
+        (SOURCE_BILL_PAYMENT, "Bill Payment"),
+    ]
+
+    bank_account = models.ForeignKey(BankAccount, models.CASCADE, related_name="register_entries")
+    entry_date = models.DateField()
+    transaction_type = models.ForeignKey(
+        BankTransactionType,
+        models.PROTECT,
+        related_name="register_entries",
+    )
+    unit_room = models.ForeignKey(
+        Room,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_register_entries",
+        db_constraint=False,
+    )
+    unit_label = models.CharField(max_length=255, blank=True, default="")
+    entry_name = models.CharField(max_length=500, blank=True, default="")
+    memo = models.TextField(blank=True, default="")
+    category = models.ForeignKey(
+        ExpenseCategory,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bank_register_entries",
+    )
+    chart_account = models.ForeignKey(
+        BankAccount,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="register_entries_as_category",
+    )
+    side = models.CharField(max_length=10)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    product_service = models.ForeignKey(
+        BankProductService,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="register_entries",
+    )
+    source_type = models.CharField(max_length=20, default=SOURCE_MANUAL, choices=SOURCE_CHOICES)
+    source_id = models.PositiveIntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bank_register_entries_created",
+        db_constraint=False,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_bank_register_entry"
+        ordering = ["-entry_date", "-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["bank_account", "entry_date"], name="bank_reg_acct_date_idx"),
+        ]
+
+
+class BillPaymentTerm(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    days = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_bill_payment_term"
+        ordering = ["days", "name"]
+
+
+class Supplier(models.Model):
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="suppliers")
+    currency_locked = models.BooleanField(default=False)
+    title = models.CharField(max_length=50, blank=True, default="")
+    first_name = models.CharField(max_length=100, blank=True, default="")
+    middle_name = models.CharField(max_length=100, blank=True, default="")
+    last_name = models.CharField(max_length=100, blank=True, default="")
+    suffix = models.CharField(max_length=50, blank=True, default="")
+    display_name = models.CharField(max_length=255)
+    company_name = models.CharField(max_length=255, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=50, blank=True, default="")
+    mobile = models.CharField(max_length=50, blank=True, default="")
+    fax = models.CharField(max_length=50, blank=True, default="")
+    other = models.CharField(max_length=100, blank=True, default="")
+    website = models.URLField(blank=True, default="")
+    email_cc = models.EmailField(blank=True, default="")
+    email_bcc = models.EmailField(blank=True, default="")
+    street_address_1 = models.CharField(max_length=255, blank=True, default="")
+    street_address_2 = models.CharField(max_length=255, blank=True, default="")
+    city = models.CharField(max_length=100, blank=True, default="")
+    province = models.CharField(max_length=100, blank=True, default="")
+    postal_code = models.CharField(max_length=20, blank=True, default="")
+    country = models.CharField(max_length=100, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    business_id_no = models.CharField(max_length=100, blank=True, default="")
+    cost_rate_per_hr = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    billing_rate_per_hr = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    payment_term = models.ForeignKey(
+        BillPaymentTerm,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="suppliers",
+    )
+    account_no = models.CharField(max_length=100, blank=True, default="")
+    default_expense_category = models.ForeignKey(
+        ExpenseCategory,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="suppliers_default",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="suppliers_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="suppliers_updated",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_supplier"
+        ordering = ["display_name"]
+
+
+def supplier_attachment_upload_to(instance: "SupplierAttachment", filename: str) -> str:
+    return f"supplier_attachments/{instance.supplier_id}/{filename}"
+
+
+class SupplierAttachment(models.Model):
+    supplier = models.ForeignKey(Supplier, models.CASCADE, related_name="attachments")
+    file = models.FileField(upload_to=supplier_attachment_upload_to)
+    original_name = models.CharField(max_length=255)
+    size_bytes = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="supplier_attachments_uploaded",
+        db_constraint=False,
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_supplier_attachment"
+
+
+class Customer(models.Model):
+    name = models.CharField(max_length=255)
+    currency = models.ForeignKey(Currency, models.SET_NULL, null=True, blank=True, related_name="customers")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_customer"
+        ordering = ["name"]
+
+
+class CustomerProject(models.Model):
+    customer = models.ForeignKey(Customer, models.CASCADE, related_name="projects")
+    name = models.CharField(max_length=255)
+    room = models.ForeignKey(
+        Room,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="customer_projects",
+        db_constraint=False,
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_customer_project"
+        ordering = ["name"]
+
+
+class JournalEntry(models.Model):
+    journal_no = models.PositiveIntegerField(unique=True)
+    journal_date = models.DateField()
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="journal_entries")
+    exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    memo = models.TextField(blank=True, default="")
+    is_posted = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="journal_entries_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="journal_entries_updated",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_journal_entry"
+        ordering = ["-journal_date", "-journal_no"]
+
+
+class JournalEntryLine(models.Model):
+    journal_entry = models.ForeignKey(JournalEntry, models.CASCADE, related_name="lines")
+    line_no = models.PositiveIntegerField(default=1)
+    bank_account = models.ForeignKey(BankAccount, models.PROTECT, related_name="journal_lines")
+    debit = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    credit = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    description = models.CharField(max_length=500, blank=True, default="")
+    customer = models.ForeignKey(Customer, models.SET_NULL, null=True, blank=True, related_name="journal_lines")
+    project = models.ForeignKey(
+        CustomerProject,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="journal_lines",
+    )
+    tax_rate = models.ForeignKey(
+        ExpenseTaxRate,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="journal_lines",
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_journal_entry_line"
+        ordering = ["line_no", "id"]
+
+
+class BankTransfer(models.Model):
+    from_account = models.ForeignKey(BankAccount, models.PROTECT, related_name="transfers_out")
+    to_account = models.ForeignKey(BankAccount, models.PROTECT, related_name="transfers_in")
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="transfers")
+    exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    transfer_date = models.DateField()
+    memo = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="transfers_created",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_bank_transfer"
+        ordering = ["-transfer_date", "-id"]
+
+
+class Bill(models.Model):
+    STATUS_OPEN = "open"
+    STATUS_PARTIAL = "partial"
+    STATUS_PAID = "paid"
+    STATUS_CHOICES = [
+        (STATUS_OPEN, "Open"),
+        (STATUS_PARTIAL, "Partial"),
+        (STATUS_PAID, "Paid"),
+    ]
+    AMOUNTS_EXCLUSIVE = "exclusive"
+    AMOUNTS_INCLUSIVE = "inclusive"
+    AMOUNTS_CHOICES = [
+        (AMOUNTS_EXCLUSIVE, "Exclusive"),
+        (AMOUNTS_INCLUSIVE, "Inclusive"),
+    ]
+
+    supplier = models.ForeignKey(Supplier, models.PROTECT, related_name="bills")
+    customer = models.ForeignKey(Customer, models.SET_NULL, null=True, blank=True, related_name="bills")
+    bill_no = models.CharField(max_length=50, blank=True, default="")
+    bill_date = models.DateField()
+    due_date = models.DateField(null=True, blank=True)
+    term = models.ForeignKey(
+        BillPaymentTerm,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bills",
+    )
+    mailing_address = models.TextField(blank=True, default="")
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="bills")
+    exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    amounts_are = models.CharField(max_length=20, default=AMOUNTS_EXCLUSIVE, choices=AMOUNTS_CHOICES)
+    memo = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=20, default=STATUS_OPEN, choices=STATUS_CHOICES)
+    subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    tax_total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    balance_due = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bills_created",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_bill"
+        ordering = ["-bill_date", "-id"]
+
+
+class BillCategoryLine(models.Model):
+    bill = models.ForeignKey(Bill, models.CASCADE, related_name="category_lines")
+    category = models.ForeignKey(ExpenseCategory, models.SET_NULL, null=True, blank=True, related_name="bill_lines")
+    chart_account = models.ForeignKey(
+        BankAccount,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bill_category_lines",
+    )
+    description = models.CharField(max_length=500, blank=True, default="")
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    tax_rate = models.ForeignKey(ExpenseTaxRate, models.SET_NULL, null=True, blank=True, related_name="bill_category_lines")
+    tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    billable = models.BooleanField(default=False)
+    customer = models.ForeignKey(Customer, models.SET_NULL, null=True, blank=True, related_name="bill_category_lines")
+    project = models.ForeignKey(
+        CustomerProject,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bill_category_lines",
+    )
+    sort_order = models.PositiveIntegerField(default=0)
+    line_memo = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        managed = True
+        db_table = "core_bill_category_line"
+        ordering = ["sort_order", "id"]
+
+
+class BillItemLine(models.Model):
+    bill = models.ForeignKey(Bill, models.CASCADE, related_name="item_lines")
+    product_service = models.ForeignKey(
+        BankProductService,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bill_item_lines",
+    )
+    description = models.CharField(max_length=500, blank=True, default="")
+    qty = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("1"))
+    rate = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    tax_rate = models.ForeignKey(ExpenseTaxRate, models.SET_NULL, null=True, blank=True, related_name="bill_item_lines")
+    tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    billable = models.BooleanField(default=False)
+    customer = models.ForeignKey(Customer, models.SET_NULL, null=True, blank=True, related_name="bill_item_lines")
+    project = models.ForeignKey(
+        CustomerProject,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bill_item_lines",
+    )
+    sort_order = models.PositiveIntegerField(default=0)
+    line_memo = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        managed = True
+        db_table = "core_bill_item_line"
+        ordering = ["sort_order", "id"]
+
+
+def bill_attachment_upload_to(instance: "BillAttachment", filename: str) -> str:
+    return f"bill_attachments/{instance.bill_id}/{filename}"
+
+
+class BillAttachment(models.Model):
+    bill = models.ForeignKey(Bill, models.CASCADE, related_name="attachments")
+    file = models.FileField(upload_to=bill_attachment_upload_to)
+    original_name = models.CharField(max_length=255)
+    size_bytes = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bill_attachments_uploaded",
+        db_constraint=False,
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_bill_attachment"
+
+
+class BillPayment(models.Model):
+    payment_account = models.ForeignKey(BankAccount, models.PROTECT, related_name="bill_payments")
+    payment_date = models.DateField()
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="bill_payments")
+    exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    total_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    memo = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="bill_payments_created",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_bill_payment"
+        ordering = ["-payment_date", "-id"]
+
+
+class BillPaymentLine(models.Model):
+    bill_payment = models.ForeignKey(BillPayment, models.CASCADE, related_name="lines")
+    bill = models.ForeignKey(Bill, models.PROTECT, related_name="payment_lines")
+    credit_applied = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    payment_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+
+    class Meta:
+        managed = True
+        db_table = "core_bill_payment_line"
+        ordering = ["id"]

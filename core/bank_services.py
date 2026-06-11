@@ -1,0 +1,1050 @@
+"""Business logic for bank accounts and register."""
+
+from __future__ import annotations
+
+import csv
+import io
+import time
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from django.db.models import Case, DecimalField, Q, Sum, Value, When
+from django.utils import timezone
+
+from core import accounting_services, reception_services, services
+from core.bank_constants import (
+    ACCOUNT_TYPE_CHOICES,
+    DETAIL_TYPES_BY_ACCOUNT,
+    SIDE_CREDIT,
+    SIDE_DEBIT,
+    TRANSACTION_KIND_EXPENSE,
+    TRANSACTION_KIND_OTHER,
+    TRANSACTION_KIND_PAYMENT,
+)
+from core.models import (
+    BankAccount,
+    BankProductService,
+    BankRegisterEntry,
+    BankTransactionType,
+    ExpenseCategory,
+    ExpensePaymentAccount,
+    PaymentClearance,
+    Reservation,
+    SubTransaction,
+    TransactionsLog,
+)
+
+TWO = Decimal("0.01")
+_RECEPTIONIST_TOTAL_CACHE: dict[str, tuple[float, Decimal]] = {}
+_RECEPTIONIST_CACHE_TTL_SEC = 60.0
+
+
+def _user_label(user) -> str:
+    if not user:
+        return ""
+    parts = [getattr(user, "firstname", "") or "", getattr(user, "lastname", "") or ""]
+    return " ".join(p for p in parts if p).strip() or getattr(user, "email", "") or ""
+
+
+def _account_type_label(code: str) -> str:
+    for value, label in ACCOUNT_TYPE_CHOICES:
+        if value == code:
+            return label
+    return code
+
+
+def _detail_type_label(account_type: str, code: str) -> str:
+    for value, label in DETAIL_TYPES_BY_ACCOUNT.get(account_type, []):
+        if value == code:
+            return label
+    return code
+
+
+def serialize_bank_account(
+    row: BankAccount,
+    *,
+    balance: Decimal | None = None,
+    include_balance: bool = True,
+) -> dict[str, Any]:
+    if include_balance:
+        if balance is None:
+            balance = compute_account_balance(row)
+        balance_str = str(balance.quantize(TWO))
+    else:
+        balance_str = "0"
+    return {
+        "id": row.id,
+        "code": row.code,
+        "name": row.name,
+        "description": row.description,
+        "account_type": row.account_type,
+        "account_type_label": _account_type_label(row.account_type),
+        "detail_type": row.detail_type,
+        "detail_type_label": _detail_type_label(row.account_type, row.detail_type),
+        "parent_id": row.parent_id,
+        "parent_label": f"{row.parent.code} {row.parent.name}" if row.parent_id and row.parent else None,
+        "is_subaccount": row.is_subaccount,
+        "currency_id": row.currency_id,
+        "currency_code": row.currency.code if row.currency_id else None,
+        "starting_balance": str(row.starting_balance.quantize(TWO)),
+        "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
+        "receptionist_register": row.receptionist_register,
+        "is_active": row.is_active,
+        "quickbooks_balance": balance_str,
+        "bank_balance": balance_str,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        "updated_by_name": _user_label(row.updated_by),
+    }
+
+
+def serialize_transaction_type(row: BankTransactionType) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "kind": row.kind,
+        "is_active": row.is_active,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        "updated_by_name": _user_label(row.updated_by),
+    }
+
+
+def serialize_product_service(row: BankProductService) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "is_active": row.is_active,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        "updated_by_name": _user_label(row.updated_by),
+    }
+
+
+def serialize_register_entry(row: BankRegisterEntry) -> dict[str, Any]:
+    debit = str(row.amount.quantize(TWO)) if row.side == SIDE_DEBIT else ""
+    credit = str(row.amount.quantize(TWO)) if row.side == SIDE_CREDIT else ""
+    unit_label = getattr(row, "unit_label", None) or None
+    if not unit_label and row.unit_room_id and row.unit_room:
+        unit_label = row.unit_room.room_number or row.unit_room.room_name
+    entry_name = (getattr(row, "entry_name", None) or "").strip()
+    if not entry_name and unit_label:
+        entry_name = f"Cash customer EGP: {unit_label}"
+    chart_account = getattr(row, "chart_account", None)
+    category_label = ""
+    category_id = None
+    if chart_account_id := getattr(row, "chart_account_id", None):
+        category_id = chart_account_id
+        if chart_account:
+            category_label = f"{chart_account.code} {chart_account.name}"
+    elif row.category_id and row.category:
+        category_id = row.category_id
+        category_label = f"{row.category.code} {row.category.name}"
+    source_type = getattr(row, "source_type", BankRegisterEntry.SOURCE_MANUAL) or BankRegisterEntry.SOURCE_MANUAL
+    source_key = "manual" if source_type == BankRegisterEntry.SOURCE_MANUAL else source_type
+    return {
+        "id": row.id,
+        "source": source_key,
+        "editable": source_type == BankRegisterEntry.SOURCE_MANUAL,
+        "entry_date": row.entry_date.isoformat(),
+        "recorded_at": row.created_at.isoformat() if row.created_at else None,
+        "transaction_type": row.transaction_type.name if row.transaction_type_id else "",
+        "transaction_type_id": row.transaction_type_id,
+        "name": entry_name,
+        "unit_room_id": row.unit_room_id,
+        "unit_label": unit_label or "",
+        "memo": row.memo,
+        "category_id": category_id,
+        "chart_account_id": getattr(row, "chart_account_id", None),
+        "category_label": category_label,
+        "product_service_id": row.product_service_id,
+        "product_service_label": row.product_service.name if row.product_service_id and row.product_service else "",
+        "side": row.side,
+        "debit": debit,
+        "credit": credit,
+        "amount": str(row.amount.quantize(TWO)),
+        "balance": None,
+    }
+
+
+def default_side_for_kind(kind: str) -> str:
+    if kind == TRANSACTION_KIND_EXPENSE:
+        return SIDE_CREDIT
+    if kind == TRANSACTION_KIND_PAYMENT:
+        return SIDE_DEBIT
+    return SIDE_DEBIT
+
+
+def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
+    if not account_ids:
+        return {}
+    agg = (
+        BankRegisterEntry.objects.filter(bank_account_id__in=account_ids)
+        .values("bank_account_id")
+        .annotate(
+            debits=Sum(
+                Case(
+                    When(side=SIDE_DEBIT, then="amount"),
+                    default=Value(0),
+                    output_field=DecimalField(max_digits=14, decimal_places=2),
+                )
+            ),
+            credits=Sum(
+                Case(
+                    When(side=SIDE_CREDIT, then="amount"),
+                    default=Value(0),
+                    output_field=DecimalField(max_digits=14, decimal_places=2),
+                )
+            ),
+        )
+    )
+    out: dict[int, Decimal] = {}
+    for row in agg:
+        deb = Decimal(str(row["debits"] or "0"))
+        cred = Decimal(str(row["credits"] or "0"))
+        out[row["bank_account_id"]] = (deb - cred).quantize(TWO)
+    return out
+
+
+def _receptionist_debit_total(*, date_from: date | None = None, date_to: date | None = None) -> Decimal:
+    cache_key = f"{date_from}:{date_to}"
+    now = time.monotonic()
+    cached = _RECEPTIONIST_TOTAL_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _RECEPTIONIST_CACHE_TTL_SEC:
+        return cached[1]
+
+    total = Decimal("0")
+    hidden = reception_services.hidden_transaction_ids()
+    qs = (
+        TransactionsLog.objects.filter(
+            clearance_records__isnull=False,
+        )
+        .exclude(transaction_status__in=["cancelled", "failed"])
+        .distinct()
+    )
+    if date_from:
+        qs = qs.filter(processed_at__date__gte=date_from)
+    if date_to:
+        qs = qs.filter(processed_at__date__lte=date_to)
+    if hidden:
+        qs = qs.exclude(id__in=hidden)
+
+    txn_ids = list(qs.values_list("id", flat=True)[:5000])
+    if not txn_ids:
+        result = Decimal("0")
+        _RECEPTIONIST_TOTAL_CACHE[cache_key] = (now, result)
+        return result
+
+    transactions = list(
+        TransactionsLog.objects.filter(id__in=txn_ids)
+        .select_related("transaction_type", "reservation", "reservation__room", "accounting_rate")
+        .order_by("processed_at", "id")
+    )
+    clearance_map = services.ensure_payment_clearances(transactions)
+    parents_with_subs = set(
+        SubTransaction.objects.filter(parent_transaction_log_id__in=txn_ids).values_list(
+            "parent_transaction_log_id", flat=True
+        )
+    )
+    reservation_ids = {t.reservation_id for t in transactions if t.reservation_id}
+    split_reservation_ids: set[int] = set()
+    if reservation_ids:
+        for res in Reservation.objects.filter(pk__in=reservation_ids).select_related("room"):
+            if accounting_services.reservation_requires_split(res):
+                split_reservation_ids.add(res.pk)
+
+    for txn in transactions:
+        clearance = clearance_map.get(txn.id)
+        if not clearance:
+            continue
+        if txn.id in parents_with_subs:
+            continue
+        if txn.reservation_id and txn.reservation_id in split_reservation_ids:
+            continue
+        amount_egp = accounting_services.amount_egp(txn)
+        if amount_egp > 0:
+            total += amount_egp
+
+    result = total.quantize(TWO)
+    _RECEPTIONIST_TOTAL_CACHE[cache_key] = (now, result)
+    return result
+
+
+def serialize_bank_account_list(
+    row: BankAccount,
+    *,
+    manual_delta: Decimal,
+    receptionist_total: Decimal | None = None,
+) -> dict[str, Any]:
+    starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
+    balance = (starting + manual_delta).quantize(TWO)
+    if row.receptionist_register and receptionist_total is not None:
+        balance = (balance + receptionist_total).quantize(TWO)
+    return {
+        "id": row.id,
+        "code": row.code,
+        "name": row.name,
+        "description": row.description,
+        "account_type": row.account_type,
+        "account_type_label": _account_type_label(row.account_type),
+        "detail_type": row.detail_type,
+        "detail_type_label": _detail_type_label(row.account_type, row.detail_type),
+        "parent_id": row.parent_id,
+        "parent_label": f"{row.parent.code} {row.parent.name}" if row.parent_id and row.parent else None,
+        "is_subaccount": row.is_subaccount,
+        "currency_id": row.currency_id,
+        "currency_code": row.currency.code if row.currency_id else None,
+        "starting_balance": str(starting),
+        "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
+        "receptionist_register": row.receptionist_register,
+        "is_active": row.is_active,
+        "quickbooks_balance": str(balance),
+        "bank_balance": str(balance),
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        "updated_by_name": _user_label(row.updated_by),
+    }
+
+
+def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any]:
+    qs = BankAccount.objects.select_related("currency", "parent", "updated_by").order_by("code")
+    search = (filters.get("search") or "").strip()
+    if search:
+        qs = qs.filter(Q(code__icontains=search) | Q(name__icontains=search))
+    account_type = (filters.get("account_type") or "").strip()
+    if account_type:
+        qs = qs.filter(account_type=account_type)
+    status = filters.get("is_active")
+    if status in ("true", "false"):
+        qs = qs.filter(is_active=(status == "true"))
+    ordering = filters.get("ordering") or "code"
+    allowed = {"code", "-code", "name", "-name", "account_type", "-account_type"}
+    if ordering in allowed:
+        qs = qs.order_by(ordering)
+    total = qs.count()
+    start = (page - 1) * limit
+    rows = list(qs[start : start + limit])
+    account_ids = [r.id for r in rows]
+    include_balance = filters.get("include_balance", "true") != "false"
+    if include_balance:
+        manual_deltas = _bulk_manual_balance_deltas(account_ids)
+        needs_rec = any(r.receptionist_register for r in rows)
+        rec_total = _receptionist_debit_total() if needs_rec else None
+    else:
+        manual_deltas = {}
+        rec_total = None
+    results = []
+    for r in rows:
+        if include_balance:
+            results.append(
+                serialize_bank_account_list(
+                    r,
+                    manual_delta=manual_deltas.get(r.id, Decimal("0")),
+                    receptionist_total=rec_total if r.receptionist_register else None,
+                )
+            )
+        else:
+            results.append(
+                {
+                    **serialize_bank_account_list(r, manual_delta=Decimal("0"), receptionist_total=None),
+                    "quickbooks_balance": "0",
+                    "bank_balance": "0",
+                }
+            )
+    return {
+        "count": total,
+        "page": page,
+        "limit": limit,
+        "total_pages": max((total + limit - 1) // limit, 1),
+        "results": results,
+    }
+
+
+def compute_account_balance(account: BankAccount) -> Decimal:
+    manual_delta = _bulk_manual_balance_deltas([account.id]).get(account.id, Decimal("0"))
+    starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+    balance = (starting + manual_delta).quantize(TWO)
+    if account.receptionist_register:
+        balance = (balance + _receptionist_debit_total()).quantize(TWO)
+    return balance
+
+
+def _build_receptionist_memo(
+    *,
+    night_date: date,
+    room_name: str,
+    amount_egp: Decimal,
+    remaining_nights: int = 0,
+    remaining_amount: Decimal | None = None,
+) -> str:
+    from datetime import timedelta
+
+    night_plus = night_date + timedelta(days=1)
+    fmt = lambda d: d.strftime("%d/%m/%Y")
+    unit = (room_name or "").strip() or "—"
+    rem_amt = (remaining_amount if remaining_amount is not None else Decimal("0")).quantize(TWO)
+    return (
+        f"محجوز من {fmt(night_date)} إلى {fmt(night_plus)} — الوحدة {unit} — "
+        f"المبلغ {amount_egp.quantize(TWO)} جنيه — المتبقي: {remaining_nights} ليلة / {rem_amt} جنيه"
+    )
+
+
+def _receptionist_register_light_rows(
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> list[dict[str, Any]]:
+    """Minimal receptionist rows for merge/sort/paginate without full memo serialization."""
+    hidden = reception_services.hidden_transaction_ids()
+    qs = (
+        TransactionsLog.objects.select_related(
+            "transaction_type",
+            "reservation",
+            "reservation__room",
+            "accounting_rate",
+        )
+        .exclude(transaction_status__in=["cancelled", "failed"])
+        .order_by("processed_at", "id")
+    )
+    if date_from:
+        qs = qs.filter(processed_at__date__gte=date_from)
+    if date_to:
+        qs = qs.filter(processed_at__date__lte=date_to)
+    if hidden:
+        qs = qs.exclude(id__in=hidden)
+    transactions = list(qs[:5000])
+    if not transactions:
+        return []
+    txn_ids = [t.id for t in transactions]
+    clearance_map = services.ensure_payment_clearances(transactions)
+    parents_with_subs = set(
+        SubTransaction.objects.filter(parent_transaction_log_id__in=txn_ids).values_list(
+            "parent_transaction_log_id", flat=True
+        )
+    )
+    reservation_ids = {t.reservation_id for t in transactions if t.reservation_id}
+    split_reservation_ids: set[int] = set()
+    if reservation_ids:
+        for res in Reservation.objects.filter(pk__in=reservation_ids).select_related("room"):
+            if accounting_services.reservation_requires_split(res):
+                split_reservation_ids.add(res.pk)
+
+    light: list[dict[str, Any]] = []
+    for txn in transactions:
+        clearance = clearance_map.get(txn.id)
+        if not clearance:
+            continue
+        if txn.id in parents_with_subs:
+            continue
+        if txn.reservation_id and txn.reservation_id in split_reservation_ids:
+            continue
+        amount_egp = accounting_services.amount_egp(txn).quantize(TWO)
+        if amount_egp <= 0:
+            continue
+        processed = txn.processed_at
+        entry_d = processed.date() if processed else date.today()
+        light.append(
+            {
+                "kind": "receptionist",
+                "txn_id": txn.id,
+                "entry_date": entry_d.isoformat(),
+                "recorded_at": processed.isoformat() if processed else "",
+                "debit": str(amount_egp),
+                "credit": "",
+            }
+        )
+    return light
+
+
+def _receptionist_register_rows_for_txns(txn_ids: list[int]) -> dict[int, dict[str, Any]]:
+    if not txn_ids:
+        return {}
+    transactions = list(
+        TransactionsLog.objects.filter(id__in=txn_ids)
+        .select_related("transaction_type", "reservation", "reservation__room", "accounting_rate")
+        .order_by("processed_at", "id")
+    )
+    clearance_map = services.ensure_payment_clearances(transactions)
+    out: dict[int, dict[str, Any]] = {}
+    for txn in transactions:
+        clearance = clearance_map.get(txn.id)
+        if not clearance:
+            continue
+        enriched = accounting_services.serialize_clearance_for_team(txn, clearance)
+        amount_egp = Decimal(
+            str(enriched.get("converted_amount_egp") or enriched.get("amount_egp") or enriched.get("amount") or "0")
+        ).quantize(TWO)
+        if amount_egp <= 0:
+            continue
+        room_name = enriched.get("room_name") or ""
+        payer = (enriched.get("clearance") or {}).get("payer_name") or ""
+        payee = (enriched.get("clearance") or {}).get("payee_name") or ""
+        name = payer or payee or room_name or f"Reservation {enriched.get('reservation_id')}"
+        processed = txn.processed_at
+        entry_d = processed.date() if processed else date.today()
+        memo_notes = (enriched.get("notes") or "").strip()
+        auto_memo = _build_receptionist_memo(night_date=entry_d, room_name=room_name, amount_egp=amount_egp)
+        memo = auto_memo if not memo_notes else f"{auto_memo} — {memo_notes}"
+        out[txn.id] = {
+            "id": f"r-{txn.id}",
+            "source": "receptionist",
+            "editable": False,
+            "entry_date": entry_d.isoformat(),
+            "recorded_at": processed.isoformat() if processed else None,
+            "transaction_type": enriched.get("payment_method") or enriched.get("transaction_type") or "Payment",
+            "transaction_type_id": None,
+            "name": name,
+            "unit_room_id": enriched.get("room_id"),
+            "unit_label": room_name,
+            "memo": memo,
+            "category_id": None,
+            "category_label": "",
+            "product_service_id": None,
+            "product_service_label": enriched.get("transaction_type") or "",
+            "side": SIDE_DEBIT,
+            "debit": str(amount_egp),
+            "credit": "",
+            "amount": str(amount_egp),
+            "balance": None,
+        }
+    return out
+
+
+def _receptionist_register_rows(*, date_from: date | None = None, date_to: date | None = None) -> list[dict[str, Any]]:
+    hidden = reception_services.hidden_transaction_ids()
+    qs = (
+        TransactionsLog.objects.select_related(
+            "transaction_type",
+            "reservation",
+            "reservation__room",
+            "accounting_rate",
+        )
+        .exclude(transaction_status__in=["cancelled", "failed"])
+        .order_by("processed_at", "id")
+    )
+    if date_from:
+        qs = qs.filter(processed_at__date__gte=date_from)
+    if date_to:
+        qs = qs.filter(processed_at__date__lte=date_to)
+    if hidden:
+        qs = qs.exclude(id__in=hidden)
+    transactions = list(qs[:5000])
+    if not transactions:
+        return []
+    clearance_map = services.ensure_payment_clearances(transactions)
+    rows: list[dict[str, Any]] = []
+    for txn in transactions:
+        clearance = clearance_map.get(txn.id)
+        if not clearance:
+            continue
+        enriched = accounting_services.serialize_clearance_for_team(txn, clearance)
+        amount_egp = Decimal(
+            str(enriched.get("converted_amount_egp") or enriched.get("amount_egp") or enriched.get("amount") or "0")
+        ).quantize(TWO)
+        if amount_egp <= 0:
+            continue
+        room_name = enriched.get("room_name") or ""
+        payer = (enriched.get("clearance") or {}).get("payer_name") or ""
+        payee = (enriched.get("clearance") or {}).get("payee_name") or ""
+        name = payer or payee or room_name or f"Reservation {enriched.get('reservation_id')}"
+        processed = txn.processed_at
+        entry_d = processed.date() if processed else date.today()
+        memo_notes = (enriched.get("notes") or "").strip()
+        auto_memo = _build_receptionist_memo(
+            night_date=entry_d,
+            room_name=room_name,
+            amount_egp=amount_egp,
+        )
+        memo = auto_memo if not memo_notes else f"{auto_memo} — {memo_notes}"
+        rows.append(
+            {
+                "id": f"r-{txn.id}",
+                "source": "receptionist",
+                "editable": False,
+                "entry_date": entry_d.isoformat(),
+                "recorded_at": processed.isoformat() if processed else None,
+                "transaction_type": enriched.get("payment_method") or enriched.get("transaction_type") or "Payment",
+                "transaction_type_id": None,
+                "name": name,
+                "unit_room_id": enriched.get("room_id"),
+                "unit_label": room_name,
+                "memo": memo,
+                "category_id": None,
+                "category_label": "",
+                "product_service_id": None,
+                "product_service_label": enriched.get("transaction_type") or "",
+                "side": SIDE_DEBIT,
+                "debit": str(amount_egp),
+                "credit": "",
+                "amount": str(amount_egp),
+                "balance": None,
+            }
+        )
+    return rows
+
+
+def _apply_running_balance(rows: list[dict[str, Any]], starting: Decimal) -> Decimal:
+    balance = starting
+    for row in rows:
+        debit = Decimal(row.get("debit") or "0")
+        credit = Decimal(row.get("credit") or "0")
+        balance = (balance + debit - credit).quantize(TWO)
+        row["balance"] = str(balance)
+    return balance
+
+
+def _manual_balance_delta_before(
+    account: BankAccount,
+    *,
+    before_date: date | None = None,
+    before_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> Decimal:
+    qs = BankRegisterEntry.objects.filter(bank_account=account)
+    if date_from:
+        qs = qs.filter(entry_date__gte=date_from)
+    if date_to:
+        qs = qs.filter(entry_date__lte=date_to)
+    if before_date:
+        qs = qs.filter(Q(entry_date__lt=before_date) | Q(entry_date=before_date, id__lt=(before_id or 0)))
+    agg = qs.aggregate(
+        debits=Sum(
+            Case(
+                When(side=SIDE_DEBIT, then="amount"),
+                default=Value(0),
+                output_field=DecimalField(max_digits=14, decimal_places=2),
+            )
+        ),
+        credits=Sum(
+            Case(
+                When(side=SIDE_CREDIT, then="amount"),
+                default=Value(0),
+                output_field=DecimalField(max_digits=14, decimal_places=2),
+            )
+        ),
+    )
+    deb = Decimal(str(agg["debits"] or "0"))
+    cred = Decimal(str(agg["credits"] or "0"))
+    return (deb - cred).quantize(TWO)
+
+
+def build_account_register(
+    account: BankAccount,
+    *,
+    filters: dict,
+    page: int,
+    limit: int,
+    paginate: bool = True,
+) -> dict[str, Any]:
+    date_from = filters.get("date_from")
+    date_to = filters.get("date_to")
+    parsed_from = None
+    parsed_to = None
+    if date_from:
+        try:
+            parsed_from = date.fromisoformat(str(date_from))
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            parsed_to = date.fromisoformat(str(date_to))
+        except ValueError:
+            pass
+    if account.receptionist_register and not parsed_from and not parsed_to:
+        parsed_to = date.today()
+        parsed_from = parsed_to.replace(year=parsed_to.year - 1)
+
+    manual_qs = (
+        BankRegisterEntry.objects.filter(bank_account=account)
+        .select_related("transaction_type", "unit_room", "category", "product_service", "chart_account")
+        .order_by("entry_date", "created_at", "id")
+    )
+    if parsed_from:
+        manual_qs = manual_qs.filter(entry_date__gte=parsed_from)
+    if parsed_to:
+        manual_qs = manual_qs.filter(entry_date__lte=parsed_to)
+    search = (filters.get("search") or "").strip()
+    if search:
+        manual_qs = manual_qs.filter(Q(memo__icontains=search) | Q(transaction_type__name__icontains=search))
+
+    starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+
+    if not account.receptionist_register:
+        ordering = (filters.get("ordering") or "entry_date").strip()
+        reverse = ordering.startswith("-")
+        key_name = ordering.lstrip("-")
+        db_order = {
+            "entry_date": ("entry_date", "created_at", "id"),
+            "-entry_date": ("-entry_date", "-created_at", "-id"),
+            "amount": ("amount", "entry_date", "id"),
+            "-amount": ("-amount", "entry_date", "id"),
+            "transaction_type": ("transaction_type__name", "entry_date", "id"),
+            "-transaction_type": ("-transaction_type__name", "entry_date", "id"),
+        }.get(ordering, ("entry_date", "created_at", "id"))
+        manual_qs = manual_qs.order_by(*db_order)
+        total = manual_qs.count()
+        if paginate:
+            start = (page - 1) * limit
+            page_qs = list(manual_qs[start : start + limit])
+            if start > 0 and page_qs:
+                first = page_qs[0]
+                prior_delta = _manual_balance_delta_before(
+                    account,
+                    before_date=first.entry_date,
+                    before_id=first.id,
+                    date_from=parsed_from,
+                    date_to=parsed_to,
+                )
+                running_start = (starting + prior_delta).quantize(TWO)
+            else:
+                running_start = starting
+        else:
+            page_qs = list(manual_qs)
+            running_start = starting
+        merged = [serialize_register_entry(r) for r in page_qs]
+        ending = _apply_running_balance(merged, running_start)
+        if paginate and page_qs:
+            full_count = total
+        else:
+            full_count = len(merged)
+        return {
+            "starting_balance": str(starting),
+            "ending_balance": str(ending),
+            "count": full_count,
+            "page": page,
+            "limit": limit,
+            "total_pages": max((total + limit - 1) // limit, 1) if paginate and limit else 1,
+            "results": merged,
+        }
+
+    manual_entries = list(manual_qs)
+    manual_light = [
+        {
+            "kind": "manual",
+            "entry_id": r.id,
+            "entry_date": r.entry_date.isoformat(),
+            "recorded_at": r.created_at.isoformat() if r.created_at else "",
+            "debit": str(r.amount.quantize(TWO)) if r.side == SIDE_DEBIT else "",
+            "credit": str(r.amount.quantize(TWO)) if r.side == SIDE_CREDIT else "",
+        }
+        for r in manual_entries
+    ]
+    if search:
+        q = search.lower()
+        manual_by_id = {r.id: r for r in manual_entries}
+        manual_light = [
+            item
+            for item in manual_light
+            if (
+                lambda row: (
+                    q in (serialize_register_entry(row).get("memo") or "").lower()
+                    or q in (serialize_register_entry(row).get("name") or "").lower()
+                    or q in (serialize_register_entry(row).get("transaction_type") or "").lower()
+                )
+            )(manual_by_id[item["entry_id"]])
+        ]
+        rec_light = []
+        for row in _receptionist_register_rows(date_from=parsed_from, date_to=parsed_to):
+            if (
+                q in (row.get("memo") or "").lower()
+                or q in (row.get("name") or "").lower()
+                or q in (row.get("transaction_type") or "").lower()
+            ):
+                txn_id = int(str(row["id"]).replace("r-", ""))
+                rec_light.append(
+                    {
+                        "kind": "receptionist",
+                        "txn_id": txn_id,
+                        "entry_date": row["entry_date"],
+                        "recorded_at": row.get("recorded_at") or "",
+                        "debit": row.get("debit") or "",
+                        "credit": row.get("credit") or "",
+                    }
+                )
+    else:
+        rec_light = _receptionist_register_light_rows(date_from=parsed_from, date_to=parsed_to)
+    merged_light = manual_light + rec_light
+
+    merged_light.sort(key=lambda r: (r.get("entry_date") or "", r.get("recorded_at") or ""))
+    ordering = (filters.get("ordering") or "entry_date").strip()
+    reverse = ordering.startswith("-")
+    key_name = ordering.lstrip("-")
+    if key_name in {"amount", "transaction_type", "name"} and not paginate:
+        full_rows = []
+        rec_map = _receptionist_register_rows_for_txns(
+            [i["txn_id"] for i in merged_light if i["kind"] == "receptionist"]
+        )
+        manual_by_id = {r.id: r for r in manual_entries}
+        for item in merged_light:
+            if item["kind"] == "manual":
+                full_rows.append(serialize_register_entry(manual_by_id[item["entry_id"]]))
+            else:
+                row = rec_map.get(item["txn_id"])
+                if row:
+                    full_rows.append(row)
+        sort_keys = {
+            "amount": lambda r: Decimal(str(r.get("amount") or "0")),
+            "transaction_type": lambda r: (r.get("transaction_type") or "").lower(),
+            "name": lambda r: (r.get("name") or "").lower(),
+        }
+        if key_name in sort_keys:
+            full_rows.sort(key=sort_keys[key_name], reverse=reverse)
+        ending = _apply_running_balance(full_rows, starting)
+        return {
+            "starting_balance": str(starting),
+            "ending_balance": str(ending),
+            "count": len(full_rows),
+            "page": page,
+            "limit": limit,
+            "total_pages": 1,
+            "results": full_rows,
+        }
+
+    total = len(merged_light)
+    if paginate:
+        start = (page - 1) * limit
+        page_light = merged_light[start : start + limit]
+        prior = merged_light[:start]
+    else:
+        page_light = merged_light
+        prior = []
+
+    prior_delta = Decimal("0")
+    for item in prior:
+        prior_delta += Decimal(item.get("debit") or "0") - Decimal(item.get("credit") or "0")
+    running_start = (starting + prior_delta).quantize(TWO)
+
+    rec_txn_ids = [i["txn_id"] for i in page_light if i["kind"] == "receptionist"]
+    rec_map = _receptionist_register_rows_for_txns(rec_txn_ids)
+    manual_by_id = {r.id: r for r in manual_entries}
+    page_rows: list[dict[str, Any]] = []
+    for item in page_light:
+        if item["kind"] == "manual":
+            page_rows.append(serialize_register_entry(manual_by_id[item["entry_id"]]))
+        else:
+            row = rec_map.get(item["txn_id"])
+            if row:
+                page_rows.append(row)
+
+    if paginate and not page_light and total > 0:
+        running_start = starting
+
+    _apply_running_balance(page_rows, running_start)
+    total_delta = Decimal("0")
+    for item in merged_light:
+        total_delta += Decimal(item.get("debit") or "0") - Decimal(item.get("credit") or "0")
+    ending = (starting + total_delta).quantize(TWO)
+
+    return {
+        "starting_balance": str(starting),
+        "ending_balance": str(ending),
+        "count": total,
+        "page": page,
+        "limit": limit,
+        "total_pages": max((total + limit - 1) // limit, 1) if paginate and limit else 1,
+        "results": page_rows,
+    }
+
+
+def create_register_entry(account: BankAccount, payload: dict, user) -> dict[str, Any]:
+    tx_type = BankTransactionType.objects.get(pk=payload["transaction_type_id"])
+    side = payload.get("side") or default_side_for_kind(tx_type.kind)
+    amount = Decimal(str(payload["amount"])).quantize(TWO)
+    if amount <= 0:
+        raise ValueError("Amount must be greater than zero.")
+    unit_label = (payload.get("unit_label") or "").strip() or None
+    unit_room_id = payload.get("unit_room_id")
+    entry_name = ""
+    if unit_label:
+        entry_name = f"Cash customer EGP: {unit_label}"
+    elif unit_room_id:
+        from core.models import Room
+
+        room = Room.objects.filter(pk=unit_room_id).first()
+        if room:
+            label = room.room_number or room.room_name or ""
+            if label:
+                entry_name = f"Cash customer EGP: {label}"
+                unit_label = label
+    row = BankRegisterEntry.objects.create(
+        bank_account=account,
+        entry_date=payload["entry_date"],
+        transaction_type=tx_type,
+        unit_room_id=unit_room_id,
+        unit_label=unit_label or "",
+        entry_name=entry_name,
+        memo=payload.get("memo") or "",
+        category_id=payload.get("category_id"),
+        chart_account_id=payload.get("chart_account_id"),
+        side=side,
+        amount=amount,
+        product_service_id=payload.get("product_service_id"),
+        created_by=user,
+    )
+    return serialize_register_entry(row)
+
+
+def update_register_entry(account: BankAccount, entry_id: int, payload: dict, user) -> dict[str, Any]:
+    try:
+        row = BankRegisterEntry.objects.select_related(
+            "transaction_type", "unit_room", "category", "product_service", "chart_account"
+        ).get(pk=entry_id, bank_account=account)
+    except BankRegisterEntry.DoesNotExist:
+        raise ValueError("Register entry not found.")
+    if row.source_type != BankRegisterEntry.SOURCE_MANUAL:
+        raise ValueError("Cannot edit system-posted register entries.")
+    tx_type = BankTransactionType.objects.get(pk=payload["transaction_type_id"])
+    side = payload.get("side") or default_side_for_kind(tx_type.kind)
+    amount = Decimal(str(payload["amount"])).quantize(TWO)
+    if amount <= 0:
+        raise ValueError("Amount must be greater than zero.")
+    unit_label = (payload.get("unit_label") or "").strip() or None
+    unit_room_id = payload.get("unit_room_id")
+    entry_name = ""
+    if unit_label:
+        entry_name = f"Cash customer EGP: {unit_label}"
+    elif unit_room_id:
+        from core.models import Room
+
+        room = Room.objects.filter(pk=unit_room_id).first()
+        if room:
+            label = room.room_number or room.room_name or ""
+            if label:
+                entry_name = f"Cash customer EGP: {label}"
+                unit_label = label
+    row.entry_date = payload["entry_date"]
+    row.transaction_type = tx_type
+    row.unit_room_id = unit_room_id
+    row.unit_label = unit_label or ""
+    row.entry_name = entry_name
+    row.memo = payload.get("memo") or ""
+    row.category_id = payload.get("category_id")
+    row.chart_account_id = payload.get("chart_account_id")
+    row.side = side
+    row.amount = amount
+    row.product_service_id = payload.get("product_service_id")
+    row.save()
+    return serialize_register_entry(row)
+
+
+def delete_register_entry(account: BankAccount, entry_id: int) -> None:
+    try:
+        row = BankRegisterEntry.objects.get(pk=entry_id, bank_account=account)
+    except BankRegisterEntry.DoesNotExist:
+        raise ValueError("Register entry not found.")
+    if row.source_type != BankRegisterEntry.SOURCE_MANUAL:
+        raise ValueError("Cannot delete system-posted register entries.")
+    row.delete()
+
+
+def export_bank_accounts_csv(filters: dict) -> str:
+    data = list_bank_accounts(filters={**filters, "include_balance": "true"}, page=1, limit=10000)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "Code",
+            "Name",
+            "Account Type",
+            "Currency",
+            "Starting Balance",
+            "QB Balance",
+            "Active",
+            "Description",
+        ]
+    )
+    for row in data["results"]:
+        writer.writerow(
+            [
+                row.get("code"),
+                row.get("name"),
+                row.get("account_type_label"),
+                row.get("currency_code"),
+                row.get("starting_balance"),
+                row.get("quickbooks_balance"),
+                "Yes" if row.get("is_active") else "No",
+                row.get("description"),
+            ]
+        )
+    return output.getvalue()
+
+
+def export_register_csv(account: BankAccount, filters: dict) -> str:
+    data = build_account_register(account, filters=filters, page=1, limit=1, paginate=False)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Starting Balance", data["starting_balance"]])
+    writer.writerow(
+        [
+            "Date",
+            "Transaction Type",
+            "Recorded At",
+            "Name",
+            "Memo",
+            "Category",
+            "Product/Service",
+            "Debit",
+            "Credit",
+            "Amount",
+            "Balance",
+            "Source",
+        ]
+    )
+    for row in data["results"]:
+        writer.writerow(
+            [
+                row.get("entry_date"),
+                row.get("transaction_type"),
+                row.get("recorded_at"),
+                row.get("name"),
+                row.get("memo"),
+                row.get("category_label"),
+                row.get("product_service_label"),
+                row.get("debit"),
+                row.get("credit"),
+                row.get("amount"),
+                row.get("balance"),
+                row.get("source"),
+            ]
+        )
+    writer.writerow(["Ending Balance", data["ending_balance"]])
+    return output.getvalue()
+
+
+def seed_bank_defaults() -> None:
+    from core.models import Currency
+
+    if not BankTransactionType.objects.filter(name="Payment").exists():
+        BankTransactionType.objects.create(name="Payment", kind=TRANSACTION_KIND_PAYMENT, is_active=True)
+    if not BankTransactionType.objects.filter(name="Expense").exists():
+        BankTransactionType.objects.create(name="Expense", kind=TRANSACTION_KIND_EXPENSE, is_active=True)
+    if not BankTransactionType.objects.filter(name="Journal Entry").exists():
+        BankTransactionType.objects.create(name="Journal Entry", kind=TRANSACTION_KIND_OTHER, is_active=True)
+    if not BankTransactionType.objects.filter(name="Transfer").exists():
+        BankTransactionType.objects.create(name="Transfer", kind=TRANSACTION_KIND_OTHER, is_active=True)
+    if not BankTransactionType.objects.filter(name="Bill Payment").exists():
+        BankTransactionType.objects.create(name="Bill Payment", kind=TRANSACTION_KIND_PAYMENT, is_active=True)
+
+    egp = Currency.objects.filter(code="EGP").first()
+    if not egp:
+        return
+
+    existing = BankAccount.objects.filter(code="11107").first()
+    if existing:
+        if not existing.receptionist_register:
+            existing.receptionist_register = True
+            existing.save(update_fields=["receptionist_register"])
+        return
+
+    payment_acct = ExpensePaymentAccount.objects.filter(code="11107").first()
+    name = payment_acct.name if payment_acct else "Units Rental Revenue"
+    currency = payment_acct.currency if payment_acct else egp
+
+    BankAccount.objects.create(
+        code="11107",
+        name=name,
+        account_type="cash_and_equivalents",
+        detail_type="cash_on_hand",
+        currency=currency,
+        starting_balance=Decimal("0"),
+        receptionist_register=True,
+        is_active=True,
+    )

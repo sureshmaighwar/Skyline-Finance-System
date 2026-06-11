@@ -10,6 +10,8 @@ import { reservationStayNights } from "../../lib/dateRange";
 import type { PaymentClearanceRow } from "../payment-clearance";
 import { Badge, Button, Card, Field, Input, Modal, Select } from "../ui";
 import { formatCurrency } from "../../lib/utils";
+import { buildSplitLineMemo } from "../../lib/splitMemo";
+import { BankRegisterAutoFillPanel } from "../bank/BankRegisterAutoFillPanel";
 
 type SubTxnInput = { date: string; amount: string };
 
@@ -75,12 +77,15 @@ export function SplitTransactionModal({
   loading,
   onClose,
   onSuccess,
+  bankReceptionist = false,
 }: {
   open: boolean;
   row: PaymentClearanceRow | null;
   loading: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  /** When opened from bank account 11107 receptionist route */
+  bankReceptionist?: boolean;
 }) {
   const [splitMode, setSplitMode] = useState<"auto" | "manual">("manual");
   const [manualRows, setManualRows] = useState<SubTxnInput[]>([{ date: "", amount: "" }]);
@@ -218,6 +223,45 @@ export function SplitTransactionModal({
 
   const canSave = canSaveAuto || canSaveManual;
 
+  const autoSplitMemos = useMemo(() => {
+    const dates = autoSplitDates.length ? autoSplitDates : [];
+    return dates.map((d, i) => {
+      const remNights = Math.max(0, autoSplitCount - i - 1);
+      const remAmount = Math.max(0, Math.round((autoSplitTotal - autoAmountPerNight * (i + 1)) * 100) / 100);
+      return {
+        date: d,
+        amount: autoAmountPerNight,
+        memo: buildSplitLineMemo({
+          nightDate: d,
+          roomLabel: roomName,
+          lineAmountEgp: autoAmountPerNight,
+          remainingNights: remNights,
+          remainingAmountEgp: remAmount,
+        }),
+      };
+    });
+  }, [autoSplitDates, autoSplitCount, autoSplitTotal, autoAmountPerNight, roomName]);
+
+  function memoForManualRow(index: number): string {
+    const item = manualRows[index];
+    if (!item.date) return "";
+    const sumThrough = manualRows.slice(0, index + 1).reduce((sum, r) => {
+      const v = Number(r.amount);
+      return sum + (Number.isFinite(v) ? v : 0);
+    }, 0);
+    const remAmount = Math.max(0, Math.round((remainingEgp - sumThrough) * 100) / 100);
+    const datedRows = manualRows.slice(0, index + 1).filter((r) => r.date).length;
+    const remNights = Math.max(0, nightsRemaining - datedRows);
+    const amount = item.amount || minPerNightEgp || 0;
+    return buildSplitLineMemo({
+      nightDate: item.date,
+      roomLabel: roomName,
+      lineAmountEgp: amount,
+      remainingNights: remNights,
+      remainingAmountEgp: remAmount,
+    });
+  }
+
   useEffect(() => {
     if (!open || !row || contextQuery.isLoading) return;
     if (!isPartialPaid && allowAutoSplit && nightsCreated === 0) {
@@ -309,12 +353,22 @@ export function SplitTransactionModal({
       open={open}
       onClose={onClose}
       title={nightsCreated > 0 ? "Add more night lines" : "Split payment by night"}
-      maxWidthClass="max-w-lg"
+      maxWidthClass={bankReceptionist ? "max-w-2xl" : "max-w-lg"}
     >
       {contextQuery.isLoading ? (
         <p className="text-sm text-slate-500">Loading…</p>
       ) : (
         <div className="space-y-4 text-sm">
+          {bankReceptionist && row ? (
+            <BankRegisterAutoFillPanel
+              row={row}
+              lineDate={manualRows[0]?.date || autoSplitDates[0]}
+              lineAmount={manualRows[0]?.amount || autoAmountPerNight}
+              remainingNights={nightsRemaining}
+              remainingAmountEgp={remainingEgp}
+            />
+          ) : null}
+
           <Card className="space-y-2 border-indigo-100 bg-indigo-50/40 p-4 shadow-none">
             <p className="font-semibold text-indigo-950">Stay &amp; room reference</p>
             <p className="text-slate-700">
@@ -502,6 +556,21 @@ export function SplitTransactionModal({
                       Adds lines only for nights not already in step 2.
                     </p>
                   )}
+                  {autoSplitMemos.length > 0 ? (
+                    <ul className="mt-3 max-h-40 space-y-2 overflow-y-auto border-t border-indigo-200/80 pt-2 text-xs">
+                      {autoSplitMemos.map((line) => (
+                        <li key={line.date} className="rounded border border-indigo-100 bg-white px-2 py-1.5">
+                          <div className="flex justify-between font-medium">
+                            <span>{line.date}</span>
+                            <span>{formatCurrency(line.amount)} EGP</span>
+                          </div>
+                          <p className="mt-1 text-indigo-900" dir="auto" title={line.memo}>
+                            {line.memo}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -554,6 +623,14 @@ export function SplitTransactionModal({
                   {manualRowIssues[index] ? (
                     <p className="text-xs text-rose-600">{manualRowIssues[index]}</p>
                   ) : null}
+                  {item.date ? (
+                    <div className="rounded border border-slate-100 bg-slate-50 px-2 py-1.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Memo (auto)</p>
+                      <p className="truncate text-xs text-slate-800" dir="auto" title={memoForManualRow(index)}>
+                        {memoForManualRow(index)}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               ))}
 
@@ -590,14 +667,29 @@ export function SplitTransactionModal({
                 <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-indigo-800">Will create on save</p>
                   <ul className="space-y-1">
-                    {previewLines.map((line, i) => (
-                      <li key={i} className="flex justify-between text-indigo-950">
-                        <span>
-                          {line.night_label} · {line.split_date}
-                        </span>
-                        <span className="font-semibold">{formatCurrency(line.amount_egp)} EGP</span>
-                      </li>
-                    ))}
+                    {previewLines.map((line, i) => {
+                      const rowIndex = manualRows.findIndex((r) => r.date === line.split_date && Number(r.amount) === line.amount_egp);
+                      const memo = rowIndex >= 0 ? memoForManualRow(rowIndex) : buildSplitLineMemo({
+                        nightDate: line.split_date,
+                        roomLabel: roomName,
+                        lineAmountEgp: line.amount_egp,
+                        remainingNights: Math.max(0, nightsRemaining - i - 1),
+                        remainingAmountEgp: afterNewRows,
+                      });
+                      return (
+                        <li key={i} className="text-indigo-950">
+                          <div className="flex justify-between">
+                            <span>
+                              {line.night_label} · {line.split_date}
+                            </span>
+                            <span className="font-semibold">{formatCurrency(line.amount_egp)} EGP</span>
+                          </div>
+                          <p className="mt-0.5 truncate text-xs" dir="auto" title={memo}>
+                            {memo}
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ul>
                   <p className="mt-2 border-t border-indigo-200/80 pt-2 text-indigo-900">
                     New total: <strong>{formatCurrency(newRowsSum)} EGP</strong> · After save, left on payment:{" "}
