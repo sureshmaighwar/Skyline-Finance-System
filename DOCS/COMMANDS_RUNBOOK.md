@@ -148,3 +148,10 @@ Short, sequence-based log of commands used on this codebase.
 [070] Frontend: `currencyRate.ts`, Head currency drawer — dual “1 EGP equals” helper, edit without code field; fix `rateHint` in desktop currencies table.
 
 [071] Documentation: `DOCS/RECEPTION-COLLECTION-AND-CURRENCY.md`, refreshed README (mermaid, highlights), API/ARCHITECTURE/FRONTEND guides, `index.html` portal card.
+[072] `cd Finance; $env:DJANGO_SETTINGS_MODULE='finance_backend.settings'; .\.venv\Scripts\Activate.ps1; python -m pytest core/tests/test_accounting_docs.py core/tests/test_bank_services.py -q` — targeted accounting/bank pytest (11 passed).
+
+[073] `npm run test` (frontend) — Vitest `taxTotals.test.ts` (5 passed).
+
+[074] `npx tsc --noEmit` (frontend) — TypeScript check clean after unified tax flow.
+
+[075] git commit `125146b` + push `main` → `origin` — unified tax flow, bank accounts, accounting docs, migration 0022, API reference update.
