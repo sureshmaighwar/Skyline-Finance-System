@@ -34,6 +34,27 @@ cd ..
 log "Collect static..."
 sudo -u stayline .venv/bin/python manage.py collectstatic --noinput
 
+log "Verify static assets..."
+TEMPLATE_HTML="$APP_DIR/templates/index.html"
+CSS_FILE=$(grep -oE '/static/css/[^"]+\.css' "$TEMPLATE_HTML" | head -1 | sed 's|.*/||')
+JS_FILE=$(grep -oE '/static/js/[^"]+\.js' "$TEMPLATE_HTML" | head -1 | sed 's|.*/||')
+if [ -z "$CSS_FILE" ] || [ -z "$JS_FILE" ]; then
+  echo "Could not parse CSS/JS paths from templates/index.html" >&2
+  exit 1
+fi
+log "Template references css=$CSS_FILE js=$JS_FILE"
+for check_path in \
+  "$APP_DIR/frontend/build/static/css/$CSS_FILE" \
+  "$APP_DIR/frontend/build/static/js/$JS_FILE" \
+  "$APP_DIR/staticfiles/css/$CSS_FILE" \
+  "$APP_DIR/staticfiles/js/$JS_FILE"; do
+  if [ ! -f "$check_path" ]; then
+    echo "Missing static asset: $check_path" >&2
+    exit 1
+  fi
+done
+log "Static assets verified in build/ and staticfiles/"
+
 log "Restart Gunicorn..."
 sudo systemctl restart skyline-finance-gunicorn
 sleep 2

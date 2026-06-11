@@ -41,7 +41,7 @@ export function QbDocumentListShell({
 
   return (
     <>
-      {toolbar ? <div className="qb-register-toolbar">{toolbar}</div> : null}
+      {toolbar ? <div className="qb-list-toolbar">{toolbar}</div> : null}
       <div className="overflow-x-auto">
         <table className="min-w-full text-sm">
           {header}

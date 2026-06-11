@@ -23,6 +23,42 @@
   background: linear-gradient(90deg, rgba(224, 242, 254, 0.8) 0%, rgba(254, 243, 199, 0.35) 100%);
 }
 
+/* List pages (Chart of Accounts, Suppliers, Bills, etc.) */
+.qb-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--qb-border, #d4d7dc);
+  background: linear-gradient(90deg, rgba(224, 242, 254, 0.8) 0%, rgba(254, 243, 199, 0.35) 100%);
+}
+
+.qb-list-toolbar-filters {
+  display: flex;
+  flex: 1 1 280px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.qb-list-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .qb-list-toolbar-actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
 .qb-register-starting-balance {
   display: inline-flex;
   align-items: stretch;

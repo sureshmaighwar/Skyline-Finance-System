@@ -85,37 +85,41 @@ export default function SuppliersPage() {
             onPageChange={setPage}
             toolbar={
               <>
-                <input
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Search suppliers…"
-                  className="qb-input min-w-[220px] flex-1 rounded-lg border px-3 py-2.5 text-sm"
-                />
-                <div className="flex gap-2">
-                  {(["", "true", "false"] as const).map((val) => (
-                    <button
-                      key={val || "all"}
-                      type="button"
-                      onClick={() => {
-                        setStatusFilter(val);
-                        setPage(1);
-                      }}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusFilter === val ? "bg-slate-800 text-white" : "border border-slate-200 bg-white text-slate-600"}`}
-                    >
-                      {val === "" ? "All" : val === "true" ? "Active" : "Inactive"}
-                    </button>
-                  ))}
+                <div className="qb-list-toolbar-filters">
+                  <input
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Search suppliers…"
+                    className="qb-input min-w-[200px] flex-1 rounded-lg border px-3 py-2.5 text-sm"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    {(["", "true", "false"] as const).map((val) => (
+                      <button
+                        key={val || "all"}
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter(val);
+                          setPage(1);
+                        }}
+                        className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusFilter === val ? "bg-slate-800 text-white" : "border border-slate-200 bg-white text-slate-600"}`}
+                      >
+                        {val === "" ? "All" : val === "true" ? "Active" : "Inactive"}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void exportSuppliersCsv({ search: debouncedSearch, is_active: statusFilter || undefined })}
-                  className="rounded-lg border px-3 py-2 text-sm hover:bg-slate-50"
-                >
-                  Export CSV
-                </button>
+                <div className="qb-list-toolbar-actions">
+                  <button
+                    type="button"
+                    onClick={() => void exportSuppliersCsv({ search: debouncedSearch, is_active: statusFilter || undefined })}
+                    className="rounded-lg border px-3 py-2 text-sm hover:bg-slate-50"
+                  >
+                    Export CSV
+                  </button>
+                </div>
               </>
             }
             header={

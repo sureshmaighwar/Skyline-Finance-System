@@ -227,102 +227,106 @@ export function BankAccountsTableShell({
 
   return (
     <>
-      <div className="qb-register-toolbar">
-        <input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-          placeholder="Filter by name or number…"
-          className="qb-input min-w-[220px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"
-        />
-        {!hideAccountTypeFilter ? (
-          <select
-            value={accountType}
+      <div className="qb-list-toolbar">
+        <div className="qb-list-toolbar-filters">
+          <input
+            value={search}
             onChange={(e) => {
-              setAccountType(e.target.value);
+              setSearch(e.target.value);
               setPage(1);
             }}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"
+            placeholder="Filter by name or number…"
+            className="qb-input min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"
+          />
+          {!hideAccountTypeFilter ? (
+            <select
+              value={accountType}
+              onChange={(e) => {
+                setAccountType(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"
+            >
+              <option value="">All types</option>
+              {accountTypeOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {(["", "true", "false"] as const).map((val) => (
+              <button
+                key={val || "all"}
+                type="button"
+                onClick={() => {
+                  setStatusFilter(val);
+                  setPage(1);
+                }}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                  statusFilter === val ? "bg-slate-800 text-white" : "border border-slate-200 bg-white text-slate-600"
+                }`}
+              >
+                {val === "" ? "All" : val === "true" ? "Active" : "Inactive"}
+              </button>
+            ))}
+          </div>
+          <select
+            value={limit}
+            onChange={(e) => {
+              setLimit(Number(e.target.value));
+              setPage(1);
+            }}
+            className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+            title="Rows per page"
           >
-            <option value="">All types</option>
-            {accountTypeOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
+            {PAGE_SIZE_OPTIONS.map((n) => (
+              <option key={n} value={n}>
+                {n} / page
               </option>
             ))}
           </select>
-        ) : null}
-        <div className="flex flex-wrap gap-2">
-          {(["", "true", "false"] as const).map((val) => (
-            <button
-              key={val || "all"}
-              type="button"
-              onClick={() => {
-                setStatusFilter(val);
-                setPage(1);
-              }}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                statusFilter === val ? "bg-slate-800 text-white" : "border border-slate-200 bg-white text-slate-600"
-              }`}
-            >
-              {val === "" ? "All" : val === "true" ? "Active" : "Inactive"}
-            </button>
-          ))}
         </div>
-        <select
-          value={limit}
-          onChange={(e) => {
-            setLimit(Number(e.target.value));
-            setPage(1);
-          }}
-          className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
-          title="Rows per page"
-        >
-          {PAGE_SIZE_OPTIONS.map((n) => (
-            <option key={n} value={n}>
-              {n} / page
-            </option>
-          ))}
-        </select>
-        <div className="relative">
+        <div className="qb-list-toolbar-actions">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setColumnsOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+            >
+              <Settings className="h-4 w-4" />
+              Columns
+            </button>
+            {columnsOpen ? (
+              <div className="absolute right-0 top-full z-50 mt-1 min-w-[200px] rounded-lg border border-slate-200 bg-white py-2 shadow-lg">
+                {BANK_ACCOUNT_COLUMNS.map((col) => (
+                  <label key={col.id} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50">
+                    <input type="checkbox" checked={visibleColumns.includes(col.id)} onChange={() => toggleColumn(col.id)} />
+                    {col.label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
-            onClick={() => setColumnsOpen((v) => !v)}
+            onClick={() => void handleExport()}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
           >
-            <Settings className="h-4 w-4" />
-            Columns
+            <Download className="h-4 w-4" />
+            Export
           </button>
-          {columnsOpen ? (
-            <div className="absolute right-0 top-full z-50 mt-1 min-w-[200px] rounded-lg border border-slate-200 bg-white py-2 shadow-lg">
-              {BANK_ACCOUNT_COLUMNS.map((col) => (
-                <label key={col.id} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50">
-                  <input type="checkbox" checked={visibleColumns.includes(col.id)} onChange={() => toggleColumn(col.id)} />
-                  {col.label}
-                </label>
-              ))}
-            </div>
-          ) : null}
+          {toolbarExtra}
+          <button
+            type="button"
+            onClick={() => navigate(newAccountPath)}
+            className="qb-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm"
+          >
+            <Plus className="h-4 w-4" />
+            New account
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleExport()}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-        >
-          <Download className="h-4 w-4" />
-          Export
-        </button>
-        {toolbarExtra}
-        <button
-          type="button"
-          onClick={() => navigate(newAccountPath)}
-          className="qb-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm"
-        >
-          <Plus className="h-4 w-4" />
-          New account
-        </button>
       </div>
 
       {selectedIds.size > 0 ? (

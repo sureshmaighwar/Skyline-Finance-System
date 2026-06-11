@@ -42,10 +42,13 @@ Adjust paths if your server differs. Run `sudo visudo -c` after edits.
 1. `git fetch origin main` + `git reset --hard origin/main` (as stayline)
 2. `pip install -r requirements.txt`
 3. `migrate --noinput`
-4. `npm ci && npm run build` (frontend)
+4. `npm ci && npm run build` (frontend — updates `templates/index.html` via `sync-spa-template.mjs`)
 5. `collectstatic --noinput`
-6. `systemctl restart skyline-finance-gunicorn`
-7. Health check curl
+6. **Verify** CSS/JS from `templates/index.html` exist in `frontend/build/static/` and `staticfiles/`
+7. `systemctl restart skyline-finance-gunicorn`
+8. Health check curl
+
+**Note:** `frontend/build/` and `staticfiles/` are **not** in git. Every deploy rebuilds assets on the VPS.
 
 ## Manual deploy (fallback)
 
@@ -71,6 +74,8 @@ LIVE_PW='your-password' bash scripts/vps-manual-deploy.sh
 | `sudo: a password is required` | Fix sudoers for `deploy` |
 | `scripts/vps-deploy.sh: No such file` | VPS par code purana hai — `sudo -u stayline git pull origin main` (HTTPS PAT ya SSH deploy key chahiye). Workflow ab pehli dafa auto pull try karta hai. |
 | Health check fails | `sudo systemctl status skyline-finance-gunicorn` |
+| UI broken, overlapping buttons, or unstyled pages | DevTools → Network: `/static/css/index.css` and `/static/js/index-*.js` must be **200**. If JS is **404**, redeploy failed at build/collectstatic — re-run workflow or `vps-manual-deploy.sh`. Hard refresh (Ctrl+Shift+R) or incognito. |
+| `Missing static asset` in deploy log | `npm run build` did not produce expected files; check VPS Node/npm versions and build errors |
 | Rollback | On VPS: `sudo -u stayline git reset --hard <good-sha>` then re-run deploy script |
 
 ### Regenerate Actions SSH key (VPS as root)

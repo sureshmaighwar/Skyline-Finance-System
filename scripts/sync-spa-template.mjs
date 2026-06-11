@@ -54,6 +54,18 @@ const fromHtml = fromBuildHtml();
 const cssFile = fromHtml?.css ?? pickCssFile();
 const jsFile = fromHtml?.js ?? pickJsFile();
 
+const cssPath = path.join(BUILD_CSS, cssFile);
+const jsPath = path.join(BUILD_JS, jsFile);
+
+if (!fs.existsSync(cssPath)) {
+  console.error(`[sync-spa-template] Missing CSS build output: ${cssPath}`);
+  process.exit(1);
+}
+if (!fs.existsSync(jsPath)) {
+  console.error(`[sync-spa-template] Missing JS build output: ${jsPath}`);
+  process.exit(1);
+}
+
 const template = `<!DOCTYPE html>
 <html lang="en">
   <head>
