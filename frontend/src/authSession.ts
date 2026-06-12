@@ -51,6 +51,9 @@ export function bootstrapSession(): Promise<boolean> {
   if (typeof window === "undefined") {
     return Promise.resolve(false);
   }
+  if (window.location.pathname === "/login") {
+    return Promise.resolve(false);
+  }
   if (inflight) {
     return inflight;
   }

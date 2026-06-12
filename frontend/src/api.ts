@@ -10,6 +10,7 @@ import {
   shouldSilenceApiErrors,
 } from "./lib/apiEnv";
 import { appToast } from "./lib/appToast";
+import { getApiErrorMessage } from "./lib/apiErrors";
 
 function resolveApiBase(): string {
   const configured = (import.meta.env.VITE_API_BASE || "").trim();
@@ -122,6 +123,14 @@ api.interceptors.response.use(
         return retried;
       }
     }
+
+    if (shouldSilenceApiErrors() && response.status >= 500) {
+      const url = String(response.config.url || "");
+      if (!isAuthSkipUrl(url)) {
+        appToast("Server error. Please try again in a moment.", "error");
+      }
+    }
+
     return response;
   },
   async (error: AxiosError) => {
@@ -146,6 +155,13 @@ api.interceptors.response.use(
       } catch {
         clearSessionAndRedirectLogin();
         return Promise.reject(error);
+      }
+    }
+
+    if (shouldSilenceApiErrors()) {
+      const url = String(original?.url || "");
+      if (!isAuthSkipUrl(url) && (!status || status >= 500 || !error.response)) {
+        appToast(getApiErrorMessage(error, "Unable to reach the server. Please try again."), "error");
       }
     }
 
