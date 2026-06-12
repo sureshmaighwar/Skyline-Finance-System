@@ -15,6 +15,8 @@ Related: [SECURITY-GUIDE.md](../SECURITY-GUIDE.md) · [SECURITY-TESTING.md](../r
 | IP auto-block counters reset | File cache on ephemeral disk **or** per-worker LocMem | Use `CACHE_BACKEND=database` (default) + shared PostgreSQL cache table |
 | Deploy “healthy” but security broken | Health returned HTTP 200 with `cache=error` | Health now returns **503** when cache/DB degraded in production; deploy script validates JSON |
 | Auto-logout feels absent | JWT refresh extended session up to 7 days; no idle timer | Frontend `useSessionIdleTimeout` (default 15 min idle, env `VITE_SESSION_IDLE_MINUTES`) |
+| Invoice / Receive Payment blank after login | Lazy chunks requested at `/static/static/js/...` (404) | Vite `base: '/static/'` must **not** duplicate `static/` in Rollup output paths — see **Static assets** below |
+| Browser tab has no logo | Missing favicon in SPA template | `frontend/public/favicon.svg` + `<link rel="icon">` in `templates/index.html` |
 | Lockout works once then stops | Multiple Gunicorn workers without shared cache | DatabaseCache + `ensure_cache_table` |
 
 **Local dev often “works”** because:
@@ -98,6 +100,45 @@ No change required if using repo defaults.
 
 ---
 
+## Static assets (SPA lazy chunks)
+
+Vite production `base` is `/static/`. Rollup output must use **`js/`** and **`css/`** (not `static/js/`), so browser URLs are:
+
+- Entry: `/static/js/index-<hash>.js` (from `templates/index.html`)
+- Lazy routes: `/static/js/InvoicesPage-<hash>.js` (same single prefix)
+
+**Wrong (404):** `/static/static/js/InvoicesPage-*.js`
+
+Django collects from `frontend/build/` (`STATICFILES_DIRS`). Deploy script verifies:
+
+- Entry CSS/JS in `frontend/build/css/` and `frontend/build/js/`
+- `InvoicesPage-*.js` exists
+- Entry bundle does **not** contain the string `/static/static/`
+
+After deploy, spot-check:
+
+```bash
+curl -I "https://finance.staylinebooking.com/static/js/InvoicesPage-<hash>.js"
+# Expect HTTP 200
+```
+
+---
+
+## Production error UX (console vs UI)
+
+| Console message | App issue? | User-facing handling |
+|-----------------|------------|----------------------|
+| `GET /api/auth/me/` 401 on `/login` | Expected (no session) | Skipped via `bootstrapSession()` on login route |
+| `XHR finished loading` | No — DevTools network log | N/A |
+| CSP `blob:` script blocked | Usually **browser extensions** | Document only; do not widen CSP unless app requires it |
+| `message channel closed` | Browser extension | Ignore |
+| Chunk / CSS preload 404 | **Yes** — static path bug | Fixed by static asset rules above; `AppErrorBoundary` shows retry dialog |
+| Server 5xx / network offline | Yes | Sonner toast via axios + React Query global handlers |
+
+Production build strips `console.*` (`vite.config.ts` esbuild drop). User-visible errors use **Sonner toasts** and **`AppErrorDialog`** (critical / chunk load failures).
+
+---
+
 ## When things still fail
 
 1. Check Gunicorn logs: `journalctl -u skyline-finance-gunicorn -n 100`
@@ -108,4 +149,4 @@ No change required if using repo defaults.
 
 ---
 
-*Last updated: production cache deploy fix + idle session logout + health 503 gate.*
+*Last updated: static lazy-chunk path fix, favicon, in-app error dialog, production error UX.*

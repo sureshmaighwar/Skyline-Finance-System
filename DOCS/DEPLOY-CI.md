@@ -44,7 +44,7 @@ Adjust paths if your server differs. Run `sudo visudo -c` after edits.
 3. `migrate --noinput`
 4. `npm ci && npm run build` (frontend — updates `templates/index.html` via `sync-spa-template.mjs`)
 5. `collectstatic --noinput`
-6. **Verify** CSS/JS from `templates/index.html` exist in `frontend/build/static/` and `staticfiles/`
+6. **Verify** CSS/JS from `templates/index.html` exist in `frontend/build/css|js/` and `staticfiles/`
 7. `systemctl restart skyline-finance-gunicorn`
 8. Health check curl
 

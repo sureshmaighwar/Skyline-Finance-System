@@ -191,3 +191,9 @@ Short, sequence-based log of commands used on this codebase.
 [094] `scripts/vps-deploy.sh` — Added `ensure_cache_table` + strict `/api/health/` cache validation before Gunicorn restart.
 
 [095] `start.sh` / `start.bat` — Run `ensure_cache_table` after migrate on local production-style startup.
+
+[096] `frontend/vite.config.ts` — Rollup output `js/` + `css/` (not `static/js/`) so lazy chunks resolve to `/static/js/...` not `/static/static/js/...`.
+
+[097] `npm run build` + `grep /static/static/` on `frontend/build/js/index-*.js` — Must return no matches before deploy.
+
+[098] `scripts/vps-deploy.sh` — Verifies lazy chunk `InvoicesPage-*.js` and rejects bundles containing `/static/static/`.
