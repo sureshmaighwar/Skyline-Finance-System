@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Write Django SPA shell with collectstatic-compatible asset URLs.
- * Vite build/index.html uses /static/static/... — Django serves /static/js/ and /static/css/.
+ * Vite base is /static/; output lives in build/js and build/css (no double /static/static/).
  */
 import fs from "fs";
 import path from "path";
@@ -11,8 +11,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
 const TEMPLATE = path.join(ROOT, "templates", "index.html");
 const BUILD = path.join(ROOT, "frontend", "build");
-const BUILD_CSS = path.join(BUILD, "static", "css");
-const BUILD_JS = path.join(BUILD, "static", "js");
+const BUILD_CSS = path.join(BUILD, "css");
+const BUILD_JS = path.join(BUILD, "js");
 
 function listFiles(dir) {
   if (!fs.existsSync(dir)) return [];
@@ -23,7 +23,7 @@ function listFiles(dir) {
 
 function pickCssFile() {
   const files = listFiles(BUILD_CSS).filter((f) => f.endsWith(".css"));
-  return files[0] ?? "index.css";
+  return files.find((f) => f.startsWith("index")) ?? files[0] ?? "index.css";
 }
 
 function pickJsFile() {
@@ -50,6 +50,14 @@ function fromBuildHtml() {
   };
 }
 
+function hasDoubleStaticPrefix() {
+  const jsFile = pickJsFile();
+  const jsPath = path.join(BUILD_JS, jsFile);
+  if (!fs.existsSync(jsPath)) return false;
+  const content = fs.readFileSync(jsPath, "utf8");
+  return content.includes("/static/static/");
+}
+
 const fromHtml = fromBuildHtml();
 const cssFile = fromHtml?.css ?? pickCssFile();
 const jsFile = fromHtml?.js ?? pickJsFile();
@@ -66,13 +74,23 @@ if (!fs.existsSync(jsPath)) {
   process.exit(1);
 }
 
+if (hasDoubleStaticPrefix()) {
+  console.error("[sync-spa-template] Build bundle still references /static/static/ — fix vite base + output paths.");
+  process.exit(1);
+}
+
+const faviconPath = path.join(BUILD, "favicon.svg");
+const faviconTag = fs.existsSync(faviconPath)
+  ? '    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />\n'
+  : "";
+
 const template = `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Skyline Finance</title>
-    <link rel="stylesheet" href="/static/css/${cssFile}" />
+${faviconTag}    <link rel="stylesheet" href="/static/css/${cssFile}" />
     <script type="module" src="/static/js/${jsFile}"></script>
   </head>
   <body>

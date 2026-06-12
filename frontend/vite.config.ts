@@ -20,9 +20,13 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
-        entryFileNames: "static/js/[name]-[hash].js",
-        chunkFileNames: "static/js/[name]-[hash].js",
-        assetFileNames: "static/[ext]/[name][extname]",
+        entryFileNames: "js/[name]-[hash].js",
+        chunkFileNames: "js/[name]-[hash].js",
+        assetFileNames: (assetInfo) => {
+          const name = assetInfo.name ?? "";
+          if (name.endsWith(".css")) return "css/[name][extname]";
+          return "assets/[name][extname]";
+        },
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
           if (

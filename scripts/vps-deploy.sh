@@ -47,8 +47,8 @@ if [ -z "$CSS_FILE" ] || [ -z "$JS_FILE" ]; then
 fi
 log "Template references css=$CSS_FILE js=$JS_FILE"
 for check_path in \
-  "$APP_DIR/frontend/build/static/css/$CSS_FILE" \
-  "$APP_DIR/frontend/build/static/js/$JS_FILE" \
+  "$APP_DIR/frontend/build/css/$CSS_FILE" \
+  "$APP_DIR/frontend/build/js/$JS_FILE" \
   "$APP_DIR/staticfiles/css/$CSS_FILE" \
   "$APP_DIR/staticfiles/js/$JS_FILE"; do
   if [ ! -f "$check_path" ]; then
@@ -56,7 +56,17 @@ for check_path in \
     exit 1
   fi
 done
-log "Static assets verified in build/ and staticfiles/"
+
+LAZY_CHUNK=$(find "$APP_DIR/frontend/build/js" -maxdepth 1 -name 'InvoicesPage-*.js' 2>/dev/null | head -1)
+if [ -z "$LAZY_CHUNK" ] || [ ! -f "$LAZY_CHUNK" ]; then
+  echo "Missing lazy chunk InvoicesPage-*.js in frontend/build/js/" >&2
+  exit 1
+fi
+if grep -q '/static/static/' "$APP_DIR/frontend/build/js/$JS_FILE" 2>/dev/null; then
+  echo "ERROR: Entry bundle references /static/static/ — fix vite output paths before deploy." >&2
+  exit 1
+fi
+log "Static assets verified in build/ and staticfiles/ (lazy chunk: $(basename "$LAZY_CHUNK"))"
 
 log "Restart Gunicorn..."
 sudo systemctl restart skyline-finance-gunicorn
