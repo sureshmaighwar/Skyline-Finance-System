@@ -17,13 +17,16 @@
 | I want to… | Open |
 |------------|------|
 | **Full picture:** what each layer does,why tools were chosen, how files link | [**Complete project guide**](PROJECT-DEEP-DIVE.md) |
-| Install dependencies, `.env`, dev vs production | [**Setup and run guide**](SETUP-AND-RUN-GUIDE.md) |
+| Install dependencies, `.env`, dev vs production | [**Setup guide**](guides/SETUP.md) |
 | Folders, Django apps, file map + diagram | [**Architecture and file map**](ARCHITECTURE-AND-FILE-MAP.md) |
 | HTTP endpoints and response envelope | [**API reference**](API-REFERENCE.md) |
 | Roles → permissions | [**Roles and permissions**](ROLES-AND-PERMISSIONS.md) |
 | Commands we ran | [**Commands runbook**](COMMANDS_RUNBOOK.md) |
 | **New GitHub repo:** description text & topics | [**GitHub repository (private)**](GITHUB-REPOSITORY.md) |
 | Lock down auth, CSRF, CSP, audit | [**Security guide**](SECURITY-GUIDE.md) |
+| **Live deploy security checklist** | [**Live deployment security**](guides/LIVE-DEPLOYMENT-SECURITY.md) |
+| **Pre-deploy security testing** | [**Security testing runbook**](runbooks/SECURITY-TESTING.md) |
+| Uptime / health monitoring | [**Monitoring runbook**](runbooks/MONITORING.md) |
 | UI patterns (React) | [**Frontend UI guide**](FRONTEND-UI-GUIDE.md) |
 | Payment collection + currency rates (PKR) | [**Reception collection & currency**](RECEPTION-COLLECTION-AND-CURRENCY.md) |
 | Visual animated hub | [**index.html**](index.html) |

@@ -9,7 +9,7 @@ The finance frontend is a React 18 + TypeScript application built with Vite and 
 
 The UI is organized around role-based dashboards:
 
-- `admin` -> `AdminDashboard`
+- `admin` -> `AdminOverviewPage`, `AdminSecurityPage`, `AdminDashboard`
 - `receptionist` -> `ReceptionistDashboard`
 - `accounting_team` -> `TeamDashboard`
 - `accounting_head` -> `HeadDashboard`

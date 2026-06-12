@@ -155,3 +155,39 @@ Short, sequence-based log of commands used on this codebase.
 [074] `npx tsc --noEmit` (frontend) — TypeScript check clean after unified tax flow.
 
 [075] git commit `125146b` + push `main` → `origin` — unified tax flow, bank accounts, accounting docs, migration 0022, API reference update.
+
+[076] `cmd /c C:\Users\sures\run_finance_cmd.bat manage.py test core.tests.test_invoices -v 2` — Invoice/receive-payment unit and integration tests (totals, permissions, customer filter, register DEBIT).
+
+[077] `cmd /c C:\Users\sures\run_finance_cmd.bat manage.py migrate --check` — Verify single migration leaf after removing duplicate `0023_invoices.py`.
+
+[078] `cmd /c C:\Users\sures\run_finance_frontend.bat test` — Vitest `invoiceTotals.test.ts` + `taxTotals.test.ts`.
+
+[079] `npx tsc --noEmit` (frontend via `run_finance_frontend.bat` cwd) — TypeScript check after invoice module (`InvoiceLineGrid` `onDelete` fix).
+
+[080] `cmd /c C:\Users\sures\run_finance_frontend.bat build` — Production build for invoice + receive payment pages and `quickbooks-invoices.css`.
+
+[081] `python manage.py migrate core` — Apply migration `0023_alter_bankregisterentry_source_type_invoice_and_more` (invoice + receive payment tables).
+
+[082] `npm run build && .venv\Scripts\python.exe manage.py collectstatic --noinput` — Rebuild frontend after Receive Payment filter/column components + collectstatic for Whitenoise.
+
+[083] `cmd /c C:\Users\sures\run_finance_cmd.bat manage.py createcachetable` — Create `django_cache` table for DatabaseCache (throttles + lockout across workers).
+
+[084] `cmd /c C:\Users\sures\run_finance_cmd.bat manage.py migrate core 0024_ipblock` — Apply `core_ipblock` table migration.
+
+[085] `cmd /c C:\Users\sures\run_finance_cmd.bat manage.py test core.tests.test_invoices core.tests.test_security core.tests.test_admin_security -v 2` — Invoice + security + admin security test suite.
+
+[086] `cmd /c C:\Users\sures\run_finance_frontend.bat test` — Vitest including `rentalUnits.test.ts` grouped unit filter.
+
+[087] `cmd /c C:\Users\sures\run_finance_frontend.bat exec npx tsc --noEmit` — TypeScript check after UX/security/admin panel changes.
+
+[088] `cmd /c C:\Users\sures\run_finance_frontend.bat build` — Production build after Invoice UX + Admin Security Center UI.
+
+[089] `DOCS/runbooks/SECURITY-TESTING.md` — Pre-deployment security testing checklist, manual RBAC/IP/audit tests, sign-off template.
+
+[092] `python manage.py ensure_cache_table` — Create/verify `django_cache` for DatabaseCache (production throttles + lockout).
+
+[093] `cmd /c C:\Users\sures\run_finance_cmd.bat manage.py test core.tests.test_security -v 1` — Health 503 gate + security tests after live cache deploy fix.
+
+[094] `scripts/vps-deploy.sh` — Added `ensure_cache_table` + strict `/api/health/` cache validation before Gunicorn restart.
+
+[095] `start.sh` / `start.bat` — Run `ensure_cache_table` after migrate on local production-style startup.

@@ -14,7 +14,16 @@ Store these exact lowercase values in `public.users_profile.role`:
 | `accounting_team` | Operations: all transactions view, CSV, splits, settle |
 | `accounting_head` | Head: team powers + currencies + PDF + column config + clearance queues |
 | `ceo` | Executive review: Head-approved clearance pending CEO; CEO history/actions |
-| `admin` | Full user admin + all dashboards (incl. `IsCEOOrAdmin` where used) |
+| `admin` | Full user admin + security ops + **all UI modules** (super user in frontend via `roleCanAccess`) |
+
+---
+
+## Admin frontend (super user)
+
+- **Overview:** `/dashboard/admin`
+- **User Management:** `/dashboard/admin/users`
+- **Security Center:** `/dashboard/admin/security` (audit log, IP blocks, health JSON)
+- **All accounting / reception / head / CEO routes** accessible via expanded admin sidebar (same audited APIs — no backdoor mutation endpoints).
 
 ---
 

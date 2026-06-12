@@ -9,6 +9,7 @@ This document summarizes **defence-in-depth** controls implemented for the Finan
 | Control | Implementation |
 |--------|------------------|
 | JWT lifetime | Access **15 minutes** (env `JWT_ACCESS_MINUTES`), refresh **7 days** (`JWT_REFRESH_DAYS`). |
+| Idle logout | Frontend **`useSessionIdleTimeout`** — logs out after `VITE_SESSION_IDLE_MINUTES` (default 15) with no user activity. |
 | Storage | Access + refresh tokens in **httpOnly** cookies (`JWT_*_COOKIE_NAME`), **Secure** when `DEBUG=False`, **SameSite** `Lax` (dev) / configurable `Strict` (prod via `JWT_COOKIE_SAMESITE`). |
 | Rotation | `ROTATE_REFRESH_TOKENS` + `BLACKLIST_AFTER_ROTATION` (SimpleJWT blacklist app). |
 | Header fallback | `JWTCookieAuthentication` still accepts `Authorization: Bearer` for tooling. |
@@ -29,13 +30,19 @@ This document summarizes **defence-in-depth** controls implemented for the Finan
 
 ## 3. Brute-force lockout (login)
 
-Progressive lockout via **Django cache** (`LocMemCache` by default — single-process; for multiple workers use **database/file cache**):
+Progressive lockout via **Django cache** (**DatabaseCache** by default — multi-worker safe; set `CACHE_BACKEND=file` for single-process dev only):
 
 - After **5** failures → 15 minutes.
 - After **10** → 1 hour.
 - After **15** → 7 days.
 
 Cleared on successful login.
+
+**Production requirement:** Run `python manage.py ensure_cache_table` after every fresh install or before first Gunicorn start. The VPS deploy script (`scripts/vps-deploy.sh`) and local `start.sh` / `start.bat` do this automatically. Without the `django_cache` table, lockout and throttles **silently fail** on live multi-worker hosts.
+
+See **[Live deployment security](guides/LIVE-DEPLOYMENT-SECURITY.md)** for the full production checklist.
+
+**IP auto-block (no CAPTCHA):** After **20** failed logins from the same IP within **15 minutes** (`IP_BLOCK_FAIL_THRESHOLD`, `IP_BLOCK_FAIL_WINDOW_SECONDS`), the IP is blocked via **`core_ipblock`**. Admins can unblock in **Admin → Security Center**.
 
 ---
 
@@ -51,9 +58,18 @@ Hashers: **Argon2** preferred (`argon2-cffi`), with PBKDF2 fallbacks (`PASSWORD_
 
 ## 5. Rate limiting (DRF)
 
-- Default **`UserRateThrottle`**: 120/min per user.
-- **`AnonRateThrottle`**: 10/min (login, refresh, logout, CSRF ping).
-- Further scoped rates are reserved in settings for future View `throttle_scope` wiring (`financial_writes`, `exports`, `search`).
+| Scope | Rate | Applied to |
+|-------|------|------------|
+| `user` | 120/min | Default authenticated reads |
+| `anon` | 10/min | Login, CSRF cookie |
+| `auth_refresh` | 30/min | Token refresh |
+| `financial_writes` | 30/min | POST/PUT/DELETE on money endpoints |
+| `exports` | 5/min | CSV/PDF exports |
+| `search` | 60/min | Dropdown/search endpoints |
+
+Implementation: `core/throttles.py` (`SearchThrottle`, `ExportThrottle`, `FinancialWriteMixin`, etc.).
+
+Frontend shows a toast on **429** and **403** (including `ip_blocked`).
 
 ---
 
@@ -78,8 +94,9 @@ When `DEBUG=False`:
 
 **`core_securityauditlog`** (append-only via application rule; no Django admin add/change/delete):
 
-- Login success/failure, lockout, logout.
-- Extend with `write_audit()` for financial mutations as needed.
+- Login success/failure, lockout, logout, IP block/unblock.
+- Financial mutations: invoice create/update/delete, receive payment create (`financial.mutation`).
+- Admin audit CSV export (`security.audit_export`).
 
 Never log passwords or full JWT strings.
 
@@ -96,10 +113,13 @@ Never log passwords or full JWT strings.
 
 ## 10. Out of scope / follow-ups
 
-- **reCAPTCHA** / **hCaptcha** on login (frontend integration + server verification).
+- **CAPTCHA** on login — intentionally skipped; lockout + IP block + throttles used instead.
 - **Device binding** / IP pinning to JWT (trade-offs with mobile/NAT).
-- **django-csp** package vs custom middleware (current: single header string).
 - **django-redis** for distributed throttle + lockout (not used — aligns with no-Redis constraint).
+
+Monitoring: see **`DOCS/runbooks/MONITORING.md`**.
+
+Pre-deployment security testing: see **`DOCS/runbooks/SECURITY-TESTING.md`** (checklist, manual tests, sign-off).
 
 ---
 

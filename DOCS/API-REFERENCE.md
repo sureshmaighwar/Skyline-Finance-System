@@ -139,6 +139,17 @@ Router base: **`/api/admin/users/`**
 | `DELETE` | `/api/admin/users/<id>/` | Soft delete (`is_active=false`) | Admin |
 | `POST` | `/api/admin/users/<user_id>/reset-password/` | Body `{ "new_password" }` | Admin |
 
+### Admin security (`IsAdmin`)
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/api/admin/system/overview/` | Dashboard counts + recent audit |
+| `GET` | `/api/admin/security/audit-logs/` | Paginated audit log (filters: action, email, dates) |
+| `GET` | `/api/admin/security/audit-logs/export.csv` | CSV export (`ExportThrottle`) |
+| `GET` | `/api/admin/security/ip-blocks/` | List active IP blocks |
+| `POST` | `/api/admin/security/ip-blocks/` | Manual block `{ ip_address, reason, duration_hours }` |
+| `DELETE` | `/api/admin/security/ip-blocks/<id>/` | Unblock |
+
 ---
 
 ## Reports
@@ -294,6 +305,96 @@ Bill, Expense, and Journal Entry forms share the same client-side tax preview pa
 **Journal entry:** Tax mode and per-line tax rates are for operator guidance and reporting context; posting still requires balanced debits and credits. Tax summary uses the non-zero side of each line (debit or credit).
 
 **Tests:** `frontend/src/lib/taxTotals.test.ts` (Vitest) covers exclusive/inclusive bill lines, item qty×rate, and journal debit tax derivation.
+
+---
+
+## Invoices & receive payments (accounting team)
+
+QuickBooks-style **customer invoices** (rooms + rental units) and **Receive Payment** (apply to open invoices, unapplied credit, bank register debit).
+
+| Method | Path | Notes | Permission |
+|--------|------|-------|------------|
+| `GET` | `/api/invoices/` | Paginated list. Query: `search`, `invoice_no`, `date_from`, `date_to`, `due_before`, `status`, `customer_room_id`, `customer_unit_label`, `currency_id`, `overdue_only`, `ordering`, `page`, `limit` | Accounting team+ |
+| `POST` | `/api/invoices/` | Create invoice with lines, discount, tax mode | Accounting team+ |
+| `GET` | `/api/invoices/<id>/` | Invoice detail (lines, attachments, totals) | Accounting team+ |
+| `PUT` | `/api/invoices/<id>/` | Update open invoice | Accounting team+ |
+| `DELETE` | `/api/invoices/<id>/` | Delete invoice | Accounting team+ |
+| `GET` | `/api/invoices/next-number/` | Next sequential `invoice_no` | Accounting team+ |
+| `GET` | `/api/invoices/export/` | CSV export (same filters as list) | Accounting team+ |
+| `GET` | `/api/invoices/<id>/pdf/` | ReportLab PDF download | Accounting team+ |
+| `POST` | `/api/invoices/<id>/attachments/` | Multipart upload (max 20 MB; PDF/JPEG/PNG) | Accounting team+ |
+| `DELETE` | `/api/invoices/attachments/<id>/` | Remove attachment | Accounting team+ |
+
+**Customer encoding:** `customer_room_id` (reflected `rooms` row) and/or `customer_unit_label` (static rental unit from register dropdown). Display label: `Cash customer EGP: {room|unit}`.
+
+**Invoice totals:** Server computes subtotal, tax (per-line `tax_rate_id` + header `amounts_are`), discount (`discount_type` = `percent` \| `amount`), and `total`. `balance_due` starts at `total`; receive payments reduce it.
+
+**Create body (abbreviated):**
+
+```json
+{
+  "customer_room_id": 12,
+  "customer_unit_label": "",
+  "customer_email": "guest@example.com",
+  "invoice_date": "2026-06-12",
+  "term_id": 1,
+  "currency_id": 1,
+  "amounts_are": "exclusive",
+  "discount_type": "percent",
+  "discount_value": "20",
+  "lines": [
+    {
+      "service_date": "2026-06-12",
+      "description": "Room stay",
+      "qty": "1",
+      "rate": "8999.00",
+      "amount": "8999.00",
+      "tax_rate_id": null
+    }
+  ]
+}
+```
+
+### Receive payment
+
+| Method | Path | Notes | Permission |
+|--------|------|-------|------------|
+| `GET` | `/api/receive-payments/open-invoices/` | Outstanding table for customer. Requires `customer_room_id` and/or `customer_unit_label`. Filters: `search`, `invoice_no`, `date_from`, `date_to`, `due_before`, `overdue_only`, `ordering`, `page`, `limit` | Accounting team+ |
+| `GET` | `/api/receive-payments/customer-balance/` | Sum of `balance_due` for matching open/partial invoices | Accounting team+ |
+| `GET` | `/api/receive-payments/find-invoice/` | Query `invoice_no` (+ optional customer filters) for popover lookup | Accounting team+ |
+| `POST` | `/api/receive-payments/` | Save payment; apply lines; store unapplied credit | Accounting team+ |
+| `GET` | `/api/receive-payments/<id>/` | Saved payment detail | Accounting team+ |
+| `POST` | `/api/receive-payments/<id>/attachments/` | Memo attachments | Accounting team+ |
+| `DELETE` | `/api/receive-payments/attachments/<id>/` | Remove attachment | Accounting team+ |
+
+**Open invoice row shape:** `id`, `invoice_no`, `description`, `due_date`, `original_amount`, `open_balance`, `payment` (default = balance), `currency_code`, `status` (`open` \| `partial` \| `overdue`).
+
+**Receive payment POST body:**
+
+```json
+{
+  "customer_room_id": 12,
+  "customer_unit_label": "",
+  "customer_email": "",
+  "send_later": false,
+  "payment_date": "2026-06-12",
+  "payment_method_id": 1,
+  "reference_no": "CHQ-100",
+  "deposit_account_id": 3,
+  "amount_received": "7199.20",
+  "currency_id": 1,
+  "memo": "",
+  "lines": [
+    { "invoice_id": 42, "payment_amount": "7199.20", "credit_applied": "0" }
+  ]
+}
+```
+
+**Validation:** `amount_applied` (sum of line `payment_amount`) must not exceed `amount_received`. Each line `payment_amount` must not exceed invoice `balance_due`. `amount_credit = max(0, amount_received - amount_applied)` (unapplied credit when overpaying or no lines).
+
+**Bank register:** Creates `BankRegisterEntry` with `source_type=invoice_payment`, `side=debit` on `deposit_account` for full `amount_received` (cash in).
+
+**Frontend lib:** `frontend/src/lib/invoices.ts`, `invoiceTotals.ts`, `receivePaymentTotals.ts`; Vitest in `invoiceTotals.test.ts`.
 
 ---
 

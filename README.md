@@ -39,7 +39,7 @@
 <p align="center">
   <a href="./DOCS/README.md"><b>Documentation</b></a>
   &nbsp;&bull;&nbsp;
-  <a href="./DOCS/SETUP-AND-RUN-GUIDE.md"><b>Setup</b></a>
+  <a href="./DOCS/guides/SETUP.md"><b>Setup</b></a>
   &nbsp;&bull;&nbsp;
   <a href="./DOCS/index.html"><b>Animated docs portal</b></a>
   &nbsp;&bull;&nbsp;
@@ -95,6 +95,7 @@ Skyline Finance connects **reception payment capture** to **accounting clearance
 |------------|--------|
 | **Payment collection** | Raw `currency_buckets` / `method_buckets`; progress = paid on active stays ÷ invoiced EGP |
 | **Real-time sync** | `collection-stats` invalidates on desk save and payment edit/delete |
+| **Security** | JWT httpOnly cookies, login lockout, IP block, DRF throttles, audit trail |
 | **PKR-style rates** | Enter market quote in “1 EGP equals”; system stores EGP-per-unit multiplier |
 | **Team splits** | Append-only manual splits, multi-night pricing, column picker fixes |
 
@@ -115,65 +116,19 @@ Full guide → [**Reception collection & currency rates**](DOCS/RECEPTION-COLLEC
 
 ---
 
-## Quick start
+## Security at a glance
 
-<details open>
-<summary><b>First run</b> (after <code>.env</code> is configured)</summary>
+| Layer | Capability |
+|-------|------------|
+| **Authentication** | Short-lived JWT in httpOnly cookies, refresh rotation + blacklist |
+| **Brute-force** | Progressive account lockout after failed logins (shared DB cache) |
+| **Network** | Auto IP block after repeated failures; admin Security Center |
+| **API abuse** | Per-scope rate limits (login, exports, financial writes) |
+| **Session** | Idle auto-logout aligned with access token TTL |
 
-**Windows (venv):**
+Operational checklist for production: [**Live deployment security**](DOCS/guides/LIVE-DEPLOYMENT-SECURITY.md)
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-**Database & seed:**
-
-```bash
-python manage.py migrate
-python manage.py skyline_seed_egp
-python manage.py ensure_ceo_user
-```
-
-**Frontend build (production-style):**
-
-```bash
-cd frontend
-npm install
-npm run build
-cd ..
-python manage.py collectstatic --noinput
-```
-
-→ [**Full setup guide**](DOCS/SETUP-AND-RUN-GUIDE.md)
-
-</details>
-
-<details>
-<summary><b>Daily development</b> (hot reload)</summary>
-
-| Terminal | Command | URL |
-|----------|---------|-----|
-| API | `python manage.py runserver 0.0.0.0:8000` | http://127.0.0.1:8000 |
-| UI | `cd frontend && npm run dev` | http://localhost:3000 |
-
-Vite proxies `/api` to Django.
-
-</details>
-
-<details>
-<summary><b>Single port</b> (API + built SPA)</summary>
-
-After `npm run build` and `collectstatic`:
-
-- **Windows:** `start.bat`
-- **Linux / macOS:** `./start.sh`
-
-Open **http://127.0.0.1:8000/**
-
-</details>
+Developers: installation and run instructions live in [**DOCS/guides/SETUP.md**](DOCS/guides/SETUP.md) (not in this README).
 
 ---
 
@@ -202,6 +157,8 @@ Do **not** enter `5.3` in **Rate to EGP** for PKR.
 | Guide | Topic |
 |-------|--------|
 | [DOCS/README.md](DOCS/README.md) | Documentation hub |
+| [guides/SETUP.md](DOCS/guides/SETUP.md) | **Installation & run** (developers) |
+| [guides/LIVE-DEPLOYMENT-SECURITY.md](DOCS/guides/LIVE-DEPLOYMENT-SECURITY.md) | Production security checklist |
 | [PROJECT-DEEP-DIVE.md](DOCS/PROJECT-DEEP-DIVE.md) | Stack, flows, file links |
 | [ARCHITECTURE-AND-FILE-MAP.md](DOCS/ARCHITECTURE-AND-FILE-MAP.md) | Folders and diagrams |
 | [API-REFERENCE.md](DOCS/API-REFERENCE.md) | HTTP endpoints |
