@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { KeyRound, Plus, RefreshCw, Search, ShieldUser, UserMinus, UserPen } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Search, Shield, ShieldUser, UserMinus, UserPen } from "lucide-react";
 import { toast } from "sonner";
 
 import api from "../api";
@@ -244,10 +245,21 @@ export default function AdminDashboard() {
   return (
     <DashboardLayout
       role="admin"
-      title="Admin Control Center"
-      subtitle="Manage employees, account status, and role assignments for the finance system."
+      title="User Management"
+      subtitle="Manage employees, account status, and role assignments."
       actions={
         <DashboardPageActions>
+          <Link to="/dashboard/admin">
+            <Button variant="ghost" className="border border-slate-200 bg-white">
+              Overview
+            </Button>
+          </Link>
+          <Link to="/dashboard/admin/security">
+            <Button variant="ghost" className="border border-slate-200 bg-white">
+              <Shield className="h-4 w-4" />
+              Security
+            </Button>
+          </Link>
           <Button className="w-auto" onClick={openCreateDrawer}>
             <Plus className="h-4 w-4" />
             Add employee
@@ -256,6 +268,13 @@ export default function AdminDashboard() {
       }
     >
       <div className="space-y-6">
+        <p className="text-sm text-slate-500">
+          <Link to="/dashboard/admin" className="text-indigo-600 hover:underline">
+            Admin
+          </Link>
+          <span className="mx-2">/</span>
+          User Management
+        </p>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard label="Total Users" value={stats.total} tone="indigo" />
           <StatCard label="Active" value={stats.active} tone="emerald" />

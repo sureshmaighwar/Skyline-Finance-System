@@ -9,6 +9,7 @@ import {
   authBootstrapValidateStatus,
   shouldSilenceApiErrors,
 } from "./lib/apiEnv";
+import { appToast } from "./lib/appToast";
 
 function resolveApiBase(): string {
   const configured = (import.meta.env.VITE_API_BASE || "").trim();
@@ -55,7 +56,7 @@ function isAuthSkipUrl(url: string): boolean {
   );
 }
 
-function clearSessionAndRedirectLogin(): void {
+export function clearSessionAndRedirectLogin(): void {
   try {
     sessionStorage.removeItem("skyline_user");
   } catch {
@@ -104,6 +105,17 @@ async function tryRefreshAndRetry(original: RetryConfig): Promise<AxiosResponse 
 
 api.interceptors.response.use(
   async (response) => {
+    if (response.status === 429) {
+      appToast("Too many requests. Please wait a moment and try again.", "warning");
+    } else if (response.status === 403) {
+      const code = (response.data as { error?: { code?: string } })?.error?.code;
+      if (code === "ip_blocked") {
+        appToast("Access from this network is blocked. Contact an administrator.", "error");
+      } else {
+        appToast("You do not have permission for this action.", "error");
+      }
+    }
+
     if (shouldSilenceApiErrors() && response.status === 401) {
       const retried = await tryRefreshAndRetry(response.config as RetryConfig);
       if (retried) {
@@ -115,6 +127,12 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const original = error.config as RetryConfig | undefined;
     const status = error.response?.status;
+
+    if (status === 429) {
+      appToast("Too many requests. Please wait a moment and try again.", "warning");
+    } else if (status === 403) {
+      appToast("You do not have permission for this action.", "error");
+    }
 
     if (!shouldSilenceApiErrors() && status === 401 && original && !original._retry) {
       const url = String(original.url || "");

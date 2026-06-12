@@ -456,6 +456,32 @@ class SecurityAuditLog(models.Model):
         raise NotImplementedError("SecurityAuditLog rows are append-only.")
 
 
+class IpBlock(models.Model):
+    """Blocked client IPs (managed table)."""
+
+    ip_address = models.GenericIPAddressField(unique=True, db_index=True)
+    reason = models.CharField(max_length=255, blank=True)
+    is_auto = models.BooleanField(default=False)
+    blocked_until = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        db_column="created_by_id",
+        related_name="ip_blocks_created",
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_ipblock"
+        ordering = ("-created_at",)
+
+    def __str__(self) -> str:
+        return f"{self.ip_address} ({self.reason or 'blocked'})"
+
+
 class ReceptionistTransactionMeta(models.Model):
     """Soft-hide receptionist payments without altering legacy transactions_log."""
 
@@ -893,12 +919,14 @@ class BankRegisterEntry(models.Model):
     SOURCE_JOURNAL = "journal"
     SOURCE_TRANSFER = "transfer"
     SOURCE_BILL_PAYMENT = "bill_payment"
+    SOURCE_INVOICE_PAYMENT = "invoice_payment"
     SOURCE_CHOICES = [
         (SOURCE_MANUAL, "Manual"),
         (SOURCE_RECEPTIONIST, "Receptionist"),
         (SOURCE_JOURNAL, "Journal"),
         (SOURCE_TRANSFER, "Transfer"),
         (SOURCE_BILL_PAYMENT, "Bill Payment"),
+        (SOURCE_INVOICE_PAYMENT, "Invoice Payment"),
     ]
 
     bank_account = models.ForeignKey(BankAccount, models.CASCADE, related_name="register_entries")
@@ -1364,3 +1392,213 @@ class BillPaymentLine(models.Model):
         managed = True
         db_table = "core_bill_payment_line"
         ordering = ["id"]
+
+
+class Invoice(models.Model):
+    STATUS_OPEN = "open"
+    STATUS_PARTIAL = "partial"
+    STATUS_PAID = "paid"
+    STATUS_CHOICES = [
+        (STATUS_OPEN, "Open"),
+        (STATUS_PARTIAL, "Partial"),
+        (STATUS_PAID, "Paid"),
+    ]
+    AMOUNTS_EXCLUSIVE = "exclusive"
+    AMOUNTS_INCLUSIVE = "inclusive"
+    AMOUNTS_OUT_OF_SCOPE = "out_of_scope"
+    AMOUNTS_CHOICES = [
+        (AMOUNTS_EXCLUSIVE, "Exclusive"),
+        (AMOUNTS_INCLUSIVE, "Inclusive"),
+        (AMOUNTS_OUT_OF_SCOPE, "Out of Scope"),
+    ]
+    DISCOUNT_PERCENT = "percent"
+    DISCOUNT_AMOUNT = "amount"
+    DISCOUNT_TYPE_CHOICES = [
+        (DISCOUNT_PERCENT, "Percent"),
+        (DISCOUNT_AMOUNT, "Amount"),
+    ]
+
+    customer_room = models.ForeignKey(
+        Room,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="invoices",
+        db_constraint=False,
+    )
+    customer_unit_label = models.CharField(max_length=255, blank=True, default="")
+    customer_email = models.EmailField(blank=True, default="")
+    bill_to = models.TextField(blank=True, default="")
+    invoice_no = models.CharField(max_length=50, blank=True, default="")
+    invoice_date = models.DateField()
+    due_date = models.DateField(null=True, blank=True)
+    term = models.ForeignKey(
+        BillPaymentTerm,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="invoices",
+    )
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="invoices")
+    exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    amounts_are = models.CharField(max_length=20, default=AMOUNTS_EXCLUSIVE, choices=AMOUNTS_CHOICES)
+    discount_type = models.CharField(max_length=20, default=DISCOUNT_PERCENT, choices=DISCOUNT_TYPE_CHOICES)
+    discount_value = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    discount_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    deposit_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    tax_total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    balance_due = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    note_to_customer = models.TextField(blank=True, default="")
+    statement_memo = models.TextField(blank=True, default="")
+    memo = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=20, default=STATUS_OPEN, choices=STATUS_CHOICES)
+    form_settings = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="invoices_created",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_invoice"
+        ordering = ["-invoice_date", "-id"]
+        indexes = [
+            models.Index(fields=["status", "customer_room", "due_date"]),
+            models.Index(fields=["invoice_no"]),
+        ]
+
+
+class InvoiceLine(models.Model):
+    invoice = models.ForeignKey(Invoice, models.CASCADE, related_name="lines")
+    service_date = models.DateField(null=True, blank=True)
+    product_service = models.ForeignKey(
+        BankProductService,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="invoice_lines",
+    )
+    description = models.CharField(max_length=500, blank=True, default="")
+    qty = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("1"))
+    rate = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    tax_rate = models.ForeignKey(ExpenseTaxRate, models.SET_NULL, null=True, blank=True, related_name="invoice_lines")
+    tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        managed = True
+        db_table = "core_invoice_line"
+        ordering = ["sort_order", "id"]
+
+
+def invoice_attachment_upload_to(instance: "InvoiceAttachment", filename: str) -> str:
+    return f"invoice_attachments/{instance.invoice_id}/{filename}"
+
+
+class InvoiceAttachment(models.Model):
+    invoice = models.ForeignKey(Invoice, models.CASCADE, related_name="attachments")
+    file = models.FileField(upload_to=invoice_attachment_upload_to)
+    original_name = models.CharField(max_length=255)
+    size_bytes = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="invoice_attachments_uploaded",
+        db_constraint=False,
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_invoice_attachment"
+
+
+class InvoicePayment(models.Model):
+    customer_room = models.ForeignKey(
+        Room,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="invoice_payments",
+        db_constraint=False,
+    )
+    customer_unit_label = models.CharField(max_length=255, blank=True, default="")
+    customer_email = models.EmailField(blank=True, default="")
+    send_later = models.BooleanField(default=False)
+    payment_date = models.DateField()
+    payment_method = models.ForeignKey(
+        ExpensePaymentMethod,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="invoice_payments",
+    )
+    reference_no = models.CharField(max_length=100, blank=True, default="")
+    deposit_account = models.ForeignKey(BankAccount, models.PROTECT, related_name="invoice_payments")
+    amount_received = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    amount_applied = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    amount_credit = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    currency = models.ForeignKey(Currency, models.PROTECT, related_name="invoice_payments")
+    exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    memo = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="invoice_payments_created",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_invoice_payment"
+        ordering = ["-payment_date", "-id"]
+
+
+class InvoicePaymentLine(models.Model):
+    invoice_payment = models.ForeignKey(InvoicePayment, models.CASCADE, related_name="lines")
+    invoice = models.ForeignKey(Invoice, models.PROTECT, related_name="payment_lines")
+    credit_applied = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    payment_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+
+    class Meta:
+        managed = True
+        db_table = "core_invoice_payment_line"
+        ordering = ["id"]
+
+
+def invoice_payment_attachment_upload_to(instance: "InvoicePaymentAttachment", filename: str) -> str:
+    return f"invoice_payment_attachments/{instance.invoice_payment_id}/{filename}"
+
+
+class InvoicePaymentAttachment(models.Model):
+    invoice_payment = models.ForeignKey(InvoicePayment, models.CASCADE, related_name="attachments")
+    file = models.FileField(upload_to=invoice_payment_attachment_upload_to)
+    original_name = models.CharField(max_length=255)
+    size_bytes = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="invoice_payment_attachments_uploaded",
+        db_constraint=False,
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_invoice_payment_attachment"

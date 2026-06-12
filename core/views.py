@@ -74,7 +74,9 @@ from core.serializers import (
 )
 from core import accounting_services, reception_services, services
 from core.audit import write_audit
-from core.throttles import FinancialWritesThrottle
+from core.audit_helpers import audit_financial_export
+from core.throttles import AuthRefreshThrottle, ExportThrottle, FinancialWritesThrottle, SearchReadMixin, SearchThrottle
+from core.ip_block_service import record_ip_login_failure
 from core.auth_cookies import attach_jwt_cookies, clear_jwt_cookies
 from core.login_security import clear_login_failures, is_account_locked, record_login_failure
 from core.utils import fail, ok
@@ -128,6 +130,8 @@ class HealthView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request: Request) -> Response:
+        from django.conf import settings as dj_settings
+        from django.core.cache import cache
         from django.db import connection
 
         db_ok = True
@@ -135,9 +139,29 @@ class HealthView(APIView):
             connection.ensure_connection()
         except Exception:
             db_ok = False
+
+        cache_ok = True
+        try:
+            cache.set("skyline_health_ping", "1", 10)
+            cache_ok = cache.get("skyline_health_ping") == "1"
+        except Exception:
+            cache_ok = False
+
+        cache_backend = dj_settings.CACHES["default"]["BACKEND"].rsplit(".", 1)[-1]
+        healthy = db_ok and cache_ok
+        status = "healthy" if healthy else "degraded"
+        http_status = 200 if healthy or dj_settings.DEBUG else 503
         return ok(
-            {"status": "healthy" if db_ok else "degraded", "database": "connected" if db_ok else "error"},
-            message="OK",
+            {
+                "status": status,
+                "database": "connected" if db_ok else "error",
+                "cache": "ok" if cache_ok else "error",
+                "cache_backend": cache_backend,
+                "version": getattr(dj_settings, "APP_VERSION", "2.0"),
+                "timestamp": timezone.now().isoformat(),
+            },
+            message="OK" if healthy else "Degraded",
+            status=http_status,
         )
 
 
@@ -172,6 +196,7 @@ class LoginView(APIView):
         ser = CustomTokenObtainPairSerializer(data=request.data)
         if not ser.is_valid():
             record_login_failure(email_raw)
+            record_ip_login_failure(request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() or request.META.get("REMOTE_ADDR"), request=request)
             write_audit(
                 action=SecurityAuditLog.ACTION_AUTH_LOGIN_FAIL,
                 request=request,
@@ -214,7 +239,7 @@ class LoginView(APIView):
 
 class RefreshView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes = [AuthRefreshThrottle]
 
     def post(self, request: Request) -> Response:
         payload: dict = dict(request.data) if hasattr(request.data, "keys") else {}
@@ -291,7 +316,7 @@ class MeView(APIView):
         )
 
 
-class ReservationSearchView(APIView):
+class ReservationSearchView(SearchReadMixin, APIView):
     permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
 
     def get(self, request: Request) -> Response:
@@ -469,7 +494,7 @@ class CreateReservationView(APIView):
         )
 
 
-class RoomDropdownView(APIView):
+class RoomDropdownView(SearchReadMixin, APIView):
     permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
 
     def get(self, request: Request) -> Response:
@@ -1240,6 +1265,7 @@ class PaymentClearanceBulkToggleView(APIView):
 
 class PaymentClearanceExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request) -> HttpResponse:
         raw_columns = (request.query_params.get("columns") or "").split(",")
@@ -1269,6 +1295,7 @@ class PaymentClearanceExportCsvView(APIView):
 
 class TransactionExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request) -> HttpResponse:
         qs = TransactionsLog.objects.select_related("reservation", "transaction_type").order_by("-processed_at")[:5000]
@@ -1310,6 +1337,7 @@ class TransactionExportCsvView(APIView):
             )
         resp = HttpResponse(buf.getvalue(), content_type="text/csv")
         resp["Content-Disposition"] = 'attachment; filename="transactions_export.csv"'
+        audit_financial_export(request, "transactions_export.csv")
         return resp
 
 
@@ -1628,6 +1656,7 @@ class AdminUserResetPasswordView(APIView):
 
 class DailyPdfReportView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingHeadOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def post(self, request: Request) -> FileResponse | Response:
         ser = DailyReportSerializer(data=request.data)
@@ -2058,6 +2087,7 @@ class HeadResubmitToCEOView(APIView):
 
 class CEOReviewExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsCEOOrAdmin]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request) -> HttpResponse:
         raw_columns = (request.query_params.get("columns") or "").split(",")

@@ -25,6 +25,9 @@ sudo -u stayline .venv/bin/pip install -r requirements.txt -q
 log "Apply migrations..."
 sudo -u stayline .venv/bin/python manage.py migrate --noinput
 
+log "Ensure cache table (throttles, lockout, IP block counters)..."
+sudo -u stayline .venv/bin/python manage.py ensure_cache_table
+
 log "Frontend build..."
 cd frontend
 sudo -u stayline npm ci
@@ -60,7 +63,15 @@ sudo systemctl restart skyline-finance-gunicorn
 sleep 2
 
 log "Health check: $HEALTH_URL"
-curl -sf "$HEALTH_URL"
-echo
+HEALTH_BODY="$(curl -sf "$HEALTH_URL")"
+echo "$HEALTH_BODY"
+if echo "$HEALTH_BODY" | grep -q '"cache":"error"'; then
+  echo "ERROR: /api/health/ reports cache=error. Run ensure_cache_table and verify CACHE_BACKEND." >&2
+  exit 1
+fi
+if echo "$HEALTH_BODY" | grep -q '"status":"degraded"'; then
+  echo "ERROR: /api/health/ is degraded (database or cache)." >&2
+  exit 1
+fi
 
 log "Done."

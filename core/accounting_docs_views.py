@@ -24,7 +24,7 @@ from core.accounting_docs_serializers import (
 )
 from core.expense_views import _MasterFilterMixin, _page_limit
 from core.permissions import IsAccountingTeamOrAbove
-from core.throttles import FinancialWritesThrottle
+from core.throttles import ExportThrottle, FinancialWritesThrottle, SearchReadMixin
 from core.utils import fail, ok
 
 
@@ -93,6 +93,7 @@ class JournalEntryImportView(APIView):
 
 class JournalEntryExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request) -> HttpResponse:
         csv_text = docs.export_journal_entries_csv(filters=_parse_doc_filters(request))
@@ -188,7 +189,7 @@ class SupplierListCreateView(APIView):
         return ok(row, message="Supplier created.", status=201)
 
 
-class SupplierDropdownView(APIView):
+class SupplierDropdownView(SearchReadMixin, APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
 
     def get(self, request: Request) -> Response:
@@ -198,6 +199,7 @@ class SupplierDropdownView(APIView):
 
 class SupplierExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request) -> HttpResponse:
         csv_text = docs.export_suppliers_csv(filters=_parse_doc_filters(request))

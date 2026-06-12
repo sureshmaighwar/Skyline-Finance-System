@@ -13,6 +13,7 @@ type QbCurrencyRateBarProps = {
   exchangeRate: string;
   onExchangeRateChange: (rate: string) => void;
   disabled?: boolean;
+  className?: string;
 };
 
 export function QbCurrencyRateBar({
@@ -21,6 +22,7 @@ export function QbCurrencyRateBar({
   exchangeRate,
   onExchangeRateChange,
   disabled,
+  className,
 }: QbCurrencyRateBarProps) {
   const currenciesQuery = useQuery({
     queryKey: ["currencies"],
@@ -42,11 +44,11 @@ export function QbCurrencyRateBar({
   }, [currencyId, currenciesQuery.data, onExchangeRateChange]);
 
   return (
-    <div className="flex flex-wrap items-end gap-4">
-      <div className="min-w-[180px] flex-1">
+    <div className={className ?? "flex min-w-0 flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end"}>
+      <div className="min-w-0 flex-1 sm:min-w-[10rem]">
         <QbSearchableSelect label="Currency" value={currencyId} options={options} onChange={onCurrencyChange} disabled={disabled} />
       </div>
-      <div className="min-w-[220px] flex-1">
+      <div className="min-w-0 flex-1 sm:min-w-[12rem]">
         <label className="mb-1 block text-xs font-medium text-slate-600">Exchange rate</label>
         <div className="flex items-center gap-2 rounded border border-[var(--qb-border)] bg-white px-3 py-2 text-sm">
           <span className="whitespace-nowrap text-slate-500">1 {currencyCode} =</span>

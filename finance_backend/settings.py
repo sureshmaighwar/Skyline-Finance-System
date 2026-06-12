@@ -34,6 +34,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
+    "finance_backend.ip_block_middleware.IpBlockMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -77,11 +79,19 @@ DATABASES = {
 }
 
 CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "skyline-security",
-    }
+    "default": (
+        {
+            "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+            "LOCATION": str(BASE_DIR / "var" / "django_cache"),
+        }
+        if os.environ.get("CACHE_BACKEND", "database").lower() == "file"
+        else {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "django_cache",
+        }
+    )
 }
+(BASE_DIR / "var" / "django_cache").mkdir(parents=True, exist_ok=True)
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -188,6 +198,11 @@ else:
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = min(int(os.environ.get("DATA_UPLOAD_MAX_MEMORY_SIZE", str(20 * 1024 * 1024))), 20 * 1024 * 1024)
 FILE_UPLOAD_MAX_MEMORY_SIZE = DATA_UPLOAD_MAX_MEMORY_SIZE
+
+IP_BLOCK_FAIL_THRESHOLD = int(os.environ.get("IP_BLOCK_FAIL_THRESHOLD", "20"))
+IP_BLOCK_FAIL_WINDOW_SECONDS = int(os.environ.get("IP_BLOCK_FAIL_WINDOW_SECONDS", "900"))
+IP_BLOCK_AUTO_DURATION_HOURS = int(os.environ.get("IP_BLOCK_AUTO_DURATION_HOURS", "24"))
+APP_VERSION = os.environ.get("APP_VERSION", "2.0")
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "var" / "media"

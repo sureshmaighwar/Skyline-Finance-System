@@ -7,6 +7,8 @@ from core import views
 from core import expense_views
 from core import bank_views
 from core import accounting_docs_views
+from core import invoice_views
+from core import admin_security_views
 
 router = DefaultRouter()
 router.register(r"config/currencies", views.CurrencyViewSet, basename="currencies")
@@ -66,6 +68,11 @@ urlpatterns = [
     path("reports/ceo-action/<int:clearance_id>/", views.CEOActionView.as_view()),
     path("transactions/clearance/<int:clearance_id>/resubmit-ceo/", views.HeadResubmitToCEOView.as_view()),
     path("admin/users/<int:user_id>/reset-password/", views.AdminUserResetPasswordView.as_view()),
+    path("admin/system/overview/", admin_security_views.AdminSystemOverviewView.as_view()),
+    path("admin/security/audit-logs/", admin_security_views.AdminAuditLogListView.as_view()),
+    path("admin/security/audit-logs/export.csv", admin_security_views.AdminAuditLogExportView.as_view()),
+    path("admin/security/ip-blocks/", admin_security_views.AdminIpBlockListCreateView.as_view()),
+    path("admin/security/ip-blocks/<int:block_id>/", admin_security_views.AdminIpBlockDetailView.as_view()),
     path("expenses/export.csv", expense_views.ExpenseExportCsvView.as_view()),
     path("expenses/bulk-delete/", expense_views.ExpenseBulkDeleteView.as_view()),
     path("expenses/", expense_views.ExpenseListCreateView.as_view()),
@@ -101,4 +108,24 @@ urlpatterns = [
     path("bills/<int:bill_id>/", accounting_docs_views.BillDetailView.as_view()),
     path("pay-bills/", accounting_docs_views.PayBillsView.as_view()),
     path("pay-bills/summary/", accounting_docs_views.PayBillsSummaryView.as_view()),
+    path("invoices/", invoice_views.InvoiceListCreateView.as_view()),
+    path("invoices/next-number/", invoice_views.InvoiceNextNumberView.as_view()),
+    path("invoices/export.csv", invoice_views.InvoiceExportCsvView.as_view()),
+    path("invoices/<int:invoice_id>/", invoice_views.InvoiceDetailView.as_view()),
+    path("invoices/<int:invoice_id>/pdf/", invoice_views.InvoicePdfView.as_view()),
+    path("invoices/<int:invoice_id>/attachments/", invoice_views.InvoiceAttachmentView.as_view()),
+    path(
+        "invoices/<int:invoice_id>/attachments/<int:attachment_id>/",
+        invoice_views.InvoiceAttachmentView.as_view(),
+    ),
+    path("receive-payments/", invoice_views.ReceivePaymentListCreateView.as_view()),
+    path("receive-payments/open-invoices/", invoice_views.ReceivePaymentOpenInvoicesView.as_view()),
+    path("receive-payments/customer-balance/", invoice_views.ReceivePaymentCustomerBalanceView.as_view()),
+    path("receive-payments/find-invoice/", invoice_views.ReceivePaymentFindInvoiceView.as_view()),
+    path("receive-payments/<int:payment_id>/", invoice_views.ReceivePaymentDetailView.as_view()),
+    path("receive-payments/<int:payment_id>/attachments/", invoice_views.ReceivePaymentAttachmentView.as_view()),
+    path(
+        "receive-payments/<int:payment_id>/attachments/<int:attachment_id>/",
+        invoice_views.ReceivePaymentAttachmentView.as_view(),
+    ),
 ] + router.urls

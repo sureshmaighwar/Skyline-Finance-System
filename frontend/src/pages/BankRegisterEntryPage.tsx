@@ -14,6 +14,7 @@ import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbBatchBar } from "../components/expenses/qb/QbBatchBar";
 import { QbCard, QbDatePicker, QbInlineFormFooter, QbPageShell, QbSearchableSelect } from "../components/expenses/qb/QbShell";
+import { QbGroupedUnitSelect } from "../components/accounting/qb/QbGroupedUnitSelect";
 import { Pagination } from "../components/ui";
 import {
   deleteRegisterEntry,
@@ -325,12 +326,14 @@ export default function BankRegisterEntryPage() {
                   onChange={setTransactionTypeId}
                   error={fieldErrors.txType}
                 />
-                <QbSearchableSelect
+                <QbGroupedUnitSelect
                   label="Unit"
                   value={unitValue}
                   options={unitOptions}
                   onChange={setUnitValue}
                   onSearchChange={setRoomSearch}
+                  isLoading={roomsQuery.isLoading}
+                  isError={roomsQuery.isError}
                 />
                 {entryNamePreview ? (
                   <div className="md:col-span-2 lg:col-span-3 rounded-lg border border-sky-100 bg-sky-50/50 px-3 py-2 text-sm text-sky-900">

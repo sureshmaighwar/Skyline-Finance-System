@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python manage.py migrate
+python manage.py ensure_cache_table
 python manage.py skyline_seed_egp
 pushd frontend >/dev/null
 npm install

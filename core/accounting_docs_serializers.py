@@ -176,3 +176,77 @@ class BillPaymentWriteSerializer(serializers.Serializer):
         if not value:
             raise serializers.ValidationError("At least one bill payment line is required.")
         return value
+
+
+class InvoiceLineWriteSerializer(serializers.Serializer):
+    service_date = serializers.DateField(required=False, allow_null=True)
+    product_service_id = serializers.IntegerField(required=False, allow_null=True)
+    description = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    qty = serializers.DecimalField(max_digits=14, decimal_places=4, required=False, default=Decimal("1"))
+    rate = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, default=Decimal("0"))
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, default=Decimal("0"))
+    tax_rate_id = serializers.IntegerField(required=False, allow_null=True)
+    sort_order = serializers.IntegerField(required=False, default=0)
+
+
+class InvoiceWriteSerializer(serializers.Serializer):
+    customer_room_id = serializers.IntegerField(required=False, allow_null=True)
+    customer_unit_label = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    customer_email = serializers.EmailField(required=False, allow_blank=True)
+    bill_to = serializers.CharField(required=False, allow_blank=True)
+    invoice_no = serializers.CharField(required=False, allow_blank=True, max_length=50)
+    invoice_date = serializers.DateField()
+    due_date = serializers.DateField(required=False, allow_null=True)
+    term_id = serializers.IntegerField(required=False, allow_null=True)
+    payment_term_id = serializers.IntegerField(required=False, allow_null=True)
+    currency_id = serializers.IntegerField()
+    exchange_rate = serializers.DecimalField(max_digits=14, decimal_places=6, required=False, allow_null=True)
+    amounts_are = serializers.ChoiceField(
+        choices=[
+            "exclusive",
+            "inclusive",
+            "out_of_scope",
+        ],
+        default="exclusive",
+    )
+    discount_type = serializers.ChoiceField(choices=["percent", "amount"], default="percent")
+    discount_value = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, default=Decimal("0"))
+    deposit_amount = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, default=Decimal("0"))
+    note_to_customer = serializers.CharField(required=False, allow_blank=True)
+    statement_memo = serializers.CharField(required=False, allow_blank=True)
+    memo = serializers.CharField(required=False, allow_blank=True)
+    form_settings = serializers.JSONField(required=False)
+    lines = InvoiceLineWriteSerializer(many=True)
+
+    def validate(self, attrs):
+        if attrs.get("payment_term_id") and not attrs.get("term_id"):
+            attrs["term_id"] = attrs["payment_term_id"]
+        if not attrs.get("lines"):
+            raise serializers.ValidationError({"lines": "At least one invoice line is required."})
+        if not attrs.get("customer_room_id") and not (attrs.get("customer_unit_label") or "").strip():
+            raise serializers.ValidationError({"customer_room_id": "Customer (room or unit) is required."})
+        return attrs
+
+
+class InvoicePaymentLineWriteSerializer(serializers.Serializer):
+    invoice_id = serializers.IntegerField()
+    credit_applied = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, default=Decimal("0")
+    )
+    payment_amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0"))
+
+
+class InvoicePaymentWriteSerializer(serializers.Serializer):
+    customer_room_id = serializers.IntegerField(required=False, allow_null=True)
+    customer_unit_label = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    customer_email = serializers.EmailField(required=False, allow_blank=True)
+    send_later = serializers.BooleanField(required=False, default=False)
+    payment_date = serializers.DateField()
+    payment_method_id = serializers.IntegerField(required=False, allow_null=True)
+    reference_no = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    deposit_account_id = serializers.IntegerField()
+    amount_received = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+    currency_id = serializers.IntegerField()
+    exchange_rate = serializers.DecimalField(max_digits=14, decimal_places=6, required=False, allow_null=True)
+    memo = serializers.CharField(required=False, allow_blank=True)
+    lines = InvoicePaymentLineWriteSerializer(many=True, required=False, default=list)

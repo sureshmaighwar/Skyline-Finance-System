@@ -1,0 +1,265 @@
+/* Invoice + receive payment — responsive document forms */
+
+.qb-invoice-form.qb-expenses-root {
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 0;
+  padding-right: 0;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.qb-invoice-form.qb-expenses-root > .mb-4:first-of-type {
+  display: none;
+}
+
+.qb-invoice-form .qb-invoice-layout {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+  width: 100%;
+}
+
+@media (min-width: 1280px) {
+  .qb-invoice-form .qb-invoice-layout {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+
+.qb-invoice-form .qb-invoice-main-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border-top: 3px solid var(--skyline-sky, #0ea5e9);
+}
+
+.qb-invoice-form .qb-invoice-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--qb-border, #e2e8f0);
+}
+
+.qb-invoice-form .qb-invoice-hero-title {
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #0369a1;
+}
+
+.qb-invoice-form .qb-invoice-balance {
+  text-align: right;
+}
+
+.qb-invoice-form .qb-invoice-balance-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.qb-invoice-form .qb-invoice-balance-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+}
+
+.qb-invoice-form .qb-invoice-fields {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 768px) {
+  .qb-invoice-form .qb-invoice-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.qb-invoice-form .qb-invoice-fields > * {
+  min-width: 0;
+}
+
+.qb-invoice-form .qb-invoice-section-title {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--qb-border, #e2e8f0);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.qb-invoice-form .qb-invoice-line-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.qb-invoice-form .qb-line-grid {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.qb-invoice-form .qb-line-grid-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.qb-invoice-form .qb-line-grid-scroll table {
+  min-width: 720px;
+}
+
+.qb-invoice-form .qb-line-grid-mobile {
+  display: block;
+}
+
+@media (min-width: 1024px) {
+  .qb-invoice-form .qb-line-grid-mobile {
+    display: none;
+  }
+
+  .qb-invoice-form .qb-line-grid-desktop {
+    display: block;
+  }
+}
+
+@media (max-width: 1023px) {
+  .qb-invoice-form .qb-line-grid-desktop {
+    display: none;
+  }
+}
+
+.qb-invoice-form .qb-line-card {
+  border: 1px solid var(--qb-border, #e2e8f0);
+  border-radius: 0.5rem;
+  background: rgb(248 250 252 / 0.6);
+  padding: 0.875rem;
+}
+
+.qb-invoice-form .qb-currency-rate-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .qb-invoice-form .qb-currency-rate-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+}
+
+.qb-invoice-form .qb-currency-rate-bar > * {
+  min-width: 0;
+  flex: 1 1 100%;
+}
+
+@media (min-width: 640px) {
+  .qb-invoice-form .qb-currency-rate-bar > * {
+    flex: 1 1 12rem;
+  }
+}
+
+.qb-invoice-form .qb-invoice-notes {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 768px) {
+  .qb-invoice-form .qb-invoice-notes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.qb-invoice-totals-card {
+  position: sticky;
+  top: 1rem;
+  min-width: 0;
+}
+
+@media (max-width: 1279px) {
+  .qb-invoice-totals-card {
+    position: static;
+  }
+}
+
+.qb-invoice-form .qb-invoice-collapse-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.375rem 0;
+  font-size: 0.75rem;
+  color: #64748b;
+  transition: color 0.15s ease;
+}
+
+.qb-invoice-form .qb-invoice-collapse-toggle:hover {
+  color: #334155;
+}
+
+/* Receive payment (existing) */
+.qb-receive-payment .qb-receive-header {
+  min-width: 0;
+}
+
+.qb-receive-payment-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.qb-find-invoice-row {
+  align-self: end;
+}
+
+@media (max-width: 767px) {
+  .qb-receive-payment .qb-receive-header {
+    width: 100%;
+    text-align: left;
+    align-items: flex-start !important;
+  }
+
+  .qb-find-invoice-row {
+    align-self: stretch;
+  }
+}
+
+@media (min-width: 768px) {
+  .qb-receive-comms-toggle {
+    display: none;
+  }
+}
+
+@media print {
+  .qb-no-print {
+    display: none !important;
+  }
+
+  .qb-invoice-form,
+  .qb-receive-payment {
+    box-shadow: none;
+  }
+
+  .qb-invoice-form .qb-line-grid-desktop {
+    display: block !important;
+  }
+
+  .qb-invoice-form .qb-line-grid-mobile {
+    display: none !important;
+  }
+}

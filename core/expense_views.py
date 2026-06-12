@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ViewSet
 
 from core import expense_services
+from core.audit_helpers import audit_financial_export
 from core.expense_serializers import (
     ExpenseBulkDeleteSerializer,
     ExpenseCategoryWriteSerializer,
@@ -24,7 +25,7 @@ from core.expense_serializers import (
 )
 from core.models import ExpenseCategory, ExpensePaymentAccount, ExpensePaymentMethod, ExpenseTaxRate
 from core.permissions import IsAccountingTeamOrAbove
-from core.throttles import FinancialWritesThrottle
+from core.throttles import ExportThrottle, FinancialWritesThrottle
 from core.utils import fail, ok
 
 
@@ -154,9 +155,11 @@ class ExpenseListingCategoryView(APIView):
 
 class ExpenseExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request) -> Response:
         csv_text = expense_services.export_expenses_csv(_parse_filters(request))
+        audit_financial_export(request, "expenses.csv")
         response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="expenses-{date.today().isoformat()}.csv"'
         return response

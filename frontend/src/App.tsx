@@ -11,7 +11,12 @@ import ChartOfAccountsPage from "./pages/ChartOfAccountsPage";
 import DropdownSetupPage from "./pages/DropdownSetupPage";
 // Eager-import expense master pages so routes register reliably (no lazy chunk 404 in dev).
 import { bootstrapSession } from "./authSession";
+import { useSessionIdleTimeout } from "./lib/sessionIdle";
+import { roleCanAccess } from "./lib/roleAccess";
 import { type AppRole, normalizeRole } from "./lib/utils";
+
+const AdminOverviewPage = lazy(() => import("./pages/AdminOverviewPage"));
+const AdminSecurityPage = lazy(() => import("./pages/AdminSecurityPage"));
 
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const HeadDashboard = lazy(() => import("./pages/HeadDashboard"));
@@ -29,6 +34,9 @@ const SupplierFormPage = lazy(() => import("./pages/SupplierFormPage"));
 const BillsPage = lazy(() => import("./pages/BillsPage"));
 const BillFormPage = lazy(() => import("./pages/BillFormPage"));
 const PayBillsPage = lazy(() => import("./pages/PayBillsPage"));
+const InvoicesPage = lazy(() => import("./pages/InvoicesPage"));
+const InvoiceFormPage = lazy(() => import("./pages/InvoiceFormPage"));
+const ReceivePaymentPage = lazy(() => import("./pages/ReceivePaymentPage"));
 const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
 const ExpenseFormPage = lazy(() => import("./pages/ExpenseFormPage"));
 
@@ -95,7 +103,7 @@ function RequireRole({ role, children }: { role: AppRole; children: ReactNode })
   if (!currentRole) {
     return <Navigate to="/login" replace />;
   }
-  if (currentRole !== role) {
+  if (!roleCanAccess(currentRole, role)) {
     return <Navigate to="/" replace />;
   }
   return <>{children}</>;
@@ -107,7 +115,7 @@ function RoleHome() {
   if (role === "accounting_team") return <Navigate to="/dashboard/accounting-team/bank-accounts" replace />;
   if (role === "accounting_head") return <Navigate to="/dashboard/accounting-head" replace />;
   if (role === "ceo") return <Navigate to="/dashboard/ceo" replace />;
-  if (role === "admin") return <Navigate to="/dashboard/admin/users" replace />;
+  if (role === "admin") return <Navigate to="/dashboard/admin" replace />;
   return <Navigate to="/login" replace />;
 }
 
@@ -126,6 +134,8 @@ function NotFound() {
 }
 
 export default function App() {
+  useSessionIdleTimeout();
+
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
@@ -353,6 +363,46 @@ export default function App() {
         }
       />
       <Route
+        path="/dashboard/accounting-team/invoices"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <InvoicesPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/invoices/new"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <InvoiceFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/invoices/:id"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <InvoiceFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/receive-payments"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ReceivePaymentPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/dashboard/accounting-team/dropdown-setup"
         element={
           <RequireAuth>
@@ -459,6 +509,26 @@ export default function App() {
         }
       />
       <Route
+        path="/dashboard/admin"
+        element={
+          <RequireAuth>
+            <RequireRole role="admin">
+              <AdminOverviewPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/admin/security"
+        element={
+          <RequireAuth>
+            <RequireRole role="admin">
+              <AdminSecurityPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/dashboard/admin/users"
         element={
           <RequireAuth>
@@ -471,7 +541,7 @@ export default function App() {
       <Route path="/receptionist" element={<Navigate to="/dashboard/receptionist" replace />} />
       <Route path="/accounting" element={<Navigate to="/dashboard/accounting-team/bank-accounts" replace />} />
       <Route path="/head" element={<Navigate to="/dashboard/accounting-head" replace />} />
-      <Route path="/admin" element={<Navigate to="/dashboard/admin/users" replace />} />
+      <Route path="/admin" element={<Navigate to="/dashboard/admin" replace />} />
       <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>

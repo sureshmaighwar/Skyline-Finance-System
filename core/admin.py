@@ -3,6 +3,7 @@ from django.contrib import admin
 from core.models import (
     Currency,
     DetailedTransactionLog,
+    IpBlock,
     PaymentClearance,
     ReceptionistTransactionMeta,
     ReservationInvoiceMeta,
@@ -28,6 +29,15 @@ class SecurityAuditLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):  # type: ignore[no-untyped-def]
         return False
+
+
+@admin.register(IpBlock)
+class IpBlockAdmin(admin.ModelAdmin):
+    list_display = ("ip_address", "reason", "is_auto", "blocked_until", "created_at")
+    list_filter = ("is_auto",)
+    search_fields = ("ip_address", "reason")
+    ordering = ("-created_at",)
+    readonly_fields = ("created_at",)
 
 
 @admin.register(ReceptionistTransactionMeta)

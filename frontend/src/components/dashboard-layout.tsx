@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   ReceiptText,
+  Shield,
   ShieldUser,
   Users,
   Wallet,
@@ -22,6 +23,7 @@ import { motion, AnimatePresence } from "framer-motion";
 
 import api from "../api";
 import { resetAuthBootstrap } from "../authSession";
+import { effectiveNavRole } from "../lib/roleAccess";
 import { Badge, Button } from "./ui";
 import { type AppRole, cn, formatRoleLabel } from "../lib/utils";
 
@@ -45,11 +47,32 @@ const roleNav: Record<AppRole, NavItem[]> = {
     { label: "Suppliers", href: "/dashboard/accounting-team/suppliers", icon: Users },
     { label: "Bills", href: "/dashboard/accounting-team/bills", icon: ReceiptText },
     { label: "Pay Bills", href: "/dashboard/accounting-team/pay-bills", icon: Wallet },
+    { label: "Invoices", href: "/dashboard/accounting-team/invoices", icon: FileText },
+    { label: "Receive Payment", href: "/dashboard/accounting-team/receive-payments", icon: CreditCard },
     { label: "Dropdown Setup", href: "/dashboard/accounting-team/dropdown-setup", icon: FolderTree },
   ],
   accounting_head: [{ label: "Finance Control", href: "/dashboard/accounting-head", icon: BriefcaseBusiness }],
   ceo: [{ label: "Executive Review", href: "/dashboard/ceo", icon: Crown }],
-  admin: [{ label: "User Management", href: "/dashboard/admin/users", icon: Users }],
+  admin: [
+    { label: "Overview", href: "/dashboard/admin", icon: LayoutDashboard },
+    { label: "User Management", href: "/dashboard/admin/users", icon: Users },
+    { label: "Security Center", href: "/dashboard/admin/security", icon: Shield },
+    { label: "Chart of Account", href: "/dashboard/accounting-team/chart-of-accounts", icon: BookOpen },
+    { label: "Bank Accounts", href: "/dashboard/accounting-team/bank-accounts", icon: Landmark },
+    { label: "Expenses", href: "/dashboard/accounting-team/expenses", icon: Wallet },
+    { label: "Journal Entry", href: "/dashboard/accounting-team/journal-entries", icon: FileText },
+    { label: "Transfer", href: "/dashboard/accounting-team/transfers", icon: ArrowLeftRight },
+    { label: "Suppliers", href: "/dashboard/accounting-team/suppliers", icon: Users },
+    { label: "Bills", href: "/dashboard/accounting-team/bills", icon: ReceiptText },
+    { label: "Pay Bills", href: "/dashboard/accounting-team/pay-bills", icon: Wallet },
+    { label: "Invoices", href: "/dashboard/accounting-team/invoices", icon: FileText },
+    { label: "Receive Payment", href: "/dashboard/accounting-team/receive-payments", icon: CreditCard },
+    { label: "Dropdown Setup", href: "/dashboard/accounting-team/dropdown-setup", icon: FolderTree },
+    { label: "Reception Desk", href: "/dashboard/receptionist", icon: ReceiptText },
+    { label: "Payment Transactions", href: "/dashboard/receptionist/payments", icon: CreditCard },
+    { label: "Finance Control", href: "/dashboard/accounting-head", icon: BriefcaseBusiness },
+    { label: "Executive Review", href: "/dashboard/ceo", icon: Crown },
+  ],
 };
 
 type ContentWidth = "default" | "wide" | "full";
@@ -83,7 +106,9 @@ export function DashboardLayout({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
 
-  const navItems = useMemo(() => roleNav[role], [role]);
+  const navRole = effectiveNavRole(role);
+  const navItems = useMemo(() => roleNav[navRole], [navRole]);
+  const displayRole = navRole;
 
   const sidebar = (
     <div className="flex h-full flex-col bg-slate-950 text-white">
@@ -98,7 +123,7 @@ export function DashboardLayout({
       </div>
 
       <div className="border-b border-white/10 px-5 py-4">
-        <Badge className="border-indigo-400/30 bg-indigo-500/10 text-indigo-100">{formatRoleLabel(role)}</Badge>
+        <Badge className="border-indigo-400/30 bg-indigo-500/10 text-indigo-100">{formatRoleLabel(displayRole)}</Badge>
       </div>
 
       <nav className="flex-1 space-y-2 px-3 py-4">
@@ -193,7 +218,7 @@ export function DashboardLayout({
                   <Menu className="h-5 w-5" />
                 </button>
                 <div className="rounded-2xl bg-indigo-600 p-2 text-white">
-                  {role === "admin" ? <ShieldUser className="h-5 w-5" /> : <LayoutDashboard className="h-5 w-5" />}
+                  {displayRole === "admin" ? <ShieldUser className="h-5 w-5" /> : <LayoutDashboard className="h-5 w-5" />}
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Operations Workspace</p>

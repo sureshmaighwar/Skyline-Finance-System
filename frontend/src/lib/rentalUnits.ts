@@ -33,6 +33,8 @@ export function parseUnitSelection(value: string): { unit_room_id?: number | nul
   return Number.isFinite(id) ? { unit_room_id: id, unit_label: null } : { unit_room_id: null, unit_label: null };
 }
 
+export const ROOM_LIST_CAP = 40;
+
 export function mergeRegisterUnitOptions(rooms: { id: number; label: string }[]): QbSelectOption[] {
   const roomOpts = rooms.map((r) => ({ value: String(r.id), label: r.label, subLabel: "Room" }));
   const rentalOpts = RENTAL_UNITS.map((u) => ({
@@ -41,6 +43,25 @@ export function mergeRegisterUnitOptions(rooms: { id: number; label: string }[])
     subLabel: "Rental unit",
   }));
   return [...roomOpts, ...rentalOpts];
+}
+
+/** Split merged options for grouped dropdown: all rental units; rooms capped when not searching. */
+export function filterGroupedUnitOptions(
+  options: QbSelectOption[],
+  search: string,
+): { rooms: QbSelectOption[]; rentalUnits: QbSelectOption[] } {
+  const q = search.trim().toLowerCase();
+  const rooms = options.filter((o) => !isRentalUnitValue(o.value));
+  const rentalUnits = options.filter((o) => isRentalUnitValue(o.value));
+
+  if (!q) {
+    return { rooms: rooms.slice(0, ROOM_LIST_CAP), rentalUnits };
+  }
+
+  const match = (o: QbSelectOption) =>
+    o.label.toLowerCase().includes(q) || (o.subLabel?.toLowerCase().includes(q) ?? false);
+
+  return { rooms: rooms.filter(match), rentalUnits: rentalUnits.filter(match) };
 }
 
 /** Register Name column: "Cash customer EGP: {unit}" when a unit is selected. */

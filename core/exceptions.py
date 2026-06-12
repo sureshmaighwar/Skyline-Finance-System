@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from rest_framework import status
+from core.audit_helpers import audit_financial_permission_denied
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
 
@@ -49,6 +47,10 @@ def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Respons
         human = "Not found"
     elif response.status_code == 429:
         human = "Too many requests"
+
+    request = context.get("request")
+    if request is not None and response.status_code == 403:
+        audit_financial_permission_denied(request)
 
     response.data = {
         "success": False,

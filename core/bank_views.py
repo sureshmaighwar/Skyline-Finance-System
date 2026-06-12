@@ -19,7 +19,7 @@ from core.bank_serializers import (
 from core.expense_views import _MasterFilterMixin, _page_limit
 from core.models import BankAccount, BankProductService, BankRegisterEntry, BankTransactionType
 from core.permissions import IsAccountingTeamOrAbove
-from core.throttles import FinancialWritesThrottle
+from core.throttles import ExportThrottle, FinancialWritesThrottle
 from core.utils import fail, ok
 
 
@@ -172,6 +172,7 @@ class BankAccountRegisterEntryDetailView(APIView):
 
 class BankAccountRegisterExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request, account_id: int) -> HttpResponse:
         try:
@@ -186,6 +187,7 @@ class BankAccountRegisterExportCsvView(APIView):
 
 class BankAccountExportCsvView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
 
     def get(self, request: Request) -> HttpResponse:
         csv_text = bank_services.export_bank_accounts_csv(_parse_bank_filters(request))

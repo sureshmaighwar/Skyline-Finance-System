@@ -27,8 +27,8 @@ export function QbEditableLineTable({
           {headerExtra}
         </div>
       ) : null}
-      <div className="-mx-2 hidden overflow-x-auto px-2 lg:block">
-        <table className="qb-doc-line-table w-full min-w-[960px] text-sm">
+      <div className="qb-line-grid-scroll min-w-0 max-w-full overflow-x-auto">
+        <table className="qb-doc-line-table w-full min-w-[720px] text-sm">
           <thead className="sticky top-0 z-10 border-b bg-white text-[11px] uppercase text-slate-500">
             <tr>
               <th className="w-10 px-2 py-2 text-left">#</th>
