@@ -9,6 +9,7 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell, QbSplitButton } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { deleteJournalEntry, exportJournalEntriesCsv, fetchJournalEntries, type JournalEntryListRow } from "../lib/accountingDocs";
+import { BulkImportModal } from "../components/import/BulkImportModal";
 import { last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -24,6 +25,7 @@ export default function JournalEntriesPage() {
   const [dateTo, setDateTo] = useState(defaultRange.to);
   const [page, setPage] = useState(1);
   const [ordering, setOrdering] = useState("-journal_date");
+  const [importOpen, setImportOpen] = useState(false);
 
   const debouncedSearch = useDebouncedValue(search, 350);
 
@@ -77,7 +79,7 @@ export default function JournalEntriesPage() {
           <QbSplitButton
             label="New journal entry"
             onPrimary={() => navigate("/dashboard/accounting-team/journal-entries/new")}
-            options={[{ label: "Import from CSV", onClick: () => navigate("/dashboard/accounting-team/journal-entries/new?import=1") }]}
+            options={[{ label: "Import from file", onClick: () => setImportOpen(true) }]}
           />
         }
       >
@@ -163,6 +165,12 @@ export default function JournalEntriesPage() {
           />
         </QbCard>
       </QbPageShell>
+      <BulkImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        entity="journal_entries"
+        onComplete={() => void queryClient.invalidateQueries({ queryKey: ["journal-entries"] })}
+      />
     </DashboardLayout>
   );
 }

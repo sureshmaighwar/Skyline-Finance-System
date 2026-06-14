@@ -28,6 +28,7 @@
 | **Pre-deploy security testing** | [**Security testing runbook**](runbooks/SECURITY-TESTING.md) |
 | Uptime / health monitoring | [**Monitoring runbook**](runbooks/MONITORING.md) |
 | UI patterns (React) | [**Frontend UI guide**](FRONTEND-UI-GUIDE.md) |
+| QuickBooks bulk import (COA, history, suppliers, documents) | [**Bulk import guide**](guides/BULK-IMPORT.md) |
 | Payment collection + currency rates (PKR) | [**Reception collection & currency**](RECEPTION-COLLECTION-AND-CURRENCY.md) |
 | Visual animated hub | [**index.html**](index.html) |
 

@@ -9,6 +9,7 @@ import { apiData } from "../envelope";
 import { BankRegisterEntryDrawer } from "../components/bank/BankRegisterEntryDrawer";
 import { BankRegisterTable } from "../components/bank/BankRegisterTable";
 import { BankRegisterToolbar, REGISTER_COLUMNS, type RegisterColumnId } from "../components/bank/BankRegisterToolbar";
+import { BulkImportModal } from "../components/import/BulkImportModal";
 import { QbChartAccountSelect } from "../components/bank/QbChartAccountSelect";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
@@ -24,6 +25,7 @@ import {
   type RegisterEntryRow,
 } from "../lib/bankAccounts";
 import { deskTodayIso, last12MonthsRange } from "../lib/expenses";
+import type { ImportCommitResponse } from "../lib/imports";
 import { computeRegisterEntryName, mergeRegisterUnitOptions, parseUnitSelection } from "../lib/rentalUnits";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -60,6 +62,7 @@ export default function BankRegisterEntryPage() {
   const [drawerRow, setDrawerRow] = useState<RegisterEntryRow | null>(null);
   const [drawerMode, setDrawerMode] = useState<"view" | "edit">("view");
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ date?: boolean; txType?: boolean; side?: boolean; amount?: boolean }>({});
 
   const debouncedSearch = useDebouncedValue(regSearch, 350);
@@ -235,6 +238,20 @@ export default function BankRegisterEntryPage() {
     }
   };
 
+  const handleImportSuccess = useCallback(
+    (result: ImportCommitResponse) => {
+      setDateFrom("");
+      setDateTo("");
+      setRegPage(1);
+      void queryClient.invalidateQueries({ queryKey: ["bank-register", id] });
+      void queryClient.invalidateQueries({ queryKey: ["bank-account", id] });
+      if ((result.created ?? 0) > 0) {
+        toast.success(`${result.created} register ${result.created === 1 ? "entry" : "entries"} imported.`);
+      }
+    },
+    [id, queryClient],
+  );
+
   const registerError =
     registerQuery.isError && registerQuery.error instanceof Error ? registerQuery.error.message : null;
 
@@ -268,6 +285,7 @@ export default function BankRegisterEntryPage() {
             onExport={() => void exportRegisterCsv(id, { search: debouncedSearch, date_from: dateFrom, date_to: dateTo })}
             onPrint={printRegisterReport}
             onColumnsChange={handleColumnsChange}
+            onImport={() => setImportOpen(true)}
           />
           {selectedIds.size > 0 ? (
             <QbBatchBar
@@ -410,6 +428,19 @@ export default function BankRegisterEntryPage() {
         onClose={() => setDrawerRow(null)}
         onSaved={refetchRegister}
       />
+
+      {importOpen ? (
+        <BulkImportModal
+          open
+          entity="account_history"
+          onClose={() => setImportOpen(false)}
+          onComplete={() => {
+            void queryClient.invalidateQueries({ queryKey: ["bank-register", id] });
+            void queryClient.invalidateQueries({ queryKey: ["bank-account", id] });
+          }}
+          onImportSuccess={handleImportSuccess}
+        />
+      ) : null}
     </DashboardLayout>
   );
 }

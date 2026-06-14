@@ -8,12 +8,15 @@ import { apiData } from "../../envelope";
 import {
   foreignToEgp,
   formatRateToEgp,
+  formatRateToEgpForApi,
   formatUnitsPerEgp,
   oneEgpEqualsLabel,
   parsePositiveNumber,
   rateFromUnitsPerEgp,
+  rateFromUnitsPerEgpForApi,
   unitsPerEgp,
 } from "../../lib/currencyRate";
+import { getApiErrorMessage } from "../../lib/apiErrors";
 import { Badge, Button, Card, DataTable, Drawer, EmptyState, Field, Input, Modal, SectionHeader, SkeletonRows, SortHeader } from "../ui";
 
 type Currency = {
@@ -59,14 +62,18 @@ export function CurrencyManagementPanel() {
   });
 
   const createCurrencyMutation = useMutation({
-    mutationFn: async (payload: EditableCurrency) =>
-      apiData(
+    mutationFn: async (payload: EditableCurrency) => {
+      const rateNum = parsePositiveNumber(payload.conversion_rate_to_egp);
+      if (!rateNum) throw new Error("Enter a valid rate greater than zero.");
+      return apiData(
         await api.post("/api/config/currencies/", {
+          code: payload.code.trim().toUpperCase(),
           name: payload.name,
           arabic_name: payload.arabic_name,
-          conversion_rate_to_egp: payload.conversion_rate_to_egp,
+          conversion_rate_to_egp: formatRateToEgpForApi(rateNum),
         }),
-      ),
+      );
+    },
     onSuccess: () => {
       toast.success("Currency created.");
       setCurrencyDrawerOpen(false);
@@ -74,19 +81,22 @@ export function CurrencyManagementPanel() {
       setUnitsPerEgpInput("");
       void currenciesQuery.refetch();
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to create currency."),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Failed to create currency.")),
   });
 
   const updateCurrencyMutation = useMutation({
-    mutationFn: async (payload: EditableCurrency) =>
-      apiData(
+    mutationFn: async (payload: EditableCurrency) => {
+      const rateNum = parsePositiveNumber(payload.conversion_rate_to_egp);
+      if (!rateNum) throw new Error("Enter a valid rate greater than zero.");
+      return apiData(
         await api.put(`/api/config/currencies/${payload.id}/`, {
           name: payload.name,
           arabic_name: payload.arabic_name,
-          conversion_rate_to_egp: payload.conversion_rate_to_egp,
+          conversion_rate_to_egp: formatRateToEgpForApi(rateNum),
           is_active: payload.is_active,
         }),
-      ),
+      );
+    },
     onSuccess: () => {
       toast.success("Currency updated.");
       setCurrencyDrawerOpen(false);
@@ -94,7 +104,7 @@ export function CurrencyManagementPanel() {
       setUnitsPerEgpInput("");
       void currenciesQuery.refetch();
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to update currency."),
+    onError: (error) => toast.error(getApiErrorMessage(error, "Failed to update currency.")),
   });
 
   const deleteCurrencyMutation = useMutation({
@@ -175,16 +185,32 @@ export function CurrencyManagementPanel() {
     setUnitsPerEgpInput(value);
     const parsed = parsePositiveNumber(value);
     if (parsed != null) {
-      setEditingCurrency((prev) => (prev ? { ...prev, conversion_rate_to_egp: rateFromUnitsPerEgp(parsed) } : prev));
+      setEditingCurrency((prev) =>
+        prev ? { ...prev, conversion_rate_to_egp: rateFromUnitsPerEgpForApi(parsed) } : prev,
+      );
     }
   }
 
   function submitCurrency() {
     if (!editingCurrency) return;
-    if (editingCurrency.id) {
-      updateCurrencyMutation.mutate(editingCurrency);
+    const rateNum = parsePositiveNumber(editingCurrency.conversion_rate_to_egp);
+    if (!rateNum) {
+      toast.error("Enter a valid rate greater than zero.");
+      return;
+    }
+    const payload: EditableCurrency = {
+      ...editingCurrency,
+      code: editingCurrency.code.trim().toUpperCase(),
+      conversion_rate_to_egp: formatRateToEgpForApi(rateNum),
+    };
+    if (!payload.id && payload.code.length < 3) {
+      toast.error("Enter a currency code (e.g. AED, USD) matching QuickBooks Account List.");
+      return;
+    }
+    if (payload.id) {
+      updateCurrencyMutation.mutate(payload);
     } else {
-      createCurrencyMutation.mutate(editingCurrency);
+      createCurrencyMutation.mutate(payload);
     }
   }
 
@@ -384,6 +410,23 @@ export function CurrencyManagementPanel() {
       >
         {editingCurrency ? (
           <div className="space-y-4">
+            {!editingCurrency.id ? (
+              <Field label="Currency code (QuickBooks match)">
+                <Input
+                  value={editingCurrency.code}
+                  placeholder="AED"
+                  maxLength={10}
+                  onChange={(event) =>
+                    setEditingCurrency((prev) =>
+                      prev ? { ...prev, code: event.target.value.toUpperCase().replace(/[^A-Z0-9$]/g, "") } : prev,
+                    )
+                  }
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  Must match the Currency column in QuickBooks Account List exactly (e.g. AED for UAE Dirham, not UAE).
+                </p>
+              </Field>
+            ) : null}
             <Field label="English Name for currency">
               <Input
                 value={editingCurrency.name}
@@ -402,7 +445,9 @@ export function CurrencyManagementPanel() {
             {(() => {
               const isEgpLocked = editingCurrency.code === "EGP";
               const foreignLabel =
-                editingCurrency.code.trim() || editingCurrency.name.trim().slice(0, 3).toUpperCase() || "units";
+                editingCurrency.code.trim() ||
+                editingCurrency.name.trim().slice(0, 3).toUpperCase() ||
+                "units";
               const rateNum = parsePositiveNumber(editingCurrency.conversion_rate_to_egp);
               const previewLine =
                 rateNum && !isEgpLocked ? `100 ${foreignLabel} ≈ ${foreignToEgp(100, rateNum).toFixed(2)} EGP` : null;
@@ -459,7 +504,8 @@ export function CurrencyManagementPanel() {
                 disabled={
                   !editingCurrency.name.trim() ||
                   !editingCurrency.arabic_name.trim() ||
-                  Number(editingCurrency.conversion_rate_to_egp) <= 0
+                  Number(editingCurrency.conversion_rate_to_egp) <= 0 ||
+                  (!editingCurrency.id && editingCurrency.code.trim().length < 3)
                 }
                 onClick={submitCurrency}
               >

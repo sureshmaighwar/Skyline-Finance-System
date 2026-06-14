@@ -9,6 +9,7 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { deleteSupplier, exportSuppliersCsv, fetchSuppliers, type SupplierListRow } from "../lib/accountingDocs";
+import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -112,6 +113,10 @@ export default function SuppliersPage() {
                   </div>
                 </div>
                 <div className="qb-list-toolbar-actions">
+                  <ImportToolbarButton
+                    entity="suppliers"
+                    onComplete={() => void queryClient.invalidateQueries({ queryKey: ["suppliers"] })}
+                  />
                   <button
                     type="button"
                     onClick={() => void exportSuppliersCsv({ search: debouncedSearch, is_active: statusFilter || undefined })}

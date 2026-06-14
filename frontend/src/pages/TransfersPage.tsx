@@ -9,6 +9,7 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { deleteTransfer, fetchTransfers, type TransferListRow } from "../lib/accountingDocs";
+import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -66,9 +67,12 @@ export default function TransfersPage() {
         title="Transfers"
         className="qb-page-compact"
         actions={
-          <button type="button" onClick={() => navigate("/dashboard/accounting-team/transfers/new")} className="qb-btn-primary rounded px-4 py-2 text-sm font-semibold">
-            New transfer
-          </button>
+          <>
+            <ImportToolbarButton entity="transfers" onComplete={() => void queryClient.invalidateQueries({ queryKey: ["transfers"] })} />
+            <button type="button" onClick={() => navigate("/dashboard/accounting-team/transfers/new")} className="qb-btn-primary rounded px-4 py-2 text-sm font-semibold">
+              New transfer
+            </button>
+          </>
         }
       >
         <QbCard className="overflow-hidden">

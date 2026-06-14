@@ -197,3 +197,23 @@ Short, sequence-based log of commands used on this codebase.
 [097] `npm run build` + `grep /static/static/` on `frontend/build/js/index-*.js` — Must return no matches before deploy.
 
 [098] `scripts/vps-deploy.sh` — Verifies lazy chunk `InvoicesPage-*.js` and rejects bundles containing `/static/static/`.
+
+[099] `pip install xlrd openpyxl` — Backend QuickBooks `.xls`/`.xlsx` parsing for bulk import.
+
+[100] `python manage.py test core.tests.test_import_services -v 1` — Bulk import parser and preview tests.
+
+[101] `cd frontend && npm install xlsx && npm test -- imports.test.ts` — Frontend import column auto-map tests.
+
+[102] `python manage.py test core.tests.test_import_services -v 1` — QB export detection, COA TOTAL skip, account-history mismatch 400 tests.
+
+[103] `cd frontend && npm test -- imports.test.ts` — Import mismatch axios parsing + COA/history column guard tests.
+
+[104] `python manage.py test core.tests.test_import_services -v 1` — COA missing_currencies + currency serializer rate rounding tests.
+
+[105] Dropdown Setup → Add currency with explicit code (AED) and rate max 4 decimals before COA import from Account List CSV.
+
+[106] `python manage.py test core.tests.test_import_services -v 1` — EURO→EUR alias, preview error_rows, CORS idempotency commit fix.
+
+[107] Restart `runserver` after `CORS_ALLOW_HEADERS` change; hard refresh SPA before Confirm import on COA.
+
+[108] `python manage.py test core.tests.test_import_services -v 1` — Account History resolver, XLS dates, error_rows, register commit tests.

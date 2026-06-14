@@ -9,6 +9,7 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { fetchBills } from "../lib/accountingDocs";
+import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -56,10 +57,13 @@ export default function BillsPage() {
         title="Bills"
         className="qb-page-compact"
         actions={
-          <button type="button" onClick={() => navigate("/dashboard/accounting-team/bills/new")} className="qb-btn-primary inline-flex items-center gap-1 rounded px-4 py-2 text-sm font-semibold">
-            <Plus className="h-4 w-4" />
-            New bill
-          </button>
+          <>
+            <ImportToolbarButton entity="bills" onComplete={() => void listQuery.refetch()} />
+            <button type="button" onClick={() => navigate("/dashboard/accounting-team/bills/new")} className="qb-btn-primary inline-flex items-center gap-1 rounded px-4 py-2 text-sm font-semibold">
+              <Plus className="h-4 w-4" />
+              New bill
+            </button>
+          </>
         }
       >
         <QbCard className="overflow-hidden">

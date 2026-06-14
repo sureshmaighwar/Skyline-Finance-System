@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Columns3, Download, Printer } from "lucide-react";
+import { Columns3, Download, Printer, Upload } from "lucide-react";
 
 export type RegisterColumnId =
   | "recorded_at"
@@ -51,6 +51,7 @@ type BankRegisterToolbarProps = {
   onExport: () => void;
   onPrint: () => void;
   onColumnsChange: (visible: Set<RegisterColumnId>) => void;
+  onImport?: () => void;
 };
 
 export function BankRegisterToolbar({
@@ -63,6 +64,7 @@ export function BankRegisterToolbar({
   onExport,
   onPrint,
   onColumnsChange,
+  onImport,
 }: BankRegisterToolbarProps) {
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [visible, setVisible] = useState<Set<RegisterColumnId>>(() => loadVisibleColumns());
@@ -138,6 +140,16 @@ export function BankRegisterToolbar({
         <Download className="h-4 w-4" />
         Export
       </button>
+      {onImport ? (
+        <button
+          type="button"
+          onClick={onImport}
+          className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 hover:bg-sky-100"
+        >
+          <Upload className="h-4 w-4" />
+          Import register
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -1,11 +1,30 @@
 import axios, { type AxiosResponse } from "axios";
 
-type ErrorBody = { error?: string; message?: string };
+type ErrorBody = {
+  error?: string;
+  message?: string;
+  data?: { code?: string; details?: Record<string, string[] | string> };
+};
+
+function formatValidationDetails(details: Record<string, string[] | string> | undefined): string {
+  if (!details) return "";
+  const parts: string[] = [];
+  for (const [field, messages] of Object.entries(details)) {
+    const text = Array.isArray(messages) ? messages.join(" ") : String(messages);
+    if (text) parts.push(`${field}: ${text}`);
+  }
+  return parts.join(" · ");
+}
 
 function messageFromBody(body: ErrorBody | undefined, fallback: string): string {
-  if (typeof body?.error === "string" && body.error) return body.error;
-  if (typeof body?.message === "string" && body.message) return body.message;
-  return fallback;
+  const detailText = formatValidationDetails(body?.data?.details);
+  if (typeof body?.error === "string" && body.error) {
+    return detailText ? `${body.error} (${detailText})` : body.error;
+  }
+  if (typeof body?.message === "string" && body.message) {
+    return detailText ? `${body.message} (${detailText})` : body.message;
+  }
+  return detailText || fallback;
 }
 
 export function getApiErrorFromResponse(res: AxiosResponse, fallback: string): string {

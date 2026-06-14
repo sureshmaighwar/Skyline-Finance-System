@@ -1,0 +1,172 @@
+# Bulk import (QuickBooks-style)
+
+Skyline supports importing QuickBooks exports (CSV, legacy `.xls`, or `.xlsx`) through a shared wizard: **Upload → Map columns → Preview → Confirm**.
+
+## API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/api/imports/preview/?entity=…` | Parse file and return preview + `preview_token` (15 min) |
+| `POST` | `/api/imports/commit/` | Commit cached preview (`Idempotency-Key` header recommended) |
+| `GET` | `/api/imports/templates/{entity}/` | Download CSV template |
+| `GET` | `/api/imports/entities/` | List supported entities |
+
+Permissions: authenticated **accounting team or above**.
+
+## Supported entities
+
+| Entity key | UI entry point | Source export |
+|------------|----------------|---------------|
+| `chart_of_accounts` | Chart of Accounts → **Import accounts (Account List)** | QuickBooks **Account List** CSV |
+| `account_history` | Chart of Accounts → **Import account history (register)**; any bank register → **Import register** | QuickBooks **Account History** XLS/CSV |
+| `suppliers` | Suppliers → **Import** | QuickBooks **Suppliers** XLS/CSV |
+| `journal_entries` | Journal Entries → **Import from file** | Flat CSV (`journal_no`, `journal_date`, `account_code`, `debit`, `credit`) |
+| `expenses` | Expenses → **Import** | Expense-style CSV (date, payment account, category, amount) |
+| `bills` | Bills → **Import** | Bill CSV (date, vendor, account, amount) |
+| `transfers` | Transfers → **Import** | Transfer CSV (date, from/to accounts, amount) |
+
+## Recommended import order
+
+1. Verify currencies (EGP seeded; add USD/EUR/SAR as needed).
+2. **Chart of Accounts** (Account List) — master data, hierarchy via `Full name` colon paths. **Total balance** column sets each account’s opening balance (QuickBooks Balance in the grid).
+3. **Account History** — register transactions (`BankRegisterEntry`). After history import, balance = opening balance ± register lines.
+4. **Suppliers**
+5. Journal entries, expenses, bills, transfers
+
+## Currencies (no separate QuickBooks export)
+
+QuickBooks does **not** export a standalone currency list. Currency codes appear in the **Account List** CSV column `Currency` (e.g. `EGP`, `USD`, `EUR`, `SAR`, `AED`).
+
+### Before Chart of Accounts import
+
+1. Open `SkyLine Tours_Account List.csv` in Excel.
+2. Select the **Currency** column → filter or copy unique values.
+3. In Skyline: **Dashboard → Dropdown Setup → Currencies → Add currency** for each code **except EGP** (EGP is seeded and locked).
+4. Enter the **currency code exactly** as in QuickBooks (e.g. **`AED`** for UAE Dirham — not auto-generated `UAE`).
+5. QuickBooks sometimes uses **`EURO`** in the Currency column — add **`EUR`** in Dropdown Setup; import maps `EURO` → `EUR` automatically.
+6. **Rate to EGP** = how many Egyptian pounds for **1 unit** of that currency (max **4 decimal places**).  
+   Example: if 1 AED ≈ 14.12 EGP, enter `14.12`.
+
+During COA import preview, Skyline lists any **missing currencies** still not in Dropdown Setup. Add them there, then re-upload or refresh preview.
+
+**Urdu:** QuickBooks se alag currency file nahi aati — Account List ke `Currency` column se codes nikaalo, pehle Dropdown Setup mein add karo, phir COA import karo.
+
+## Which file for which button?
+
+Use this table before uploading. The import wizard detects QuickBooks export type from column headers and **blocks mismatched pairings** (HTTP 400 with a “Switch to …” action in the UI).
+
+| Example filename | QuickBooks export | Skyline button / entity |
+|------------------|-------------------|-------------------------|
+| `SkyLine Tours_Account List.csv` | Reports → Account List | **Import accounts (Account List)** → `chart_of_accounts` |
+| `Account History.xls` | Reports → Account History | **Import account history (register)** → `account_history` |
+| `Suppliers.xls` | Expenses → Suppliers | Suppliers → **Import** → `suppliers` |
+| Flat journal CSV | Custom / GL export | Journal Entries → **Import from file** → `journal_entries` |
+
+**Account List vs Account History**
+
+- **Account List** = master chart of accounts only (`Number`, `Full name`, `Type`, `Detail type`, `Total balance`, `Currency`, `Deleted`). It does **not** contain register transactions.
+- **Account History** = bank register lines (`Date`, `Transaction Type`, `Amount`, `Split`, `Balance`, memo/name columns). Import this **after** Chart of Accounts exists.
+
+### QuickBooks export paths (step by step)
+
+1. **Chart of Accounts (Account List)**  
+   QuickBooks → **Reports** → **Account List** → **Export** → CSV  
+   (Alternative: **Lists** → **Chart of accounts** → **Export**)
+
+2. **Account History (register)**  
+   QuickBooks → **Reports** → **Account History** → choose account(s) → **Export** → Excel/CSV  
+   Upload via **Import account history (register)** (Chart of Accounts page) or **Import register** on a bank account register page — **only after COA import**.
+
+   Imported lines appear in the same register table as manual **New entry** rows (`BankRegisterEntry`). Each QuickBooks account section routes to the matching Skyline account by code/name (e.g. `11101 Cash on hand EGP` → account code `11101`).
+
+   **Date filter:** The register defaults to the last 12 months. After import, clear the date range or widen it to see older transactions.
+
+3. **Suppliers**  
+   QuickBooks → **Expenses** → **Suppliers** → **Export**
+
+4. **Expenses / Bills / Transfers**  
+   Use transaction-list or module-specific exports with Date, accounts, payee/vendor, and Amount columns matching the Skyline template.
+
+### Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| Date / Amount / Transaction type not mapped | Account List CSV uploaded to **Account History** | Use **Import accounts (Account List)** instead |
+| `Type` mapped to Transaction type, `Description` to Memo | Same wrong pairing | Switch import type; server now rejects this mismatch |
+| Row count includes `TOTAL` or timestamp footer | Normal QB report footer | Preview skips TOTAL/footer rows for COA |
+| Missing currency (EUR, SAR, USD, AED) | Currency not in Skyline or wrong code (e.g. UAE vs AED) | Add in Dropdown Setup with **exact QB code** before COA import |
+| QB shows `EURO` in Currency column | QuickBooks label differs from ISO code | Add **`EUR`** in Dropdown Setup; import aliases `EURO` → `EUR` |
+| `Cost of Sales` / subaccount blank Type | QB regional label or empty subaccount Type column | Maps to `cost_of_goods_sold`; subaccounts inherit parent Type |
+| `Assets available for sale` detail warning | QB detail label differs from internal list | Aliased to `investment_other` under current assets |
+| Confirm import **Network Error** / CORS `idempotency-key` | Dev CORS preflight blocked custom header | Restart Django after deploy; commit also sends `idempotency_key` in JSON body |
+| Preview shows Errors count but table looks fine | Errors may be on rows beyond first 50 | Use **Errors only** toggle in preview step |
+| Balance wrong after COA import | Total balance was not applied (old import set starting to 0) | Re-import with **Update existing** + **Import Total balance as opening balance** checked |
+| Account history warns “missing accounts” | COA not imported yet | Import Account List first, then Account History |
+| Register empty after successful import | Date filter hides older rows | Clear **From/To** dates on register toolbar or use **Import register** (auto-clears filter) |
+| `Bank account not found: 11101 Cash on hand EGP` | Account label not matched (fixed in resolver) | Re-import COA so code `11101` exists; Account History matches `CODE NAME` labels |
+| Invalid date on every XLS row | Excel serial dates not parsed | Server formats XLS date cells as `YYYY-MM-DD` automatically |
+
+**Note (English / Urdu):** Account List sirf accounts import karta hai; balances/transactions ke liye Account History **dusre step** mein import karein.
+
+## Chart of Accounts column map
+
+| QuickBooks column | Skyline field |
+|-------------------|---------------|
+| `Number` | `BankAccount.code` (auto-generated if blank) |
+| `Full name` | `name` + parent (`:` hierarchy) |
+| `Type` | `account_type` (QB label → internal code) |
+| `Detail type` | `detail_type` |
+| `Description` | `description` |
+| `Currency` | `Currency` FK |
+| `Deleted` | Skip when `Yes` (unless “Import inactive” checked) |
+| `Total balance` | Sets `starting_balance` (opening balance) when **Import Total balance** is checked |
+
+## Account History column map
+
+| QuickBooks column | Skyline field |
+|-------------------|---------------|
+| Section account name | `bank_account` (matches `CODE`, `NAME`, or `CODE NAME` / `CODE — NAME`) |
+| `Date` | `entry_date` |
+| `Transaction Type` | `BankTransactionType` (created if missing) |
+| `Name` | `entry_name` |
+| `Memo/Description` | `memo` |
+| `Split` | `chart_account` |
+| `Amount` | `side` + `amount` (sign → debit/credit) |
+| `Balance` | Warning-only reconciliation |
+
+Duplicate rows matching `(bank_account, date, amount, memo, split)` are skipped when **Skip duplicates** is enabled.
+
+## Suppliers column map
+
+| QuickBooks column | Skyline field |
+|-------------------|---------------|
+| `Vendor` / display name | `display_name` (upsert key) |
+| `Company` | `company_name` |
+| Contact / address columns | Matching `Supplier` fields |
+| `Open Balance` | Preview reference only |
+
+## Options (preview confirm step)
+
+- **Update existing records** — upsert by account code or supplier display name (Chart of Accounts / Suppliers only).
+- **Skip duplicates** — account history register lines.
+- **Import inactive/deleted rows** — include QB `Deleted=Yes` COA rows.
+- **Import Total balance as opening balance** — Chart of Accounts only.
+
+Account History preview shows a **Missing accounts** panel when section names are not in the chart of accounts, and an **Errors only** filter (same as COA import).
+
+## Limits and audit
+
+- Max file size: **10 MB**
+- Max rows per preview/commit: **5,000**
+- Actions logged to `SecurityAuditLog`: `import.preview`, `import.commit`
+
+## Dependencies
+
+- Backend: `xlrd` (`.xls`), `openpyxl` (`.xlsx`)
+- Frontend: `xlsx` (SheetJS) for optional client-side parsing
+
+Sample fixtures for tests live under `core/tests/fixtures/imports/` (including `sample_account_list_qb_title.csv` with QB title rows and TOTAL/footer).
+
+## Export type detection (API)
+
+Preview responses include `detected_export_type` and `detected_export_label`. When the uploaded file does not match the selected entity, the API returns **400** with code `import_export_mismatch` and `suggested_entity` for the UI switch action.

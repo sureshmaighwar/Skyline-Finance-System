@@ -29,6 +29,7 @@ import {
   QbSubTabs,
 } from "../components/expenses/qb/QbShell";
 import { Button, Modal } from "../components/ui";
+import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import "../styles/quickbooks-expenses.css";
 
 const COLUMN_STORAGE_KEY = "skyline_expenses_columns";
@@ -302,6 +303,10 @@ export default function ExpensesPage() {
               label="New transaction"
               onPrimary={() => navigate("/dashboard/accounting-team/expenses/new")}
               options={[{ label: "Expense", onClick: () => navigate("/dashboard/accounting-team/expenses/new") }]}
+            />
+            <ImportToolbarButton
+              entity="expenses"
+              onComplete={() => void queryClient.invalidateQueries({ queryKey: ["expenses"] })}
             />
           </>
         }

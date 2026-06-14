@@ -23,6 +23,15 @@ export function formatRateToEgp(rate: number): string {
   return rate.toFixed(RATE_DECIMALS);
 }
 
+/** Round to 4 decimal places for API payload (matches DB `conversion_rate_to_egp`). */
+export function formatRateToEgpForApi(rate: number): string {
+  return rate.toFixed(4);
+}
+
+export function rateFromUnitsPerEgpForApi(units: number): string {
+  return formatRateToEgpForApi(1 / units);
+}
+
 export function formatUnitsPerEgp(rateToEgp: number): string {
   const units = unitsPerEgp(rateToEgp);
   if (units == null) return "";

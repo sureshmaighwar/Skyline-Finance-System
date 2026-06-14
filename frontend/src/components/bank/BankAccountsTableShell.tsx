@@ -7,6 +7,9 @@ import { toast } from "sonner";
 import { BankAccountChoiceModal } from "./BankAccountChoiceModal";
 import { QbBatchBar } from "../expenses/qb/QbBatchBar";
 import { QbSortableHeader } from "../expenses/qb/QbSortableHeader";
+import { QbSplitButton } from "../expenses/qb/QbShell";
+import { BulkImportModal } from "../import/BulkImportModal";
+import type { ImportEntity } from "../../lib/imports";
 import { Modal, Pagination } from "../ui";
 import {
   deleteBankAccount,
@@ -92,6 +95,7 @@ export function BankAccountsTableShell({
   const [choiceAccount, setChoiceAccount] = useState<BankAccountRow | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<BankAccountRow | null>(null);
+  const [importEntity, setImportEntity] = useState<ImportEntity | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
   const effectiveAccountType = fixedAccountType ?? accountType;
@@ -317,6 +321,11 @@ export function BankAccountsTableShell({
             <Download className="h-4 w-4" />
             Export
           </button>
+          <QbSplitButton
+            label="Import accounts (Account List)"
+            onPrimary={() => setImportEntity("chart_of_accounts")}
+            options={[{ label: "Import account history (register)", onClick: () => setImportEntity("account_history") }]}
+          />
           {toolbarExtra}
           <button
             type="button"
@@ -538,6 +547,19 @@ export function BankAccountsTableShell({
           </button>
         </div>
       </Modal>
+
+      {importEntity ? (
+        <BulkImportModal
+          open
+          entity={importEntity}
+          onClose={() => setImportEntity(null)}
+          onSwitchEntity={(next) => setImportEntity(next)}
+          onComplete={() => {
+            void queryClient.invalidateQueries({ queryKey: ["bank-accounts"] });
+            setImportEntity(null);
+          }}
+        />
+      ) : null}
     </>
   );
 }
