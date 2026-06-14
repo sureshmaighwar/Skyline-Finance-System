@@ -9,6 +9,7 @@ from core import bank_views
 from core import accounting_docs_views
 from core import invoice_views
 from core import admin_security_views
+from core import import_views
 
 router = DefaultRouter()
 router.register(r"config/currencies", views.CurrencyViewSet, basename="currencies")
@@ -128,4 +129,8 @@ urlpatterns = [
         "receive-payments/<int:payment_id>/attachments/<int:attachment_id>/",
         invoice_views.ReceivePaymentAttachmentView.as_view(),
     ),
+    path("imports/preview/", import_views.ImportPreviewView.as_view()),
+    path("imports/commit/", import_views.ImportCommitView.as_view()),
+    path("imports/entities/", import_views.ImportEntitiesView.as_view()),
+    path("imports/templates/<str:entity>/", import_views.ImportTemplateView.as_view()),
 ] + router.urls

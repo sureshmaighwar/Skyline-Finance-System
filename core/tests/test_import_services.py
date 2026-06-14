@@ -1,0 +1,572 @@
+"""Tests for QuickBooks-style bulk import services."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from django.test import SimpleTestCase, override_settings
+
+from core.import_services import account_history, chart_of_accounts, qb_label_maps, suppliers
+from core.import_services.account_resolve import resolve_bank_account
+from core.import_services.base import load_tabular_rows, normalize_header
+from core.import_services.file_detection import (
+    EXPORT_CHART_OF_ACCOUNTS,
+    analyze_export_match,
+    detect_export_type,
+)
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "imports"
+
+
+def _noop_atomic(func=None):
+    if func is None:
+        from contextlib import nullcontext
+
+        return nullcontext()
+    return func
+
+
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "import-test",
+        }
+    }
+)
+class QbLabelMapTests(SimpleTestCase):
+    def test_maps_bank_type(self) -> None:
+        code, warning = qb_label_maps.map_qb_account_type("Bank")
+        self.assertEqual(code, "cash_and_equivalents")
+        self.assertIsNone(warning)
+
+    def test_maps_accounts_payable(self) -> None:
+        code, _ = qb_label_maps.map_qb_account_type("Accounts payable (A/P)")
+        self.assertEqual(code, "accounts_payable")
+
+    def test_detail_type_fuzzy_match(self) -> None:
+        detail, warning = qb_label_maps.map_qb_detail_type("cash_and_equivalents", "Checking")
+        self.assertEqual(detail, "checking")
+        self.assertIsNone(warning)
+
+    def test_detail_type_current_alias(self) -> None:
+        detail, warning = qb_label_maps.map_qb_detail_type("cash_and_equivalents", "Current")
+        self.assertEqual(detail, "checking")
+        self.assertIsNone(warning)
+
+    def test_maps_other_income_and_expense(self) -> None:
+        income, _ = qb_label_maps.map_qb_account_type("Other Income")
+        expense, _ = qb_label_maps.map_qb_account_type("Other Expense")
+        self.assertEqual(income, "other_income")
+        self.assertEqual(expense, "other_expense")
+
+    def test_maps_cost_of_sales(self) -> None:
+        code, warning = qb_label_maps.map_qb_account_type("Cost of Sales")
+        self.assertEqual(code, "cost_of_goods_sold")
+        self.assertIsNone(warning)
+
+    def test_maps_assets_available_for_sale_detail(self) -> None:
+        detail, warning = qb_label_maps.map_qb_detail_type("current_assets", "Assets available for sale")
+        self.assertEqual(detail, "investment_other")
+        self.assertIsNone(warning)
+
+
+class FileDetectionTests(SimpleTestCase):
+    def test_detect_account_list_from_title_and_headers(self) -> None:
+        raw = (FIXTURES / "sample_account_list_qb_title.csv").read_bytes()
+        headers, _ = load_tabular_rows(raw, "sample_account_list_qb_title.csv")
+        detected = detect_export_type(headers=headers, file_bytes=raw)
+        self.assertEqual(detected, EXPORT_CHART_OF_ACCOUNTS)
+
+    def test_analyze_mismatch_account_history_with_account_list(self) -> None:
+        raw = (FIXTURES / "sample_account_list_qb_title.csv").read_bytes()
+        headers, _ = load_tabular_rows(raw, "sample_account_list_qb_title.csv")
+        info = analyze_export_match(selected_entity="account_history", headers=headers, file_bytes=raw)
+        self.assertTrue(info["export_mismatch"])
+        self.assertEqual(info["suggested_entity"], "chart_of_accounts")
+        self.assertIn("Account List", info["export_mismatch_message"])
+
+    def test_account_history_does_not_map_coa_type_column(self) -> None:
+        headers = ["Number", "Full name", "Type", "Detail type", "Description", "Total balance"]
+        mapping = account_history.suggested_mapping(headers)
+        self.assertIsNone(mapping.get("entry_date"))
+        self.assertIsNone(mapping.get("amount"))
+        self.assertIsNone(mapping.get("transaction_type"))
+
+
+class BaseParserTests(SimpleTestCase):
+    def test_normalize_header(self) -> None:
+        self.assertEqual(normalize_header("Full name"), "full_name")
+
+    def test_load_account_list_csv(self) -> None:
+        raw = (FIXTURES / "sample_account_list.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_list.csv")
+        self.assertIn("Full name", headers)
+        self.assertGreaterEqual(len(rows), 3)
+
+    def test_load_account_history_csv(self) -> None:
+        raw = (FIXTURES / "sample_account_history.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_history.csv")
+        self.assertIn("Date", headers)
+        self.assertGreaterEqual(len(rows), 2)
+
+
+class ChartOfAccountsPreviewTests(SimpleTestCase):
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_preview_hierarchy_and_deleted_skip(self, mock_currency, mock_bank) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.values_list.return_value = []
+
+        raw = (FIXTURES / "sample_account_list.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_list.csv")
+        mapping = chart_of_accounts.suggested_mapping(headers)
+        preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
+        actions = {row["full_name"]: row["action"] for row in preview["parsed_rows"] if row.get("full_name")}
+        self.assertEqual(actions["NBE EGP"], "create")
+        self.assertEqual(actions["Fixed assets:Equipment"], "create")
+        self.assertEqual(actions["Deleted Account"], "skip")
+        equipment = next(row for row in preview["parsed_rows"] if row.get("full_name") == "Fixed assets:Equipment")
+        self.assertTrue(equipment["is_subaccount"])
+        self.assertEqual(equipment["parent_full_name"], "Fixed assets")
+
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_preview_skips_total_and_footer_rows(self, mock_currency, mock_bank) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.values_list.return_value = []
+
+        raw = (FIXTURES / "sample_account_list_qb_title.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_list_qb_title.csv")
+        mapping = chart_of_accounts.suggested_mapping(headers)
+        preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
+        reasons = [row.get("reason", "") for row in preview["parsed_rows"] if row.get("action") == "skip"]
+        self.assertTrue(any("TOTAL" in reason for reason in reasons))
+        self.assertTrue(any("footer" in reason.lower() for reason in reasons))
+        create_names = {row.get("full_name") for row in preview["parsed_rows"] if row.get("action") == "create"}
+        self.assertIn("NBE EGP", create_names)
+        self.assertIn("Other Income", create_names)
+
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_preview_reports_missing_currencies(self, mock_currency, mock_bank) -> None:
+        def currency_filter(**kwargs):
+            qs = Mock()
+            code = kwargs.get("code__iexact", "")
+            qs.first.return_value = None if code.upper() == "USD" else SimpleNamespace(id=1)
+            return qs
+
+        mock_currency.filter.side_effect = currency_filter
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.values_list.return_value = []
+
+        raw = (FIXTURES / "sample_account_list_qb_title.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_list_qb_title.csv")
+        mapping = chart_of_accounts.suggested_mapping(headers)
+        preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
+        self.assertIn("USD", preview["missing_currencies"])
+
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_euro_currency_alias_resolves_to_eur(self, mock_currency, mock_bank) -> None:
+        def currency_filter(**kwargs):
+            qs = Mock()
+            code = kwargs.get("code__iexact", "")
+            qs.first.return_value = SimpleNamespace(id=2) if code.upper() == "EUR" else SimpleNamespace(id=1)
+            return qs
+
+        mock_currency.filter.side_effect = currency_filter
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.values_list.return_value = []
+
+        rows = [
+            {
+                "Number": "1",
+                "Full name": "Cash on hand EURO",
+                "Type": "Bank",
+                "Detail type": "Cash on hand",
+                "Currency": "EURO",
+                "Deleted": "No",
+            }
+        ]
+        headers = ["Number", "Full name", "Type", "Detail type", "Currency", "Deleted"]
+        mapping = chart_of_accounts.suggested_mapping(headers)
+        preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
+        row = preview["parsed_rows"][0]
+        self.assertEqual(row["action"], "create")
+        self.assertEqual(row["currency_id"], 2)
+        self.assertNotIn("EURO", preview["missing_currencies"])
+
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_preview_includes_error_rows(self, mock_currency, mock_bank) -> None:
+        def currency_filter(**kwargs):
+            qs = Mock()
+            code = kwargs.get("code__iexact", "")
+            qs.first.return_value = None if code.upper() == "USD" else SimpleNamespace(id=1)
+            return qs
+
+        mock_currency.filter.side_effect = currency_filter
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.values_list.return_value = []
+
+        raw = (FIXTURES / "sample_account_list_qb_title.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_list_qb_title.csv")
+        mapping = chart_of_accounts.suggested_mapping(headers)
+        preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
+        self.assertTrue(preview["error_rows"])
+        self.assertTrue(all(row.get("action") == "error" or row.get("errors") for row in preview["error_rows"]))
+
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_subaccount_inherits_parent_account_type(self, mock_currency, mock_bank) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.values_list.return_value = []
+
+        rows = [
+            {
+                "Number": "51100",
+                "Full name": "Travel Cost",
+                "Type": "Cost of Sales",
+                "Detail type": "Travel",
+                "Currency": "EGP",
+                "Deleted": "No",
+            },
+            {
+                "Number": "51101",
+                "Full name": "Travel Cost:Travel Accommodation Exp",
+                "Type": "",
+                "Detail type": "",
+                "Currency": "EGP",
+                "Deleted": "No",
+            },
+        ]
+        headers = ["Number", "Full name", "Type", "Detail type", "Currency", "Deleted"]
+        mapping = chart_of_accounts.suggested_mapping(headers)
+        preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
+        child = preview["parsed_rows"][1]
+        self.assertEqual(child["action"], "create")
+        self.assertEqual(child["account_type"], "cost_of_goods_sold")
+        self.assertEqual(child["detail_type"], "travel")
+
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_preview_parses_comma_total_balance(self, mock_currency, mock_bank) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.values_list.return_value = []
+
+        rows = [
+            {
+                "Number": "11107",
+                "Full name": "Units Rental Revenues",
+                "Type": "Bank",
+                "Detail type": "Cash on hand",
+                "Total balance": "7,506,355.56",
+                "Currency": "EGP",
+                "Deleted": "No",
+            }
+        ]
+        headers = ["Number", "Full name", "Type", "Detail type", "Total balance", "Currency", "Deleted"]
+        mapping = chart_of_accounts.suggested_mapping(headers)
+        preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
+        row = preview["parsed_rows"][0]
+        self.assertEqual(row["starting_balance"], "7506355.56")
+        self.assertEqual(row["reference_balance"], "7506355.56")
+
+    @patch("core.import_services.chart_of_accounts.transaction.atomic")
+    @patch("core.import_services.chart_of_accounts.BankAccount.objects")
+    @patch("core.import_services.chart_of_accounts.Currency.objects")
+    def test_commit_sets_starting_balance_from_total_balance(self, mock_currency, mock_bank, _mock_atomic) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_bank.filter.return_value.exists.return_value = False
+        mock_bank.filter.return_value.first.return_value = None
+        mock_bank.values_list.return_value = []
+        created: dict = {}
+
+        def create(**kwargs):
+            created.update(kwargs)
+            account = SimpleNamespace(id=99, **kwargs)
+            return account
+
+        mock_bank.create.side_effect = create
+
+        parsed = [
+            {
+                "action": "create",
+                "code": "11107",
+                "name": "Units Rental Revenues",
+                "full_name": "Units Rental Revenues",
+                "account_type": "cash_and_equivalents",
+                "detail_type": "cash_on_hand",
+                "currency_id": 1,
+                "reference_balance": "7506355.56",
+                "starting_balance": "7506355.56",
+                "errors": [],
+            }
+        ]
+        user = SimpleNamespace(id=1)
+        commit_fn = getattr(chart_of_accounts.commit_rows, "__wrapped__", chart_of_accounts.commit_rows)
+        result = commit_fn(parsed, {"import_balances": True}, user)
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(str(created["starting_balance"]), "7506355.56")
+
+
+class CurrencySerializerTests(SimpleTestCase):
+    @patch("core.serializers.Currency.objects")
+    def test_write_serializer_rounds_rate_to_four_decimals(self, mock_currency) -> None:
+        from core.serializers import CurrencyWriteSerializer
+
+        mock_currency.filter.return_value.exists.return_value = False
+        ser = CurrencyWriteSerializer(
+            data={
+                "code": "AED",
+                "name": "UAE Dirham",
+                "arabic_name": "درهم",
+                "conversion_rate_to_egp": "14.117514",
+            }
+        )
+        self.assertTrue(ser.is_valid(), ser.errors)
+        self.assertEqual(str(ser.validated_data["conversion_rate_to_egp"]), "14.1175")
+        self.assertEqual(ser.validated_data["code"], "AED")
+
+
+class SupplierPreviewTests(SimpleTestCase):
+    @patch("core.import_services.suppliers.Supplier.objects")
+    @patch("core.import_services.suppliers.Currency.objects")
+    def test_preview_suppliers(self, mock_currency, mock_supplier) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_supplier.filter.return_value.first.return_value = None
+
+        raw = (FIXTURES / "sample_suppliers.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_suppliers.csv")
+        mapping = suppliers.suggested_mapping(headers)
+        preview = suppliers.preview_rows(rows, headers, mapping, {})
+        self.assertEqual(preview["summary"]["create"], 2)
+        self.assertEqual(preview["parsed_rows"][0]["display_name"], "Acme Supplies")
+
+
+class AccountHistoryBalanceTests(SimpleTestCase):
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    def test_balance_mismatch_warning(self, mock_resolve, mock_register) -> None:
+        mock_resolve.return_value = SimpleNamespace(id=1, code="11201", starting_balance=Decimal("0"))
+        mock_register.filter.return_value.exists.return_value = False
+
+        rows = [
+            {
+                "__section_account__": "11201 NBE EGP",
+                "Date": "2026-01-15",
+                "Transaction Type": "Deposit",
+                "Amount": "1000.00",
+                "Balance": "999.00",
+            }
+        ]
+        headers = ["Date", "Transaction Type", "Amount", "Balance"]
+        mapping = account_history.suggested_mapping(headers)
+        mapping["section_account"] = "__section_account__"
+        preview = account_history.preview_rows(rows, headers, mapping, {})
+        self.assertTrue(any("differs from QuickBooks balance" in w for w in preview["parsed_rows"][0]["warnings"]))
+
+
+class AccountResolveTests(SimpleTestCase):
+    @patch("core.import_services.account_resolve.BankAccount.objects")
+    def test_resolve_qb_code_space_name_label(self, mock_bank) -> None:
+        account = SimpleNamespace(id=4, code="11101", name="Cash on hand EGP")
+
+        def filter_side_effect(**kwargs):
+            qs = Mock()
+            if kwargs.get("code__iexact") == "11101" and kwargs.get("name__iexact") == "Cash on hand EGP":
+                qs.first.return_value = account
+                return qs
+            if kwargs.get("code__iexact") == "11101":
+                qs.first.return_value = account
+                return qs
+            qs.first.return_value = None
+            return qs
+
+        mock_bank.filter.side_effect = filter_side_effect
+        resolved = resolve_bank_account("11101 Cash on hand EGP")
+        self.assertEqual(resolved, account)
+
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    @patch("core.import_services.account_history.resolve_split_account")
+    def test_preview_returns_error_rows(self, mock_split, mock_resolve, mock_register) -> None:
+        mock_resolve.return_value = None
+        mock_split.return_value = (None, None)
+        mock_register.filter.return_value.exists.return_value = False
+
+        raw = (FIXTURES / "sample_account_history.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_history.csv")
+        mapping = account_history.suggested_mapping(headers)
+        preview = account_history.preview_rows(rows, headers, mapping, {})
+        self.assertTrue(preview["error_rows"])
+        self.assertTrue(preview["missing_accounts"])
+
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    @patch("core.import_services.account_history.resolve_split_account")
+    def test_preview_csv_with_resolved_account(self, mock_split, mock_resolve, mock_register) -> None:
+        mock_resolve.return_value = SimpleNamespace(id=1, code="11201", starting_balance=Decimal("0"))
+        mock_split.return_value = (None, "Split account not found: Opening balance equity")
+        mock_register.filter.return_value.exists.return_value = False
+
+        raw = (FIXTURES / "sample_account_history.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_account_history.csv")
+        mapping = account_history.suggested_mapping(headers)
+        preview = account_history.preview_rows(rows, headers, mapping, {})
+        self.assertEqual(preview["summary"]["create"], 2)
+        self.assertFalse(preview["missing_accounts"])
+
+    def test_xls_date_cell_formatted(self) -> None:
+        import xlrd
+        from unittest.mock import MagicMock
+
+        from core.import_services.base import _format_xls_cell
+
+        sheet = MagicMock()
+        cell = MagicMock()
+        cell.ctype = xlrd.XL_CELL_DATE
+        cell.value = 46036.0
+        sheet.cell.return_value = cell
+        sheet.book.datemode = 0
+        formatted = _format_xls_cell(sheet, 0, 0)
+        self.assertRegex(formatted, r"^\d{4}-\d{2}-\d{2}$")
+
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history._get_or_create_tx_type")
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    def test_commit_creates_register_entries(
+        self,
+        mock_resolve,
+        mock_split,
+        mock_tx_type,
+        mock_register,
+    ) -> None:
+        bank = SimpleNamespace(id=4, code="11101")
+        mock_resolve.return_value = bank
+        mock_split.return_value = (None, None)
+        mock_tx_type.return_value = SimpleNamespace(id=10)
+        mock_register.filter.return_value.exists.return_value = False
+        mock_register.create.return_value = SimpleNamespace(id=100)
+
+        parsed = [
+            {
+                "action": "create",
+                "section_account": "11101 Cash on hand EGP",
+                "entry_date": "2026-01-15",
+                "transaction_type": "Deposit",
+                "amount": "1000.00",
+                "memo": "Opening deposit",
+                "split_account_raw": "Opening balance equity",
+                "errors": [],
+            }
+        ]
+        user = SimpleNamespace(id=1)
+        commit_fn = getattr(account_history.commit_rows, "__wrapped__", account_history.commit_rows)
+        result = commit_fn(parsed, {}, user)
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(result["affected_account_ids"], [4])
+        mock_register.create.assert_called_once()
+
+    def test_expand_section_skips_total_row(self) -> None:
+        rows = [
+            {"__section_account__": "11101 Cash on hand EGP", "__raw__": "TOTAL | | | | | | 1000.00 |"},
+        ]
+        expanded = account_history._expand_section_rows(rows, ["__section_account__", "__raw__"])
+        self.assertEqual(expanded, [])
+
+
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "import-permission-test",
+        }
+    }
+)
+class ImportPermissionTests(SimpleTestCase):
+    @patch("core.import_views.ImportPreviewView.get_throttles", return_value=[])
+    @patch("core.import_views.write_audit")
+    def test_preview_requires_file(self, _mock_audit, _mock_throttle) -> None:
+        from rest_framework.test import APIRequestFactory, force_authenticate
+
+        from core.import_views import ImportPreviewView
+
+        request = APIRequestFactory().post("/api/imports/preview/")
+        force_authenticate(request, user=Mock(is_authenticated=True, id=1, pk=1, effective_role="accounting_team"))
+        response = ImportPreviewView.as_view()(request)
+        self.assertEqual(response.status_code, 400)
+
+    @patch("core.import_views.ImportPreviewView.get_throttles", return_value=[])
+    @patch("core.import_views.write_audit")
+    @patch("core.import_views.load_tabular_rows")
+    @patch("core.import_views.read_upload_bytes")
+    def test_preview_success_shape(self, mock_read, mock_load, _mock_audit, _mock_throttle) -> None:
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from rest_framework.test import APIRequestFactory, force_authenticate
+
+        from core.import_views import ImportPreviewView
+
+        mock_read.return_value = (b"Number,Full name,Type\n1,Test,Bank\n", "test.csv")
+        mock_load.return_value = (["Number", "Full name", "Type"], [{"Number": "1", "Full name": "Test", "Type": "Bank"}])
+
+        factory = APIRequestFactory()
+        request = factory.post(
+            "/api/imports/preview/?entity=chart_of_accounts",
+            {
+                "entity": "chart_of_accounts",
+                "file": SimpleUploadedFile("test.csv", b"Number,Full name,Type\n1,Test,Bank\n", content_type="text/csv"),
+            },
+            format="multipart",
+        )
+        force_authenticate(request, user=Mock(is_authenticated=True, id=1, pk=1, effective_role="accounting_team"))
+
+        with patch("core.import_services.chart_of_accounts.Currency.objects") as mock_currency, patch(
+            "core.import_services.chart_of_accounts.BankAccount.objects"
+        ) as mock_bank:
+            mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+            mock_bank.filter.return_value.exists.return_value = False
+            mock_bank.values_list.return_value = []
+            response = ImportPreviewView.as_view()(request)
+
+        if response.status_code != 200:
+            self.assertEqual(response.status_code, 200, msg=str(response.data))
+        self.assertIn("preview_token", response.data["data"])
+
+    @patch("core.import_views.ImportPreviewView.get_throttles", return_value=[])
+    @patch("core.import_views.write_audit")
+    @patch("core.import_views.load_tabular_rows")
+    @patch("core.import_views.read_upload_bytes")
+    def test_preview_mismatch_returns_400(self, mock_read, mock_load, _mock_audit, _mock_throttle) -> None:
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from rest_framework.test import APIRequestFactory, force_authenticate
+
+        from core.import_views import ImportPreviewView
+
+        raw = (FIXTURES / "sample_account_list_qb_title.csv").read_bytes()
+        mock_read.return_value = (raw, "account list.csv")
+        mock_load.return_value = load_tabular_rows(raw, "account list.csv")
+
+        factory = APIRequestFactory()
+        request = factory.post(
+            "/api/imports/preview/?entity=account_history",
+            {
+                "entity": "account_history",
+                "file": SimpleUploadedFile("account list.csv", raw, content_type="text/csv"),
+            },
+            format="multipart",
+        )
+        force_authenticate(request, user=Mock(is_authenticated=True, id=1, pk=1, effective_role="accounting_team"))
+        response = ImportPreviewView.as_view()(request)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["data"]["code"], "import_export_mismatch")
+        self.assertEqual(response.data["data"]["details"]["suggested_entity"], "chart_of_accounts")

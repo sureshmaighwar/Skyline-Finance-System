@@ -1,0 +1,175 @@
+"""Suppliers import from QuickBooks vendor exports."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.db import transaction
+
+from core.import_services.base import (
+    build_suggested_mapping,
+    parse_bool_yes,
+    parse_decimal,
+    preview_slice,
+    row_value,
+    summarize_preview_rows,
+)
+from core.models import Currency, Supplier
+
+ENTITY = "suppliers"
+
+FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "display_name": ("vendor", "display name", "supplier"),
+    "company_name": ("company", "company name"),
+    "first_name": ("first name",),
+    "last_name": ("last name",),
+    "email": ("email", "e-mail", "email address"),
+    "phone": ("phone", "telephone", "phone number", "main phone"),
+    "mobile": ("mobile", "cell", "mobile phone"),
+    "currency": ("currency",),
+    "street_address_1": ("billing address street", "billing address line 1", "address", "street"),
+    "city": ("billing address city", "city"),
+    "province": ("billing address state", "state", "province"),
+    "postal_code": ("billing address zip", "zip", "postal code"),
+    "country": ("billing address country", "country"),
+    "open_balance": ("open balance", "balance"),
+    "is_active": ("active", "inactive"),
+}
+
+SYSTEM_FIELDS = [
+    {"key": "display_name", "label": "Display name", "required": True},
+    {"key": "company_name", "label": "Company", "required": False},
+    {"key": "first_name", "label": "First name", "required": False},
+    {"key": "last_name", "label": "Last name", "required": False},
+    {"key": "email", "label": "Email", "required": False},
+    {"key": "phone", "label": "Phone", "required": False},
+    {"key": "mobile", "label": "Mobile", "required": False},
+    {"key": "currency", "label": "Currency", "required": False},
+    {"key": "open_balance", "label": "Open balance (reference)", "required": False},
+]
+
+
+def suggested_mapping(headers: list[str]) -> dict[str, str | None]:
+    return build_suggested_mapping(headers, FIELD_ALIASES)
+
+
+def _default_currency_id() -> int:
+    cur = Currency.objects.filter(code__iexact="EGP", is_active=True).first()
+    if not cur:
+        cur = Currency.objects.filter(is_active=True).order_by("code").first()
+    if not cur:
+        raise ValueError("No active currency found.")
+    return cur.id
+
+
+def _resolve_currency(raw: str) -> tuple[int | None, list[str]]:
+    code = (raw or "EGP").strip().upper() or "EGP"
+    cur = Currency.objects.filter(code__iexact=code, is_active=True).first()
+    if not cur:
+        return None, [f"Unknown currency '{code}'."]
+    return cur.id, []
+
+
+def preview_rows(
+    rows: list[dict[str, str]],
+    headers: list[str],
+    mapping: dict[str, str | None],
+    options: dict[str, Any],
+) -> dict[str, Any]:
+    update_existing = options.get("update_existing", True) is not False
+    preview: list[dict[str, Any]] = []
+
+    for idx, row in enumerate(rows, start=1):
+        display_name = row_value(row, mapping, "display_name")
+        if not display_name:
+            continue
+        inactive = parse_bool_yes(row_value(row, mapping, "is_active")) is False and row_value(row, mapping, "is_active")
+        currency_id, currency_errors = _resolve_currency(row_value(row, mapping, "currency"))
+        existing = Supplier.objects.filter(display_name__iexact=display_name).first()
+        action = "update" if existing and update_existing else ("skip" if existing else "create")
+        ref_balance = parse_decimal(row_value(row, mapping, "open_balance"))
+        errors = list(currency_errors)
+        preview.append(
+            {
+                "row": idx,
+                "action": "error" if errors else action,
+                "display_name": display_name,
+                "company_name": row_value(row, mapping, "company_name"),
+                "email": row_value(row, mapping, "email"),
+                "phone": row_value(row, mapping, "phone"),
+                "currency_id": currency_id,
+                "reference_balance": str(ref_balance) if ref_balance is not None else "",
+                "is_active": not inactive,
+                "errors": errors,
+                "warnings": [],
+            }
+        )
+
+    return {
+        "entity": ENTITY,
+        "system_fields": SYSTEM_FIELDS,
+        "suggested_mapping": suggested_mapping(headers),
+        "column_mapping": mapping or suggested_mapping(headers),
+        "rows": preview_slice(preview),
+        "total_rows": len(preview),
+        "summary": summarize_preview_rows(preview),
+        "parsed_rows": preview,
+    }
+
+
+@transaction.atomic
+def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
+    update_existing = options.get("update_existing", True) is not False
+    default_currency_id = _default_currency_id()
+    created = updated = skipped = errors = 0
+    error_rows: list[dict[str, Any]] = []
+
+    for row in parsed_rows:
+        if row.get("action") == "skip":
+            skipped += 1
+            continue
+        if row.get("errors"):
+            errors += 1
+            error_rows.append(row)
+            continue
+        display_name = row["display_name"]
+        existing = Supplier.objects.filter(display_name__iexact=display_name).first()
+        if existing and not update_existing:
+            skipped += 1
+            continue
+
+        payload = {
+            "display_name": display_name[:255],
+            "company_name": (row.get("company_name") or "")[:255],
+            "first_name": row.get("first_name", "")[:100] if row.get("first_name") else "",
+            "last_name": row.get("last_name", "")[:100] if row.get("last_name") else "",
+            "email": (row.get("email") or "")[:254],
+            "phone": (row.get("phone") or "")[:50],
+            "mobile": (row.get("mobile") or "")[:50],
+            "currency_id": row.get("currency_id") or default_currency_id,
+            "is_active": row.get("is_active", True),
+            "updated_by": user,
+        }
+        if existing:
+            for key, val in payload.items():
+                setattr(existing, key, val)
+            existing.save()
+            updated += 1
+        else:
+            Supplier.objects.create(created_by=user, **payload)
+            created += 1
+
+    return {
+        "entity": ENTITY,
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "errors": errors,
+        "error_rows": preview_slice(error_rows, 100),
+    }
+
+
+def template_csv() -> str:
+    return """Vendor,Company,First Name,Last Name,Email,Phone,Currency,Open Balance
+Acme Supplies,Acme LLC,John,Smith,john@acme.com,+201001112233,EGP,0.00
+"""

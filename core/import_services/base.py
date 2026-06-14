@@ -1,0 +1,290 @@
+"""Shared helpers for QuickBooks-style bulk imports."""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+import uuid
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from django.core.cache import cache
+
+MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024
+MAX_IMPORT_ROWS = 5000
+PREVIEW_CACHE_TTL = 900
+IDEMPOTENCY_CACHE_TTL = 86400
+PREVIEW_CACHE_PREFIX = "import_preview:"
+IDEMPOTENCY_CACHE_PREFIX = "import_commit:"
+
+
+def normalize_header(value: str) -> str:
+    """Normalize a header cell for fuzzy matching."""
+    return re.sub(r"[^a-z0-9]+", "_", (value or "").strip().lower()).strip("_")
+
+
+def fuzzy_find_header(headers: list[str], candidates: tuple[str, ...]) -> str | None:
+    """Return the original header matching any candidate alias (exact match first)."""
+    normalized = {normalize_header(h): h for h in headers if (h or "").strip()}
+    for candidate in candidates:
+        key = normalize_header(candidate)
+        if key in normalized:
+            return normalized[key]
+    for candidate in candidates:
+        key = normalize_header(candidate)
+        if not key:
+            continue
+        for norm, original in normalized.items():
+            if norm == key:
+                return original
+    for candidate in candidates:
+        key = normalize_header(candidate)
+        if not key or len(key) < 4:
+            continue
+        for norm, original in normalized.items():
+            if key in norm and norm != key:
+                return original
+    return None
+
+
+def read_upload_bytes(uploaded) -> tuple[bytes, str]:
+    """Read uploaded file with size guard; return bytes and lower filename."""
+    name = (getattr(uploaded, "name", "") or "upload.csv").strip()
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in uploaded.chunks():
+        total += len(chunk)
+        if total > MAX_IMPORT_FILE_BYTES:
+            raise ValueError("File exceeds 10 MB import limit.")
+        chunks.append(chunk)
+    return b"".join(chunks), name.lower()
+
+
+def load_tabular_rows(file_bytes: bytes, filename: str) -> tuple[list[str], list[dict[str, str]]]:
+    """Load CSV/XLS/XLSX into header list and row dicts keyed by original headers."""
+    ext = filename.rsplit(".", 1)[-1] if "." in filename else "csv"
+    if ext == "csv":
+        return _load_csv_rows(file_bytes)
+    if ext == "xls":
+        return _load_xls_rows(file_bytes)
+    if ext == "xlsx":
+        return _load_xlsx_rows(file_bytes)
+    raise ValueError("Unsupported file type. Upload CSV, XLS, or XLSX.")
+
+
+def _load_csv_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+    text = file_bytes.decode("utf-8-sig", errors="replace")
+    reader = csv.reader(io.StringIO(text))
+    raw_rows = [[(cell or "").strip() for cell in row] for row in reader if any((cell or "").strip() for cell in row)]
+    header_idx = _detect_header_row_index(raw_rows, required_any=("number", "full_name", "type", "date", "vendor", "display_name"))
+    if header_idx is None:
+        raise ValueError("Could not locate a header row in the CSV.")
+    headers = raw_rows[header_idx]
+    rows: list[dict[str, str]] = []
+    for row in raw_rows[header_idx + 1 :]:
+        if len(row) < len(headers):
+            row = row + [""] * (len(headers) - len(row))
+        rows.append({headers[i]: (row[i] if i < len(row) else "") for i in range(len(headers))})
+    if not rows:
+        raise ValueError("No data rows found after the header row.")
+    if len(rows) > MAX_IMPORT_ROWS:
+        raise ValueError(f"Import exceeds {MAX_IMPORT_ROWS} row limit.")
+    return headers, rows
+
+
+def _detect_header_row_index(raw_rows: list[list[str]], *, required_any: tuple[str, ...]) -> int | None:
+    required_norm = {normalize_header(item) for item in required_any}
+    for idx, row in enumerate(raw_rows[:20]):
+        norms = {normalize_header(cell) for cell in row if cell}
+        if norms & required_norm:
+            return idx
+    return None
+
+
+def _format_xls_cell(sheet, row_idx: int, col_idx: int) -> str:
+    """Convert xlrd cell to import-friendly string (dates as ISO, numbers as decimals)."""
+    import xlrd
+
+    cell = sheet.cell(row_idx, col_idx)
+    if cell.ctype == xlrd.XL_CELL_DATE:
+        try:
+            dt = xlrd.xldate.xldate_as_datetime(cell.value, sheet.book.datemode)
+            return dt.strftime("%Y-%m-%d")
+        except (ValueError, xlrd.XLDateError):
+            return str(cell.value).strip()
+    if cell.ctype == xlrd.XL_CELL_NUMBER:
+        value = float(cell.value)
+        if value == int(value):
+            return str(int(value))
+        return f"{value:.2f}".rstrip("0").rstrip(".")
+    if cell.ctype == xlrd.XL_CELL_EMPTY:
+        return ""
+    return str(cell.value).strip()
+
+
+def _load_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+    try:
+        import xlrd
+    except ImportError as exc:
+        raise ValueError("XLS import requires xlrd on the server.") from exc
+    book = xlrd.open_workbook(file_contents=file_bytes)
+    sheet = book.sheet_by_index(0)
+    raw_rows: list[list[str]] = []
+    for r in range(sheet.nrows):
+        row = [_format_xls_cell(sheet, r, c) for c in range(sheet.ncols)]
+        if any(row):
+            raw_rows.append(row)
+    header_idx = _detect_header_row_index(
+        raw_rows,
+        required_any=("number", "full_name", "type", "date", "vendor", "display_name", "transaction_type"),
+    )
+    if header_idx is None:
+        return _load_xls_sections(raw_rows)
+    headers = raw_rows[header_idx]
+    rows: list[dict[str, str]] = []
+    for row in raw_rows[header_idx + 1 :]:
+        if len(row) < len(headers):
+            row = row + [""] * (len(headers) - len(row))
+        rows.append({headers[i]: (row[i] if i < len(row) else "") for i in range(len(headers))})
+    if len(rows) > MAX_IMPORT_ROWS:
+        raise ValueError(f"Import exceeds {MAX_IMPORT_ROWS} row limit.")
+    return headers, rows
+
+
+def _load_xls_sections(raw_rows: list[list[str]]) -> tuple[list[str], list[dict[str, str]]]:
+    """Flatten multi-section sheets (Account History) into pseudo-rows."""
+    headers = ["__section_account__", "__raw__"]
+    rows: list[dict[str, str]] = []
+    current_account = ""
+    for row in raw_rows:
+        cells = [c for c in row if c]
+        if not cells:
+            continue
+        joined = " | ".join(row)
+        if len(cells) == 1 and not any(normalize_header(c) in {"date", "transaction_type", "num"} for c in row):
+            current_account = cells[0]
+            continue
+        rows.append({"__section_account__": current_account, "__raw__": joined, **{f"col_{i}": row[i] for i in range(len(row))}})
+    if not rows:
+        raise ValueError("Could not parse XLS sections.")
+    return headers, rows
+
+
+def _load_xlsx_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:
+        raise ValueError("XLSX import requires openpyxl on the server.") from exc
+    wb = load_workbook(filename=io.BytesIO(file_bytes), read_only=True, data_only=True)
+    sheet = wb.active
+    raw_rows: list[list[str]] = []
+    for row in sheet.iter_rows(values_only=True):
+        values = ["" if cell is None else str(cell).strip() for cell in row]
+        if any(values):
+            raw_rows.append(values)
+    header_idx = _detect_header_row_index(
+        raw_rows,
+        required_any=("number", "full_name", "type", "date", "vendor", "display_name", "transaction_type"),
+    )
+    if header_idx is None:
+        return _load_xls_sections(raw_rows)
+    headers = raw_rows[header_idx]
+    rows: list[dict[str, str]] = []
+    for row in raw_rows[header_idx + 1 :]:
+        if len(row) < len(headers):
+            row = row + [""] * (len(headers) - len(row))
+        rows.append({headers[i]: (row[i] if i < len(row) else "") for i in range(len(headers))})
+    if len(rows) > MAX_IMPORT_ROWS:
+        raise ValueError(f"Import exceeds {MAX_IMPORT_ROWS} row limit.")
+    return headers, rows
+
+
+def parse_decimal(value: str | None, *, default: Decimal | None = None) -> Decimal | None:
+    if value is None:
+        return default
+    raw = str(value).strip().replace(",", "")
+    raw = re.sub(r"[^0-9.\-]", "", raw)
+    if not raw or raw in {"-", "."}:
+        return default
+    try:
+        return Decimal(raw)
+    except (InvalidOperation, ValueError):
+        return default
+
+
+def parse_bool_yes(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"yes", "y", "true", "1"}
+
+
+def build_suggested_mapping(headers: list[str], field_aliases: dict[str, tuple[str, ...]]) -> dict[str, str | None]:
+    """Map system field → source header name."""
+    mapping: dict[str, str | None] = {}
+    for field, aliases in field_aliases.items():
+        mapping[field] = fuzzy_find_header(headers, aliases)
+    return mapping
+
+
+def row_value(row: dict[str, str], mapping: dict[str, str | None], field: str) -> str:
+    header = mapping.get(field)
+    if not header:
+        return ""
+    return (row.get(header) or "").strip()
+
+
+def summarize_preview_rows(rows: list[dict[str, Any]]) -> dict[str, int]:
+    summary = {"create": 0, "update": 0, "skip": 0, "error": 0, "warning": 0}
+    for row in rows:
+        action = row.get("action") or "create"
+        if action in summary:
+            summary[action] += 1
+        elif row.get("errors"):
+            summary["error"] += 1
+        if row.get("warnings"):
+            summary["warning"] += 1
+    return summary
+
+
+def store_preview(*, user_id: int, entity: str, payload: dict[str, Any]) -> str:
+    token = str(uuid.uuid4())
+    cache.set(
+        f"{PREVIEW_CACHE_PREFIX}{token}",
+        {"user_id": user_id, "entity": entity, **payload},
+        PREVIEW_CACHE_TTL,
+    )
+    return token
+
+
+def load_preview(token: str, user_id: int) -> dict[str, Any]:
+    data = cache.get(f"{PREVIEW_CACHE_PREFIX}{token}")
+    if not data or data.get("user_id") != user_id:
+        raise ValueError("Preview expired or invalid. Upload the file again.")
+    return data
+
+
+def load_idempotent_result(key: str) -> dict[str, Any] | None:
+    if not key:
+        return None
+    result = cache.get(f"{IDEMPOTENCY_CACHE_PREFIX}{key}")
+    return result if isinstance(result, dict) else None
+
+
+def store_idempotent_result(key: str, result: dict[str, Any]) -> None:
+    if not key:
+        return
+    cache.set(f"{IDEMPOTENCY_CACHE_PREFIX}{key}", result, IDEMPOTENCY_CACHE_TTL)
+
+
+def _is_preview_error_row(row: dict[str, Any]) -> bool:
+    return row.get("action") == "error" or bool(row.get("errors"))
+
+
+def preview_slice(rows: list[dict[str, Any]], limit: int = 50) -> list[dict[str, Any]]:
+    """Return up to `limit` rows, prioritizing error rows first."""
+    error_rows = [row for row in rows if _is_preview_error_row(row)]
+    other_rows = [row for row in rows if not _is_preview_error_row(row)]
+    return (error_rows + other_rows)[:limit]
+
+
+def preview_error_rows(rows: list[dict[str, Any]], limit: int = 100) -> list[dict[str, Any]]:
+    return [row for row in rows if _is_preview_error_row(row)][:limit]

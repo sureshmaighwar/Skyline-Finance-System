@@ -1,0 +1,3 @@
+Account,Date,Transaction Type,Num,Name,Memo/Description,Split,Amount,Balance
+11201 NBE EGP,2026-01-15,Deposit,,Guest payment,Opening deposit,Opening balance equity,1000.00,1000.00
+11201 NBE EGP,2026-01-20,Expense,,Office supply,Supplies purchase,Office/general administrative,-50.00,950.00

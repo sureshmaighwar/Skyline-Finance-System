@@ -1,0 +1,10 @@
+SkyLine Tours
+Account List
+Number,Full name,Type,Detail type,Description,Total balance,Currency,Account name,Deleted
+11201,NBE EGP,Bank,Current,Main operating account,1000.00,EGP,NBE EGP,No
+11202,QNB USD,Bank,Current,USD account,500.00,USD,QNB USD,No
+,Accounts Receivable (A/R),Accounts Receivable (A/R),Accounts Receivable (A/R),,250.00,EGP,Accounts Receivable (A/R),No
+4000,Other Income,Other Income,Other miscellaneous income,,100.00,EGP,Other Income,No
+5000,Other Expense,Other Expense,Other miscellaneous expense,,50.00,EGP,Other Expense,No
+TOTAL,,,,,1800.00,,,
+"Thursday, June 12, 2025 10:30 AM GMT+02:00",,,,,,,,

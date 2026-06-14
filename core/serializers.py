@@ -13,6 +13,25 @@ from core.models import Currency, PaymentClearance, User
 from core.sanitization import strip_html_tags
 
 
+class RateToEgpField(serializers.DecimalField):
+    """Accept user rates with extra precision; store rounded to 4 decimal places."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("max_digits", 10)
+        kwargs.setdefault("decimal_places", 4)
+        super().__init__(**kwargs)
+
+    def to_internal_value(self, data):
+        from decimal import ROUND_HALF_UP, Decimal
+
+        if data in (None, ""):
+            return super().to_internal_value(data)
+        rounded = Decimal(str(data)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        if rounded <= 0:
+            raise serializers.ValidationError("Rate must be greater than zero.")
+        return rounded
+
+
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
     def get_token(cls, user: User):
@@ -53,12 +72,29 @@ class CurrencySerializer(serializers.ModelSerializer):
 
 
 class CurrencyWriteSerializer(serializers.ModelSerializer):
+    code = serializers.CharField(max_length=10, required=False, allow_blank=True)
+    conversion_rate_to_egp = RateToEgpField()
+
     class Meta:
         model = Currency
-        fields = ("name", "arabic_name", "conversion_rate_to_egp")
+        fields = ("code", "name", "arabic_name", "conversion_rate_to_egp")
+
+    def validate_code(self, value: str) -> str:
+        raw = (value or "").strip().upper()
+        if not raw:
+            return ""
+        if len(raw) < 3:
+            raise serializers.ValidationError("Currency code must be at least 3 characters (e.g. AED, USD).")
+        if raw == "EGP":
+            raise serializers.ValidationError("EGP is fixed and cannot be created manually.")
+        if Currency.objects.filter(code__iexact=raw).exists():
+            raise serializers.ValidationError(f"Currency code '{raw}' already exists.")
+        return raw[:10]
 
 
 class CurrencyUpdateSerializer(serializers.ModelSerializer):
+    conversion_rate_to_egp = RateToEgpField()
+
     class Meta:
         model = Currency
         fields = ("name", "arabic_name", "conversion_rate_to_egp", "is_active")

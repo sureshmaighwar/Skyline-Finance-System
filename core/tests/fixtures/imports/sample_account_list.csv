@@ -1,0 +1,5 @@
+Number,Full name,Type,Detail type,Description,Total balance,Currency,Deleted
+11201,NBE EGP,Bank,Checking,Main operating account,1000.00,EGP,No
+,Fixed assets:Equipment,Fixed Assets,Machinery and equipment,,5000.00,EGP,No
+2000,Accounts Payable,Accounts payable (A/P),Accounts payable,,250.00,EGP,No
+9999,Deleted Account,Expense,Office/general administrative,,0.00,EGP,Yes

@@ -1371,8 +1371,9 @@ class CurrencyViewSet(ViewSet):
             return fail("forbidden", "Insufficient permissions.", status=403)
         ser = CurrencyWriteSerializer(data=request.data)
         if not ser.is_valid():
-            return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
-        code = self._generate_currency_code(str(ser.validated_data["name"]))
+            return fail("validation_error", "Invalid currency data.", status=400, details=ser.errors)
+        submitted_code = (ser.validated_data.get("code") or "").strip()
+        code = submitted_code or self._generate_currency_code(str(ser.validated_data["name"]))
         actor = request.user if request.user.is_authenticated else None
         c = Currency.objects.create(
             code=code,
@@ -1399,7 +1400,7 @@ class CurrencyViewSet(ViewSet):
                 return fail("forbidden", "EGP rate and fixed flag cannot be changed.", status=403)
         ser = CurrencyUpdateSerializer(c, data=request.data, partial=True)
         if not ser.is_valid():
-            return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
+            return fail("validation_error", "Invalid currency data.", status=400, details=ser.errors)
         ser.save()
         if request.user.is_authenticated:
             c.updated_by = request.user
