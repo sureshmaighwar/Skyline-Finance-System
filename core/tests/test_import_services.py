@@ -339,9 +339,10 @@ class CurrencySerializerTests(SimpleTestCase):
 
 
 class SupplierPreviewTests(SimpleTestCase):
+    @patch("core.import_services.suppliers._resolve_opening_equity_account")
     @patch("core.import_services.suppliers.Supplier.objects")
     @patch("core.import_services.suppliers.Currency.objects")
-    def test_preview_suppliers(self, mock_currency, mock_supplier) -> None:
+    def test_preview_suppliers(self, mock_currency, mock_supplier, _mock_equity) -> None:
         mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
         mock_supplier.filter.return_value.first.return_value = None
 
@@ -368,9 +369,9 @@ class SupplierXlsImportTests(SimpleTestCase):
     def test_load_suppliers_qb_supplier_header_csv(self) -> None:
         raw = (FIXTURES / "sample_suppliers_qb_export.csv").read_bytes()
         headers, rows = load_tabular_rows(raw, "suppliers.csv")
-        self.assertIn("Supplier", headers)
-        self.assertEqual(len(rows), 2)
         mapping = suppliers.suggested_mapping(headers)
+        self.assertIn("Supplier", headers)
+        self.assertEqual(len(rows), 3)
         self.assertEqual(mapping["display_name"], "Supplier")
         self.assertIsNone(mapping["first_name"])
         self.assertEqual(mapping["company_name"], "Company name")
@@ -386,9 +387,10 @@ class SupplierXlsImportTests(SimpleTestCase):
         assigned = [header for header in mapping.values() if header]
         self.assertEqual(len(assigned), len(set(assigned)))
 
+    @patch("core.import_services.suppliers._resolve_opening_equity_account")
     @patch("core.import_services.suppliers.Supplier.objects")
     @patch("core.import_services.suppliers.Currency.objects")
-    def test_preview_suppliers_qb_currency_labels(self, mock_currency, mock_supplier) -> None:
+    def test_preview_suppliers_qb_currency_labels(self, mock_currency, mock_supplier, _mock_equity) -> None:
         usd = SimpleNamespace(id=2, code="USD")
         egp = SimpleNamespace(id=1, code="EGP")
 
@@ -415,9 +417,9 @@ class SupplierXlsImportTests(SimpleTestCase):
         headers, rows = load_tabular_rows(raw, "suppliers.csv")
         mapping = suppliers.suggested_mapping(headers)
         preview = suppliers.preview_rows(rows, headers, mapping, {})
-        self.assertEqual(preview["summary"]["create"], 2)
+        self.assertEqual(preview["summary"]["create"], 3)
         self.assertEqual(preview["parsed_rows"][0]["currency_id"], 2)
-        self.assertEqual(preview["parsed_rows"][1]["email"], "billing@beta.com")
+        self.assertEqual(preview["parsed_rows"][1]["reference_balance"], "-5130.00")
 
     def test_load_suppliers_html_xls(self) -> None:
         raw = (FIXTURES / "sample_suppliers_qb_html.xls").read_bytes()
@@ -426,9 +428,10 @@ class SupplierXlsImportTests(SimpleTestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["Vendor"], "Acme Supplies")
 
+    @patch("core.import_services.suppliers._resolve_opening_equity_account")
     @patch("core.import_services.suppliers.Supplier.objects")
     @patch("core.import_services.suppliers.Currency.objects")
-    def test_preview_suppliers_html_xls(self, mock_currency, mock_supplier) -> None:
+    def test_preview_suppliers_html_xls(self, mock_currency, mock_supplier, _mock_equity) -> None:
         mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
         mock_supplier.filter.return_value.first.return_value = None
 
@@ -640,6 +643,158 @@ class RegisterCsvImportTests(SimpleTestCase):
         side, amount = account_history._resolve_amount_and_side(row, mapping)
         self.assertEqual(side, "debit")
         self.assertEqual(amount, Decimal("800"))
+
+
+from core.models import Bill
+
+
+class SupplierOpeningBalanceImportTests(SimpleTestCase):
+    def _commit_parsed_row(self, parsed_row: dict, options: dict | None = None) -> dict:
+        commit_fn = getattr(suppliers.commit_rows, "__wrapped__", suppliers.commit_rows)
+        return commit_fn(parsed_row, options or {"import_balances": True, "update_existing": True}, SimpleNamespace(id=1))
+
+    @patch("core.import_services.suppliers.BillCategoryLine.objects")
+    @patch("core.import_services.suppliers.Bill.objects")
+    @patch("core.import_services.suppliers.resolve_split_account")
+    @patch("core.import_services.suppliers.Currency.objects")
+    @patch("core.import_services.suppliers.Supplier.objects")
+    def test_commit_creates_opening_bill_from_open_balance(
+        self,
+        mock_supplier,
+        mock_currency,
+        mock_split,
+        mock_bill,
+        mock_line,
+    ) -> None:
+        equity = SimpleNamespace(id=5)
+        mock_split.return_value = (equity, None)
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_supplier.filter.return_value.first.return_value = None
+        supplier_obj = SimpleNamespace(
+            id=10,
+            currency_id=1,
+            street_address_1="",
+            street_address_2="",
+            city="",
+            province="",
+            postal_code="",
+            country="",
+        )
+        mock_supplier.create.return_value = supplier_obj
+        mock_bill.filter.return_value.first.return_value = None
+        created_bill = SimpleNamespace(id=99, category_lines=Mock(all=Mock(return_value=Mock(delete=Mock()))))
+        mock_bill.create.return_value = created_bill
+
+        parsed = [
+            {
+                "action": "create",
+                "display_name": "Beta Vendor",
+                "currency_id": 1,
+                "reference_balance": "-5130.00",
+                "is_active": True,
+                "errors": [],
+            }
+        ]
+        result = self._commit_parsed_row(parsed)
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(result["opening_bills"], 1)
+        mock_bill.create.assert_called_once()
+        create_kwargs = mock_bill.create.call_args.kwargs
+        self.assertEqual(create_kwargs["bill_no"], suppliers.OPENING_BILL_NO)
+        self.assertEqual(create_kwargs["total"], Decimal("-5130.00"))
+        self.assertEqual(create_kwargs["balance_due"], Decimal("-5130.00"))
+        mock_line.create.assert_called_once()
+
+    @patch("core.import_services.suppliers.BillCategoryLine.objects")
+    @patch("core.import_services.suppliers.Bill.objects")
+    @patch("core.import_services.suppliers.Currency.objects")
+    @patch("core.import_services.suppliers.Supplier.objects")
+    def test_commit_skips_opening_bill_when_import_balances_false(
+        self,
+        mock_supplier,
+        mock_currency,
+        mock_bill,
+        _mock_line,
+    ) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_supplier.filter.return_value.first.return_value = None
+        mock_supplier.create.return_value = SimpleNamespace(id=10, currency_id=1)
+
+        parsed = [
+            {
+                "action": "create",
+                "display_name": "Beta Vendor",
+                "currency_id": 1,
+                "reference_balance": "1500.00",
+                "is_active": True,
+                "errors": [],
+            }
+        ]
+        result = self._commit_parsed_row(parsed, {"import_balances": False, "update_existing": True})
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(result["opening_bills"], 0)
+        mock_bill.create.assert_not_called()
+        mock_bill.filter.assert_not_called()
+
+    @patch("core.import_services.suppliers.BillCategoryLine.objects")
+    @patch("core.import_services.suppliers.Bill.objects")
+    @patch("core.import_services.suppliers.resolve_split_account")
+    @patch("core.import_services.suppliers.Currency.objects")
+    @patch("core.import_services.suppliers.Supplier.objects")
+    def test_commit_updates_existing_opening_bill_on_reimport(
+        self,
+        mock_supplier,
+        mock_currency,
+        mock_split,
+        mock_bill,
+        mock_line,
+    ) -> None:
+        equity = SimpleNamespace(id=5)
+        mock_split.return_value = (equity, None)
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        existing_supplier = SimpleNamespace(
+            id=10,
+            currency_id=1,
+            street_address_1="",
+            street_address_2="",
+            city="",
+            province="",
+            postal_code="",
+            country="",
+            save=Mock(),
+        )
+        mock_supplier.filter.return_value.first.return_value = existing_supplier
+        existing_bill = SimpleNamespace(
+            id=99,
+            currency_id=1,
+            subtotal=Decimal("1500.00"),
+            tax_total=Decimal("0"),
+            total=Decimal("1500.00"),
+            balance_due=Decimal("1500.00"),
+            status=Bill.STATUS_OPEN,
+            category_lines=Mock(all=Mock(return_value=Mock(delete=Mock()))),
+            save=Mock(),
+        )
+        mock_bill.filter.return_value.first.return_value = existing_bill
+
+        parsed = [
+            {
+                "action": "update",
+                "display_name": "Al Moudira Hotel",
+                "currency_id": 1,
+                "reference_balance": "2000.00",
+                "is_active": True,
+                "errors": [],
+            }
+        ]
+        result = self._commit_parsed_row(parsed)
+        self.assertEqual(result["updated"], 1)
+        self.assertEqual(result["opening_bills"], 1)
+        mock_bill.create.assert_not_called()
+        existing_bill.save.assert_called_once()
+        self.assertEqual(existing_bill.total, Decimal("2000.00"))
+        self.assertEqual(existing_bill.balance_due, Decimal("2000.00"))
+        mock_line.create.assert_called_once()
 
 
 @override_settings(

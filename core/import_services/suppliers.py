@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from django.db import transaction
 
+from core.accounting_docs_services import build_supplier_mailing_address
+from core.import_services.account_resolve import resolve_split_account
 from core.import_services.base import (
     build_suggested_mapping,
     parse_bool_yes,
@@ -15,9 +19,12 @@ from core.import_services.base import (
     row_value,
     summarize_preview_rows,
 )
-from core.models import Currency, Supplier
+from core.models import Bill, BillCategoryLine, Currency, Supplier
 
 ENTITY = "suppliers"
+OPENING_BILL_NO = "QB-OPEN-BAL"
+OPENING_BILL_MEMO = "QuickBooks vendor open balance import"
+_TWO = Decimal("0.01")
 
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "display_name": ("vendor", "display name", "supplier"),
@@ -58,7 +65,7 @@ SYSTEM_FIELDS = [
     {"key": "phone", "label": "Phone", "required": False},
     {"key": "mobile", "label": "Mobile", "required": False},
     {"key": "currency", "label": "Currency", "required": False},
-    {"key": "open_balance", "label": "Open balance (reference)", "required": False},
+    {"key": "open_balance", "label": "Open balance", "required": False},
 ]
 
 _PREVIEW_TEXT_FIELDS = (
@@ -87,6 +94,10 @@ def suggested_mapping(headers: list[str]) -> dict[str, str | None]:
     return build_suggested_mapping(headers, FIELD_ALIASES)
 
 
+def _quantize(value: Decimal) -> Decimal:
+    return value.quantize(_TWO, rounding=ROUND_HALF_UP)
+
+
 def _default_currency_id() -> int:
     cur = Currency.objects.filter(code__iexact="EGP", is_active=True).first()
     if not cur:
@@ -105,6 +116,80 @@ def _resolve_currency(raw: str) -> tuple[int | None, list[str]]:
     if not cur:
         return None, [f"Unknown currency '{raw_in or code}'."]
     return cur.id, []
+
+
+def _resolve_opening_equity_account():
+    account, _ = resolve_split_account("Opening balance equity")
+    if account:
+        return account
+    from core.models import BankAccount
+
+    return BankAccount.objects.filter(name__icontains="opening balance equity").first()
+
+
+def _upsert_opening_balance_bill(
+    supplier: Supplier,
+    balance: Decimal | None,
+    user,
+    *,
+    import_balances: bool,
+) -> None:
+    """Create or update idempotent opening AP bill from QuickBooks vendor open balance."""
+    if not import_balances or balance is None:
+        return
+
+    bal = _quantize(balance)
+    existing_bill = Bill.objects.filter(supplier_id=supplier.id, bill_no=OPENING_BILL_NO).first()
+
+    if bal == 0:
+        if existing_bill:
+            existing_bill.subtotal = Decimal("0")
+            existing_bill.tax_total = Decimal("0")
+            existing_bill.total = Decimal("0")
+            existing_bill.balance_due = Decimal("0")
+            existing_bill.status = Bill.STATUS_PAID
+            existing_bill.save(update_fields=["subtotal", "tax_total", "total", "balance_due", "status"])
+            existing_bill.category_lines.all().delete()
+        return
+
+    equity = _resolve_opening_equity_account()
+    line_amount = _quantize(abs(bal))
+    signed_line = -line_amount if bal < 0 else line_amount
+
+    if existing_bill:
+        bill = existing_bill
+        bill.currency_id = supplier.currency_id
+        bill.memo = OPENING_BILL_MEMO
+        bill.subtotal = signed_line
+        bill.tax_total = Decimal("0")
+        bill.total = bal
+        bill.balance_due = bal
+        bill.status = Bill.STATUS_OPEN
+        bill.save()
+        bill.category_lines.all().delete()
+    else:
+        bill = Bill.objects.create(
+            supplier=supplier,
+            bill_no=OPENING_BILL_NO,
+            bill_date=date.today(),
+            currency_id=supplier.currency_id,
+            mailing_address=build_supplier_mailing_address(supplier),
+            memo=OPENING_BILL_MEMO,
+            status=Bill.STATUS_OPEN,
+            subtotal=signed_line,
+            tax_total=Decimal("0"),
+            total=bal,
+            balance_due=bal,
+            created_by=user,
+        )
+
+    BillCategoryLine.objects.create(
+        bill=bill,
+        chart_account=equity,
+        description="Opening balance",
+        amount=signed_line,
+        sort_order=0,
+    )
 
 
 def _is_supplier_footer_row(row: dict[str, str], mapping: dict[str, str | None]) -> bool:
@@ -127,6 +212,8 @@ def preview_rows(
     options: dict[str, Any],
 ) -> dict[str, Any]:
     update_existing = options.get("update_existing", True) is not False
+    import_balances = options.get("import_balances", True) is not False
+    equity_missing = import_balances and _resolve_opening_equity_account() is None
     preview: list[dict[str, Any]] = []
 
     for idx, row in enumerate(rows, start=1):
@@ -141,6 +228,9 @@ def preview_rows(
         action = "update" if existing and update_existing else ("skip" if existing else "create")
         ref_balance = parse_decimal(row_value(row, mapping, "open_balance"))
         errors = list(currency_errors)
+        warnings: list[str] = []
+        if import_balances and ref_balance is not None and ref_balance != 0 and equity_missing:
+            warnings.append("Opening balance equity account not found; import opening bill without split.")
         fields = _extract_row_fields(row, mapping)
         preview.append(
             {
@@ -152,7 +242,7 @@ def preview_rows(
                 "reference_balance": str(ref_balance) if ref_balance is not None else "",
                 "is_active": not inactive,
                 "errors": errors,
-                "warnings": [],
+                "warnings": warnings,
             }
         )
 
@@ -171,8 +261,9 @@ def preview_rows(
 @transaction.atomic
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
     update_existing = options.get("update_existing", True) is not False
+    import_balances = options.get("import_balances", True) is not False
     default_currency_id = _default_currency_id()
-    created = updated = skipped = errors = 0
+    created = updated = skipped = errors = opening_bills = 0
     error_rows: list[dict[str, Any]] = []
 
     for row in parsed_rows:
@@ -210,10 +301,18 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             for key, val in payload.items():
                 setattr(existing, key, val)
             existing.save()
+            supplier_obj = existing
             updated += 1
         else:
-            Supplier.objects.create(created_by=user, **payload)
+            supplier_obj = Supplier.objects.create(created_by=user, **payload)
             created += 1
+
+        ref_balance = parse_decimal(str(row.get("reference_balance") or ""))
+        if import_balances and ref_balance is not None and ref_balance != 0:
+            _upsert_opening_balance_bill(supplier_obj, ref_balance, user, import_balances=True)
+            opening_bills += 1
+        elif import_balances and ref_balance is not None and ref_balance == 0:
+            _upsert_opening_balance_bill(supplier_obj, ref_balance, user, import_balances=True)
 
     return {
         "entity": ENTITY,
@@ -221,6 +320,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         "updated": updated,
         "skipped": skipped,
         "errors": errors,
+        "opening_bills": opening_bills,
         "error_rows": preview_slice(error_rows, 100),
     }
 

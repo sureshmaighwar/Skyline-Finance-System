@@ -937,6 +937,74 @@ def pay_bills_summary(*, supplier_id: int | None = None) -> dict[str, Any]:
     }
 
 
+def _rollup_amounts_to_egp(totals: dict[str, Decimal]) -> Decimal:
+    """Convert per-currency totals to EGP using configured rates."""
+    rolled = Decimal("0")
+    for code, amount in totals.items():
+        cur = Currency.objects.filter(code__iexact=code, is_active=True).first()
+        rate = Decimal(str(cur.conversion_rate_to_egp)) if cur else Decimal("1")
+        rolled += _quantize(amount * rate)
+    return _quantize(rolled)
+
+
+def _aggregate_money_by_currency(qs, *, amount_field: str = "balance_due") -> dict[str, Any]:
+    totals: dict[str, Decimal] = {}
+    count = 0
+    for row in qs.select_related("currency"):
+        count += 1
+        code = row.currency.code if row.currency_id else "EGP"
+        value = _quantize(Decimal(str(getattr(row, amount_field) or "0")))
+        totals[code] = totals.get(code, Decimal("0")) + value
+    return {
+        "by_currency": {code: str(amt) for code, amt in sorted(totals.items())},
+        "count": count,
+        "egp_total": str(_rollup_amounts_to_egp(totals)),
+    }
+
+
+def suppliers_dashboard_summary() -> dict[str, Any]:
+    """QuickBooks-style supplier hub totals (365-day unpaid, 30-day paid)."""
+    today = date.today()
+    cutoff_365 = today - timedelta(days=365)
+    cutoff_30 = today - timedelta(days=30)
+
+    open_base = Bill.objects.filter(
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        bill_date__gte=cutoff_365,
+    )
+    overdue_qs = open_base.filter(due_date__lt=today, balance_due__gt=0)
+    open_bills_qs = open_base.filter(Q(due_date__isnull=True) | Q(due_date__gte=today) | Q(balance_due__lt=0)).exclude(
+        balance_due=0
+    )
+
+    paid_qs = BillPayment.objects.filter(payment_date__gte=cutoff_30).select_related("currency")
+    paid_totals: dict[str, Decimal] = {}
+    paid_count = 0
+    for payment in paid_qs:
+        paid_count += 1
+        code = payment.currency.code if payment.currency_id else "EGP"
+        amt = _quantize(Decimal(str(payment.total_amount or "0")))
+        paid_totals[code] = paid_totals.get(code, Decimal("0")) + amt
+
+    return {
+        "unbilled": {
+            "by_currency": {},
+            "count": 0,
+            "egp_total": "0.00",
+            "label": "0 purchase orders",
+        },
+        "unpaid": {
+            "overdue": _aggregate_money_by_currency(overdue_qs),
+            "open_bills": _aggregate_money_by_currency(open_bills_qs),
+        },
+        "paid_last_30": {
+            "by_currency": {code: str(amt) for code, amt in sorted(paid_totals.items())},
+            "count": paid_count,
+            "egp_total": str(_rollup_amounts_to_egp(paid_totals)),
+        },
+    }
+
+
 @transaction.atomic
 def create_bill_payment(payload: dict[str, Any], user) -> dict[str, Any]:
     payment_account = BankAccount.objects.get(pk=payload["payment_account_id"])

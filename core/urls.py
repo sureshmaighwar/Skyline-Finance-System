@@ -98,6 +98,7 @@ urlpatterns = [
     path("transfers/", accounting_docs_views.BankTransferListCreateView.as_view()),
     path("transfers/<int:transfer_id>/", accounting_docs_views.BankTransferDetailView.as_view()),
     path("suppliers/", accounting_docs_views.SupplierListCreateView.as_view()),
+    path("suppliers/summary/", accounting_docs_views.SupplierSummaryView.as_view()),
     path("suppliers/dropdown/", accounting_docs_views.SupplierDropdownView.as_view()),
     path("suppliers/export.csv", accounting_docs_views.SupplierExportCsvView.as_view()),
     path("suppliers/<int:supplier_id>/", accounting_docs_views.SupplierDetailView.as_view()),

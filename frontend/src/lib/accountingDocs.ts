@@ -86,6 +86,22 @@ export type SupplierListRow = {
   is_active: boolean;
 };
 
+export type SuppliersSummaryBucket = {
+  by_currency: Record<string, string>;
+  count: number;
+  egp_total: string;
+  label?: string;
+};
+
+export type SuppliersSummary = {
+  unbilled: SuppliersSummaryBucket;
+  unpaid: {
+    overdue: SuppliersSummaryBucket;
+    open_bills: SuppliersSummaryBucket;
+  };
+  paid_last_30: SuppliersSummaryBucket;
+};
+
 export type SupplierDetail = {
   id: number;
   currency_id: number;
@@ -248,6 +264,10 @@ export async function deleteTransfer(id: number) {
 
 export async function fetchSuppliers(params: Record<string, string | number | undefined>) {
   return apiData<Paginated<SupplierListRow>>(await api.get(`/api/suppliers/${qs(params)}`));
+}
+
+export async function fetchSuppliersSummary() {
+  return apiData<SuppliersSummary>(await api.get("/api/suppliers/summary/"));
 }
 
 export async function fetchSupplier(id: number) {

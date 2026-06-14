@@ -4,11 +4,13 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbSuppliersSummaryBanner } from "../components/accounting/qb/QbSuppliersSummaryBanner";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
-import { deleteSupplier, exportSuppliersCsv, fetchSuppliers, type SupplierListRow } from "../lib/accountingDocs";
+import { deleteSupplier, exportSuppliersCsv, fetchSuppliers, fetchSuppliersSummary, type SupplierListRow } from "../lib/accountingDocs";
+import { formatExpenseMoney } from "../lib/expenses";
 import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -38,11 +40,17 @@ export default function SuppliersPage() {
     placeholderData: keepPreviousData,
   });
 
+  const summaryQuery = useQuery({
+    queryKey: ["suppliers-summary"],
+    queryFn: fetchSuppliersSummary,
+  });
+
   const deleteMutation = useMutation({
     mutationFn: deleteSupplier,
     onSuccess: () => {
       toast.success("Supplier deleted.");
       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Delete failed."),
   });
@@ -68,6 +76,7 @@ export default function SuppliersPage() {
           </button>
         }
       >
+        <QbSuppliersSummaryBanner summary={summaryQuery.data} isLoading={summaryQuery.isLoading} />
         <QbCard className="overflow-hidden">
           <QbDocumentListShell
             colSpan={7}
@@ -115,7 +124,10 @@ export default function SuppliersPage() {
                 <div className="qb-list-toolbar-actions">
                   <ImportToolbarButton
                     entity="suppliers"
-                    onComplete={() => void queryClient.invalidateQueries({ queryKey: ["suppliers"] })}
+                    onComplete={() => {
+                      void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+                      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
+                    }}
                   />
                   <button
                     type="button"
@@ -149,7 +161,9 @@ export default function SuppliersPage() {
                     <td className="px-4 py-3">{row.currency_code}</td>
                     <td className="px-4 py-3">{row.email || "—"}</td>
                     <td className="px-4 py-3">{row.phone || "—"}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{row.open_balance}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatExpenseMoney(row.open_balance, row.currency_code || "EGP")}
+                    </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <button type="button" className="mr-2 text-sky-600 text-xs font-semibold" onClick={() => navigate(`/dashboard/accounting-team/suppliers/${row.id}`)}>
                         Edit

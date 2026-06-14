@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
 
 from core.accounting_docs_services import (
     build_supplier_mailing_address,
     compute_bill_totals,
+    suppliers_dashboard_summary,
     validate_je_balanced,
 )
 from core.models import Bill
@@ -73,3 +75,41 @@ class SupplierMailingAddressTests(SimpleTestCase):
         self.assertIn("Suite 4", address)
         self.assertIn("Cairo", address)
         self.assertIn("Egypt", address)
+
+
+class SuppliersDashboardSummaryTests(SimpleTestCase):
+    @patch("core.accounting_docs_services.Currency.objects")
+    @patch("core.accounting_docs_services.BillPayment.objects")
+    @patch("core.accounting_docs_services._aggregate_money_by_currency")
+    @patch("core.accounting_docs_services.Bill.objects")
+    def test_suppliers_dashboard_summary(self, mock_bill, mock_agg, mock_payment, mock_currency) -> None:
+        overdue_qs = Mock()
+        open_bills_qs = Mock()
+        open_base = Mock()
+        filter_chain = Mock()
+        filter_chain.exclude.return_value = open_bills_qs
+        open_base.filter.side_effect = [overdue_qs, filter_chain]
+        mock_bill.filter.return_value = open_base
+
+        mock_agg.side_effect = [
+            {"by_currency": {"USD": "100.00"}, "count": 1, "egp_total": "5000.00"},
+            {"by_currency": {"EGP": "250.00"}, "count": 2, "egp_total": "250.00"},
+        ]
+
+        egp = SimpleNamespace(code="EGP", conversion_rate_to_egp=Decimal("1"))
+        mock_currency.filter.return_value.first.return_value = egp
+        mock_payment.filter.return_value.select_related.return_value = [
+            SimpleNamespace(currency_id=1, currency=egp, total_amount=Decimal("75.00")),
+        ]
+
+        result = suppliers_dashboard_summary()
+
+        self.assertEqual(result["unbilled"]["count"], 0)
+        self.assertEqual(result["unpaid"]["overdue"]["count"], 1)
+        self.assertEqual(result["unpaid"]["overdue"]["by_currency"]["USD"], "100.00")
+        self.assertEqual(result["unpaid"]["open_bills"]["count"], 2)
+        self.assertEqual(result["unpaid"]["open_bills"]["by_currency"]["EGP"], "250.00")
+        self.assertEqual(result["paid_last_30"]["count"], 1)
+        self.assertEqual(result["paid_last_30"]["by_currency"]["EGP"], "75.00")
+        mock_agg.assert_any_call(overdue_qs)
+        mock_agg.assert_any_call(open_bills_qs)

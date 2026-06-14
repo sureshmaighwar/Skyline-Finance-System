@@ -82,7 +82,9 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
    **Date filter:** The register defaults to the last 12 months. After import, clear the date range or widen it to see older transactions.
 
 3. **Suppliers**  
-   QuickBooks → **Expenses** → **Suppliers** → **Export**
+   QuickBooks → **Expenses** → **Suppliers** → **Export**  
+   Check **Import Open Balance as opening bills** to persist QuickBooks vendor balances (positive = amount owed; negative = vendor credit). Each supplier gets one idempotent bill `QB-OPEN-BAL`.  
+   **If suppliers were imported before this option existed**, re-import the same file with **Update existing** + **Import Open Balance as opening bills** checked — master data updates and opening bills are created/updated.
 
 4. **Expenses / Bills / Transfers**  
    Use transaction-list or module-specific exports with Date, accounts, payee/vendor, and Amount columns matching the Skyline template.
@@ -111,6 +113,8 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | **`line contains NUL`** on Suppliers `.xls` preview | Binary XLS parsed as CSV during export detection | Fixed server-side; redeploy and re-upload QuickBooks **Suppliers** export |
 | QuickBooks `.xls` is HTML table (common export) | xlrd cannot read HTML-as-XLS | Server parses HTML table automatically; CSV also works |
 | Map step shows **Detected: unknown**, all Not mapped | QB uses **Supplier** header, not Vendor | Redeploy fix; headers auto-map (Supplier → Display name, etc.) |
+| All supplier **Open balance** values show **0.00** after import | First import saved contacts only; balances need opening bills | Re-import with **Update existing** + **Import Open Balance as opening bills** |
+| Preview warns opening balance equity account missing | No Opening balance equity chart account | Import COA first; bill still created (split may be blank until equity account exists) |
 
 **Note (English / Urdu):** Account List sirf accounts import karta hai; balances/transactions ke liye Account History **dusre step** mein import karein.
 
@@ -168,7 +172,7 @@ Example: `11107 Units Rental Revenues - rawdata.csv` (~351 Payment + Expense row
 | `Vendor` / display name | `display_name` (upsert key) |
 | `Company` | `company_name` |
 | Contact / address columns | Matching `Supplier` fields |
-| `Open Balance` | Preview reference only |
+| `Open Balance` | Creates idempotent opening AP bill (`QB-OPEN-BAL`) when **Import Open Balance as opening bills** is checked; supplier list `open_balance` = sum of open bills |
 
 ## Options (preview confirm step)
 
@@ -176,6 +180,7 @@ Example: `11107 Units Rental Revenues - rawdata.csv` (~351 Payment + Expense row
 - **Skip duplicates** — account history register lines.
 - **Import inactive/deleted rows** — include QB `Deleted=Yes` COA rows.
 - **Import Total balance as opening balance** — Chart of Accounts only.
+- **Import Open Balance as opening bills** — Suppliers only; creates/updates one `QB-OPEN-BAL` bill per vendor from the QuickBooks Open Balance column (supports negative vendor credits).
 
 Account History preview shows a **Missing accounts** panel when section names are not in the chart of accounts, and an **Errors only** filter (same as COA import).
 

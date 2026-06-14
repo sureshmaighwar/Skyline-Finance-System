@@ -189,6 +189,13 @@ class SupplierListCreateView(APIView):
         return ok(row, message="Supplier created.", status=201)
 
 
+class SupplierSummaryView(SearchReadMixin, APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request) -> Response:
+        return ok(docs.suppliers_dashboard_summary())
+
+
 class SupplierDropdownView(SearchReadMixin, APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
 

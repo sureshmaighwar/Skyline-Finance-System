@@ -230,3 +230,11 @@ Short, sequence-based log of commands used on this codebase.
 [114] cd frontend && npx tsc --noEmit — verify BankRegisterTable ending balance props compile.
 
 [115] `python manage.py test core.tests.test_import_services -v 1` — Suppliers XLS NUL fix, HTML-.xls fallback, QB vendor column mapping.
+
+[116] `.venv\Scripts\python.exe manage.py test core.tests.test_import_services -v 1` — import preview file cache + Supplier column mapping dedup tests.
+
+[117] `cd frontend; npx tsc --noEmit` — verify BulkImportModal fileBytes cache compiles.
+
+[118] `.venv\Scripts\python.exe manage.py test core.tests.test_import_services core.tests.test_accounting_docs -v 1` — supplier opening balance import + dashboard summary tests.
+
+[119] `cd frontend; npx tsc --noEmit` — verify QbSuppliersSummaryBanner and supplier import_balances UI compile.

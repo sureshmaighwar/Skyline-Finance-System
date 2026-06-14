@@ -419,6 +419,16 @@ export function BulkImportModal({
                   Import Total balance as opening balance
                 </label>
               ) : null}
+              {entity === "suppliers" ? (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={options.import_balances !== false}
+                    onChange={(event) => setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))}
+                  />
+                  Import Open Balance as opening bills
+                </label>
+              ) : null}
             </div>
             {errorRowCount > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
