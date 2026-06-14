@@ -108,6 +108,8 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | Balance column looks wrong on page 1 | Old sort showed oldest rows first with partial running balance | Register defaults to **newest first**; Balance is computed across all rows; **Ending Balance** banner matches top row |
 | `Bank account not found: 11101 Cash on hand EGP` | Account label not matched (fixed in resolver) | Re-import COA so code `11101` exists; Account History matches `CODE NAME` labels |
 | Invalid date on every XLS row | Excel serial dates not parsed | Server formats XLS date cells as `YYYY-MM-DD` automatically |
+| **`line contains NUL`** on Suppliers `.xls` preview | Binary XLS parsed as CSV during export detection | Fixed server-side; redeploy and re-upload QuickBooks **Suppliers** export |
+| QuickBooks `.xls` is HTML table (common export) | xlrd cannot read HTML-as-XLS | Server parses HTML table automatically; CSV also works |
 
 **Note (English / Urdu):** Account List sirf accounts import karta hai; balances/transactions ke liye Account History **dusre step** mein import karein.
 

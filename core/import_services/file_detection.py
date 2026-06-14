@@ -52,16 +52,37 @@ def _header_set(headers: list[str]) -> set[str]:
     return {normalize_header(h) for h in headers if (h or "").strip()}
 
 
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0"
+
+
+def _is_binary_spreadsheet(file_bytes: bytes) -> bool:
+    """True for binary BIFF/OLE spreadsheets (must not be parsed as CSV text)."""
+    if not file_bytes:
+        return False
+    if file_bytes.startswith(_OLE_MAGIC):
+        return True
+    return b"\x00" in file_bytes[:512]
+
+
 def _read_title_hints(file_bytes: bytes) -> list[str]:
+    if _is_binary_spreadsheet(file_bytes):
+        return []
     text = file_bytes.decode("utf-8-sig", errors="replace")
     hints: list[str] = []
-    for row in csv.reader(io.StringIO(text)):
-        cells = [(cell or "").strip() for cell in row if (cell or "").strip()]
-        if not cells:
-            continue
-        hints.extend(cells)
-        if len(hints) >= 6:
-            break
+    try:
+        reader = csv.reader(io.StringIO(text))
+    except csv.Error:
+        return []
+    try:
+        for row in reader:
+            cells = [(cell or "").strip() for cell in row if (cell or "").strip()]
+            if not cells:
+                continue
+            hints.extend(cells)
+            if len(hints) >= 6:
+                break
+    except csv.Error:
+        return []
     return hints
 
 

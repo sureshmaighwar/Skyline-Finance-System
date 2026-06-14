@@ -23,17 +23,28 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "company_name": ("company", "company name"),
     "first_name": ("first name",),
     "last_name": ("last name",),
-    "email": ("email", "e-mail", "email address"),
-    "phone": ("phone", "telephone", "phone number", "main phone"),
-    "mobile": ("mobile", "cell", "mobile phone"),
+    "email": ("email", "e-mail", "email address", "main email", "primary email"),
+    "phone": ("phone", "telephone", "phone number", "main phone", "work phone"),
+    "mobile": ("mobile", "cell", "mobile phone", "alt phone", "alternate phone"),
+    "fax": ("fax", "fax number"),
+    "website": ("website", "web site", "web address"),
     "currency": ("currency",),
-    "street_address_1": ("billing address street", "billing address line 1", "address", "street"),
+    "street_address_1": (
+        "billing address street",
+        "billing address line 1",
+        "bill from 1",
+        "address",
+        "street",
+    ),
+    "street_address_2": ("billing address line 2", "bill from 2"),
     "city": ("billing address city", "city"),
     "province": ("billing address state", "state", "province"),
     "postal_code": ("billing address zip", "zip", "postal code"),
     "country": ("billing address country", "country"),
     "open_balance": ("open balance", "balance"),
-    "is_active": ("active", "inactive"),
+    "business_id_no": ("tax id", "tax id no", "business id", "business id no"),
+    "account_no": ("account no", "account number"),
+    "is_active": ("active", "inactive", "active status"),
 }
 
 SYSTEM_FIELDS = [
@@ -47,6 +58,27 @@ SYSTEM_FIELDS = [
     {"key": "currency", "label": "Currency", "required": False},
     {"key": "open_balance", "label": "Open balance (reference)", "required": False},
 ]
+
+_PREVIEW_TEXT_FIELDS = (
+    "company_name",
+    "first_name",
+    "last_name",
+    "email",
+    "phone",
+    "mobile",
+    "fax",
+    "website",
+    "street_address_1",
+    "street_address_2",
+    "city",
+    "province",
+    "postal_code",
+    "country",
+    "business_id_no",
+    "account_no",
+)
+
+_COMMIT_TEXT_FIELDS = _PREVIEW_TEXT_FIELDS
 
 
 def suggested_mapping(headers: list[str]) -> dict[str, str | None]:
@@ -70,6 +102,19 @@ def _resolve_currency(raw: str) -> tuple[int | None, list[str]]:
     return cur.id, []
 
 
+def _is_supplier_footer_row(row: dict[str, str], mapping: dict[str, str | None]) -> bool:
+    display_name = row_value(row, mapping, "display_name")
+    if display_name:
+        return False
+    first_header = next(iter(row.keys()), "")
+    first_val = (row.get(first_header) or "").strip().upper()
+    return first_val in {"TOTAL", "STARTING BALANCE", "ENDING BALANCE"}
+
+
+def _extract_row_fields(row: dict[str, str], mapping: dict[str, str | None]) -> dict[str, str]:
+    return {field: row_value(row, mapping, field) for field in _PREVIEW_TEXT_FIELDS}
+
+
 def preview_rows(
     rows: list[dict[str, str]],
     headers: list[str],
@@ -80,6 +125,8 @@ def preview_rows(
     preview: list[dict[str, Any]] = []
 
     for idx, row in enumerate(rows, start=1):
+        if _is_supplier_footer_row(row, mapping):
+            continue
         display_name = row_value(row, mapping, "display_name")
         if not display_name:
             continue
@@ -89,14 +136,13 @@ def preview_rows(
         action = "update" if existing and update_existing else ("skip" if existing else "create")
         ref_balance = parse_decimal(row_value(row, mapping, "open_balance"))
         errors = list(currency_errors)
+        fields = _extract_row_fields(row, mapping)
         preview.append(
             {
                 "row": idx,
                 "action": "error" if errors else action,
                 "display_name": display_name,
-                "company_name": row_value(row, mapping, "company_name"),
-                "email": row_value(row, mapping, "email"),
-                "phone": row_value(row, mapping, "phone"),
+                **fields,
                 "currency_id": currency_id,
                 "reference_balance": str(ref_balance) if ref_balance is not None else "",
                 "is_active": not inactive,
@@ -138,18 +184,23 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             skipped += 1
             continue
 
-        payload = {
+        payload: dict[str, Any] = {
             "display_name": display_name[:255],
-            "company_name": (row.get("company_name") or "")[:255],
-            "first_name": row.get("first_name", "")[:100] if row.get("first_name") else "",
-            "last_name": row.get("last_name", "")[:100] if row.get("last_name") else "",
-            "email": (row.get("email") or "")[:254],
-            "phone": (row.get("phone") or "")[:50],
-            "mobile": (row.get("mobile") or "")[:50],
             "currency_id": row.get("currency_id") or default_currency_id,
             "is_active": row.get("is_active", True),
             "updated_by": user,
         }
+        for field in _COMMIT_TEXT_FIELDS:
+            val = row.get(field) or ""
+            max_len = 255 if field in {"company_name", "street_address_1", "street_address_2"} else 100
+            if field in {"email"}:
+                max_len = 254
+            elif field in {"phone", "mobile", "fax"}:
+                max_len = 50
+            elif field in {"postal_code"}:
+                max_len = 20
+            payload[field] = str(val)[:max_len]
+
         if existing:
             for key, val in payload.items():
                 setattr(existing, key, val)

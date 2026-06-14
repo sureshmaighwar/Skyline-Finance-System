@@ -17,6 +17,7 @@ from core.import_services.file_detection import (
     analyze_export_match,
     detect_export_type,
 )
+from core.import_services.file_detection import _read_title_hints
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "imports"
 
@@ -350,6 +351,43 @@ class SupplierPreviewTests(SimpleTestCase):
         preview = suppliers.preview_rows(rows, headers, mapping, {})
         self.assertEqual(preview["summary"]["create"], 2)
         self.assertEqual(preview["parsed_rows"][0]["display_name"], "Acme Supplies")
+
+
+class SupplierXlsImportTests(SimpleTestCase):
+    def test_read_title_hints_skips_binary_xls(self) -> None:
+        binary = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 200
+        self.assertEqual(_read_title_hints(binary), [])
+
+    def test_analyze_export_match_binary_xls_no_crash(self) -> None:
+        binary = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 200
+        headers = ["Vendor", "Company", "Email", "Currency", "Open Balance"]
+        info = analyze_export_match(selected_entity="suppliers", headers=headers, file_bytes=binary)
+        self.assertFalse(info["export_mismatch"])
+        self.assertEqual(info["detected_export_type"], "suppliers")
+
+    def test_load_suppliers_html_xls(self) -> None:
+        raw = (FIXTURES / "sample_suppliers_qb_html.xls").read_bytes()
+        headers, rows = load_tabular_rows(raw, "suppliers.xls")
+        self.assertIn("Vendor", headers)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["Vendor"], "Acme Supplies")
+
+    @patch("core.import_services.suppliers.Supplier.objects")
+    @patch("core.import_services.suppliers.Currency.objects")
+    def test_preview_suppliers_html_xls(self, mock_currency, mock_supplier) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_supplier.filter.return_value.first.return_value = None
+
+        raw = (FIXTURES / "sample_suppliers_qb_html.xls").read_bytes()
+        headers, rows = load_tabular_rows(raw, "suppliers.xls")
+        mapping = suppliers.suggested_mapping(headers)
+        preview = suppliers.preview_rows(rows, headers, mapping, {})
+        self.assertEqual(preview["summary"]["create"], 2)
+        first = preview["parsed_rows"][0]
+        self.assertEqual(first["display_name"], "Acme Supplies")
+        self.assertEqual(first["email"], "john@acme.com")
+        self.assertEqual(first["phone"], "+201001112233")
+        self.assertEqual(first["first_name"], "John")
 
 
 class AccountHistoryBalanceTests(SimpleTestCase):

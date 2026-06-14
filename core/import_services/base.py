@@ -7,6 +7,7 @@ import io
 import re
 import uuid
 from decimal import Decimal, InvalidOperation
+from html.parser import HTMLParser
 from typing import Any
 
 from django.core.cache import cache
@@ -169,18 +170,67 @@ def _format_xls_cell(sheet, row_idx: int, col_idx: int) -> str:
     return str(cell.value).strip()
 
 
-def _load_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
-    try:
-        import xlrd
-    except ImportError as exc:
-        raise ValueError("XLS import requires xlrd on the server.") from exc
-    book = xlrd.open_workbook(file_contents=file_bytes)
-    sheet = book.sheet_by_index(0)
-    raw_rows: list[list[str]] = []
-    for r in range(sheet.nrows):
-        row = [_format_xls_cell(sheet, r, c) for c in range(sheet.ncols)]
-        if any(row):
-            raw_rows.append(row)
+class _HtmlTableParser(HTMLParser):
+    """Extract the first HTML table from QuickBooks HTML-as-XLS exports."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._in_table = False
+        self._in_row = False
+        self._in_cell = False
+        self._cell_parts: list[str] = []
+        self._current_row: list[str] = []
+        self.rows: list[list[str]] = []
+        self._table_done = False
+
+    def handle_starttag(self, tag: str, attrs) -> None:  # type: ignore[no-untyped-def]
+        if self._table_done:
+            return
+        if tag == "table" and not self._in_table:
+            self._in_table = True
+        elif tag == "tr" and self._in_table:
+            self._in_row = True
+            self._current_row = []
+        elif tag in {"td", "th"} and self._in_row:
+            self._in_cell = True
+            self._cell_parts = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._table_done:
+            return
+        if tag in {"td", "th"} and self._in_cell:
+            self._in_cell = False
+            self._current_row.append("".join(self._cell_parts).strip())
+        elif tag == "tr" and self._in_row:
+            self._in_row = False
+            if any(cell.strip() for cell in self._current_row):
+                self.rows.append(self._current_row)
+        elif tag == "table" and self._in_table:
+            self._in_table = False
+            self._table_done = True
+
+    def handle_data(self, data: str) -> None:
+        if self._in_cell:
+            self._cell_parts.append(data)
+
+
+def _looks_like_html_spreadsheet(file_bytes: bytes) -> bool:
+    sample = file_bytes[:4096].decode("utf-8-sig", errors="ignore").strip().lower()
+    return sample.startswith("<html") or sample.startswith("<?xml") or "<table" in sample
+
+
+def _load_html_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+    """Parse QuickBooks HTML table saved with .xls extension."""
+    text = file_bytes.decode("utf-8-sig", errors="replace")
+    parser = _HtmlTableParser()
+    parser.feed(text)
+    raw_rows = [[cell.strip() for cell in row] for row in parser.rows if any(cell.strip() for cell in row)]
+    if not raw_rows:
+        raise ValueError("Could not parse HTML table from XLS file.")
+    return _build_tabular_from_raw_rows(raw_rows)
+
+
+def _build_tabular_from_raw_rows(raw_rows: list[list[str]]) -> tuple[list[str], list[dict[str, str]]]:
     header_idx = _detect_header_row_index(
         raw_rows,
         required_any=("number", "full_name", "type", "date", "vendor", "display_name", "transaction_type"),
@@ -190,12 +240,38 @@ def _load_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
     headers = raw_rows[header_idx]
     rows: list[dict[str, str]] = []
     for row in raw_rows[header_idx + 1 :]:
+        if _is_balance_footer_row(row):
+            continue
         if len(row) < len(headers):
             row = row + [""] * (len(headers) - len(row))
         rows.append({headers[i]: (row[i] if i < len(row) else "") for i in range(len(headers))})
+    if not rows:
+        raise ValueError("No data rows found after the header row.")
     if len(rows) > MAX_IMPORT_ROWS:
         raise ValueError(f"Import exceeds {MAX_IMPORT_ROWS} row limit.")
     return headers, rows
+
+
+def _load_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+    if _looks_like_html_spreadsheet(file_bytes):
+        return _load_html_xls_rows(file_bytes)
+    try:
+        import xlrd
+    except ImportError as exc:
+        raise ValueError("XLS import requires xlrd on the server.") from exc
+    try:
+        book = xlrd.open_workbook(file_contents=file_bytes)
+    except Exception:
+        if _looks_like_html_spreadsheet(file_bytes):
+            return _load_html_xls_rows(file_bytes)
+        raise ValueError("Could not parse XLS file. Export from QuickBooks as CSV or a valid Excel file.") from None
+    sheet = book.sheet_by_index(0)
+    raw_rows: list[list[str]] = []
+    for r in range(sheet.nrows):
+        row = [_format_xls_cell(sheet, r, c) for c in range(sheet.ncols)]
+        if any(row):
+            raw_rows.append(row)
+    return _build_tabular_from_raw_rows(raw_rows)
 
 
 def _load_xls_sections(raw_rows: list[list[str]]) -> tuple[list[str], list[dict[str, str]]]:
