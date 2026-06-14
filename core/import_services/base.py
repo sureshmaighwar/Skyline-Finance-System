@@ -21,6 +21,47 @@ IDEMPOTENCY_CACHE_PREFIX = "import_commit:"
 
 _DATE_LIKE_RE = re.compile(r"^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$")
 
+# Normalized header tokens used to locate the column header row in tabular imports.
+TABULAR_HEADER_MARKERS: tuple[str, ...] = (
+    "number",
+    "full_name",
+    "type",
+    "date",
+    "vendor",
+    "supplier",
+    "display_name",
+    "transaction_type",
+    "company_name",
+    "email",
+    "phone",
+    "open_balance",
+    "street_address",
+)
+
+# QuickBooks currency labels → Skyline ISO codes (shared across import entities).
+QB_CURRENCY_LABEL_TO_CODE: dict[str, str] = {
+    "EURO": "EUR",
+    "US$": "USD",
+    "USD": "USD",
+    "UNITED STATES DOLLAR": "USD",
+    "US DOLLAR": "USD",
+    "EGP": "EGP",
+    "EGYPTIAN POUND": "EGP",
+    "DHS": "AED",
+    "DH": "AED",
+    "AED": "AED",
+    "UNITED ARAB EMIRATES DIRHAM": "AED",
+    "SAR": "SAR",
+    "SAUDI RIYAL": "SAR",
+    "EUR": "EUR",
+}
+
+
+def resolve_import_currency_code(raw: str) -> str:
+    """Map QuickBooks currency label or ISO code to Skyline currency code."""
+    token = (raw or "EGP").strip().upper() or "EGP"
+    return QB_CURRENCY_LABEL_TO_CODE.get(token, token)
+
 
 def normalize_header(value: str) -> str:
     """Normalize a header cell for fuzzy matching."""
@@ -119,7 +160,7 @@ def _load_csv_rows(file_bytes: bytes, entity: str | None = None) -> tuple[list[s
     raw_rows = [[(cell or "").strip() for cell in row] for row in reader if any((cell or "").strip() for cell in row)]
     header_idx = _detect_header_row_index(
         raw_rows,
-        required_any=("number", "full_name", "type", "date", "vendor", "display_name"),
+        required_any=TABULAR_HEADER_MARKERS,
     )
     if header_idx is None and entity == "account_history":
         header_idx = _detect_register_header_row_index(raw_rows)
@@ -233,7 +274,7 @@ def _load_html_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, st
 def _build_tabular_from_raw_rows(raw_rows: list[list[str]]) -> tuple[list[str], list[dict[str, str]]]:
     header_idx = _detect_header_row_index(
         raw_rows,
-        required_any=("number", "full_name", "type", "date", "vendor", "display_name", "transaction_type"),
+        required_any=TABULAR_HEADER_MARKERS,
     )
     if header_idx is None:
         return _load_xls_sections(raw_rows)
@@ -307,7 +348,7 @@ def _load_xlsx_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]
             raw_rows.append(values)
     header_idx = _detect_header_row_index(
         raw_rows,
-        required_any=("number", "full_name", "type", "date", "vendor", "display_name", "transaction_type"),
+        required_any=TABULAR_HEADER_MARKERS,
     )
     if header_idx is None:
         return _load_xls_sections(raw_rows)

@@ -110,6 +110,7 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | Invalid date on every XLS row | Excel serial dates not parsed | Server formats XLS date cells as `YYYY-MM-DD` automatically |
 | **`line contains NUL`** on Suppliers `.xls` preview | Binary XLS parsed as CSV during export detection | Fixed server-side; redeploy and re-upload QuickBooks **Suppliers** export |
 | QuickBooks `.xls` is HTML table (common export) | xlrd cannot read HTML-as-XLS | Server parses HTML table automatically; CSV also works |
+| Map step shows **Detected: unknown**, all Not mapped | QB uses **Supplier** header, not Vendor | Redeploy fix; headers auto-map (Supplier → Display name, etc.) |
 
 **Note (English / Urdu):** Account List sirf accounts import karta hai; balances/transactions ke liye Account History **dusre step** mein import karein.
 

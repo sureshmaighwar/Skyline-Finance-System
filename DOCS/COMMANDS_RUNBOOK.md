@@ -228,3 +228,5 @@ Short, sequence-based log of commands used on this codebase.
 [113] .venv\Scripts\python.exe manage.py test core.tests.test_bank_services core.tests.test_import_services -v 2 — register balance map, newest-first sort, import tests.
 
 [114] cd frontend && npx tsc --noEmit — verify BankRegisterTable ending balance props compile.
+
+[115] `python manage.py test core.tests.test_import_services -v 1` — Suppliers XLS NUL fix, HTML-.xls fallback, QB vendor column mapping.

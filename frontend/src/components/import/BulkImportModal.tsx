@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import * as XLSX from "xlsx";
 
 import { Button, Modal } from "../ui";
 import { ImportDropzone } from "./ImportDropzone";
@@ -108,7 +109,6 @@ export function BulkImportModal({
         setRowCount(countQbCsvDataRows(text));
         return;
       }
-      const XLSX = await import("xlsx");
       const buffer = await next.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array" });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];

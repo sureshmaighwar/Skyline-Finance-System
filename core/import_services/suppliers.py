@@ -11,6 +11,7 @@ from core.import_services.base import (
     parse_bool_yes,
     parse_decimal,
     preview_slice,
+    resolve_import_currency_code,
     row_value,
     summarize_preview_rows,
 )
@@ -32,6 +33,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "street_address_1": (
         "billing address street",
         "billing address line 1",
+        "street address",
         "bill from 1",
         "address",
         "street",
@@ -95,10 +97,13 @@ def _default_currency_id() -> int:
 
 
 def _resolve_currency(raw: str) -> tuple[int | None, list[str]]:
-    code = (raw or "EGP").strip().upper() or "EGP"
+    raw_in = (raw or "EGP").strip()
+    code = resolve_import_currency_code(raw_in)
     cur = Currency.objects.filter(code__iexact=code, is_active=True).first()
+    if not cur and raw_in:
+        cur = Currency.objects.filter(name__iexact=raw_in, is_active=True).first()
     if not cur:
-        return None, [f"Unknown currency '{code}'."]
+        return None, [f"Unknown currency '{raw_in or code}'."]
     return cur.id, []
 
 

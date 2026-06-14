@@ -360,10 +360,55 @@ class SupplierXlsImportTests(SimpleTestCase):
 
     def test_analyze_export_match_binary_xls_no_crash(self) -> None:
         binary = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 200
-        headers = ["Vendor", "Company", "Email", "Currency", "Open Balance"]
+        headers = ["Supplier", "Company name", "Email", "Currency", "Open Balance"]
         info = analyze_export_match(selected_entity="suppliers", headers=headers, file_bytes=binary)
         self.assertFalse(info["export_mismatch"])
         self.assertEqual(info["detected_export_type"], "suppliers")
+
+    def test_load_suppliers_qb_supplier_header_csv(self) -> None:
+        raw = (FIXTURES / "sample_suppliers_qb_export.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "suppliers.csv")
+        self.assertIn("Supplier", headers)
+        self.assertEqual(len(rows), 2)
+        mapping = suppliers.suggested_mapping(headers)
+        self.assertEqual(mapping["display_name"], "Supplier")
+        self.assertEqual(mapping["company_name"], "Company name")
+        self.assertEqual(mapping["email"], "Email")
+        self.assertEqual(mapping["currency"], "Currency")
+        self.assertEqual(mapping["open_balance"], "Open Balance")
+
+    @patch("core.import_services.suppliers.Supplier.objects")
+    @patch("core.import_services.suppliers.Currency.objects")
+    def test_preview_suppliers_qb_currency_labels(self, mock_currency, mock_supplier) -> None:
+        usd = SimpleNamespace(id=2, code="USD")
+        egp = SimpleNamespace(id=1, code="EGP")
+
+        def currency_filter(**kwargs):
+            qs = Mock()
+            code = kwargs.get("code__iexact", "")
+            name = kwargs.get("name__iexact", "")
+            if code == "USD":
+                qs.first.return_value = usd
+            elif code == "EGP":
+                qs.first.return_value = egp
+            elif name == "United States Dollar":
+                qs.first.return_value = usd
+            elif name == "Egyptian Pound":
+                qs.first.return_value = egp
+            else:
+                qs.first.return_value = None
+            return qs
+
+        mock_currency.filter.side_effect = currency_filter
+        mock_supplier.filter.return_value.first.return_value = None
+
+        raw = (FIXTURES / "sample_suppliers_qb_export.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "suppliers.csv")
+        mapping = suppliers.suggested_mapping(headers)
+        preview = suppliers.preview_rows(rows, headers, mapping, {})
+        self.assertEqual(preview["summary"]["create"], 2)
+        self.assertEqual(preview["parsed_rows"][0]["currency_id"], 2)
+        self.assertEqual(preview["parsed_rows"][1]["email"], "billing@beta.com")
 
     def test_load_suppliers_html_xls(self) -> None:
         raw = (FIXTURES / "sample_suppliers_qb_html.xls").read_bytes()

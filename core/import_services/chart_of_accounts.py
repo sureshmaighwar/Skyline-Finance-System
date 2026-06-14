@@ -14,6 +14,7 @@ from core.import_services.base import (
     parse_decimal,
     preview_error_rows,
     preview_slice,
+    resolve_import_currency_code,
     row_value,
     summarize_preview_rows,
 )
@@ -100,7 +101,7 @@ def _default_currency_id() -> int:
 
 def _resolve_currency_code(raw: str) -> tuple[int | None, list[str]]:
     raw_code = (raw or "EGP").strip().upper() or "EGP"
-    code = QB_CURRENCY_ALIASES.get(raw_code, raw_code)
+    code = resolve_import_currency_code(raw_code)
     cur = Currency.objects.filter(code__iexact=code, is_active=True).first()
     if not cur:
         return None, [f"Unknown currency '{raw_code}'."]

@@ -23,7 +23,7 @@ class SecurityHeadersMiddleware:
                 "base-uri 'self'; "
                 "frame-ancestors 'none'; "
                 "form-action 'self'; "
-                "script-src 'self'; "
+                "script-src 'self' blob:; "
                 "style-src 'self' 'unsafe-inline'; "
                 "img-src 'self' data: https:; "
                 "connect-src 'self'; "
