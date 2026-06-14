@@ -372,10 +372,19 @@ class SupplierXlsImportTests(SimpleTestCase):
         self.assertEqual(len(rows), 2)
         mapping = suppliers.suggested_mapping(headers)
         self.assertEqual(mapping["display_name"], "Supplier")
+        self.assertIsNone(mapping["first_name"])
         self.assertEqual(mapping["company_name"], "Company name")
         self.assertEqual(mapping["email"], "Email")
         self.assertEqual(mapping["currency"], "Currency")
         self.assertEqual(mapping["open_balance"], "Open Balance")
+
+    def test_supplier_header_maps_display_name_only_once(self) -> None:
+        headers = ["Supplier", "Company name", "Email", "Currency", "Open Balance"]
+        mapping = suppliers.suggested_mapping(headers)
+        self.assertEqual(mapping["display_name"], "Supplier")
+        self.assertIsNone(mapping["first_name"])
+        assigned = [header for header in mapping.values() if header]
+        self.assertEqual(len(assigned), len(set(assigned)))
 
     @patch("core.import_services.suppliers.Supplier.objects")
     @patch("core.import_services.suppliers.Currency.objects")

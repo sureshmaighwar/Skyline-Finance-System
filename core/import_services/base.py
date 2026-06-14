@@ -383,8 +383,13 @@ def parse_bool_yes(value: str | None) -> bool:
 def build_suggested_mapping(headers: list[str], field_aliases: dict[str, tuple[str, ...]]) -> dict[str, str | None]:
     """Map system field → source header name."""
     mapping: dict[str, str | None] = {}
+    used_headers: set[str] = set()
     for field, aliases in field_aliases.items():
-        mapping[field] = fuzzy_find_header(headers, aliases)
+        available = [header for header in headers if header not in used_headers]
+        matched = fuzzy_find_header(available, aliases)
+        mapping[field] = matched
+        if matched:
+            used_headers.add(matched)
     return mapping
 
 

@@ -31,9 +31,30 @@ export function getApiErrorFromResponse(res: AxiosResponse, fallback: string): s
   return messageFromBody(res.data as ErrorBody | undefined, fallback);
 }
 
+const FILE_UPLOAD_STALE_MESSAGE = "File changed or expired. Re-select the file and try again.";
+
+function isStaleUploadError(error: import("axios").AxiosError): boolean {
+  const code = error.code ?? "";
+  const message = error.message ?? "";
+  return (
+    code === "ERR_UPLOAD_FILE_CHANGED" ||
+    message.includes("ERR_UPLOAD_FILE_CHANGED") ||
+    (code === "ERR_NETWORK" && !error.response)
+  );
+}
+
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (axios.isAxiosError(error)) {
+    if (isStaleUploadError(error)) {
+      return FILE_UPLOAD_STALE_MESSAGE;
+    }
     return messageFromBody(error.response?.data as ErrorBody | undefined, fallback);
   }
-  return error instanceof Error ? error.message : fallback;
+  if (error instanceof Error) {
+    if (error.message.includes("ERR_UPLOAD_FILE_CHANGED")) {
+      return FILE_UPLOAD_STALE_MESSAGE;
+    }
+    return error.message;
+  }
+  return fallback;
 }

@@ -53,6 +53,7 @@ export function BulkImportModal({
 }: BulkImportModalProps) {
   const [step, setStep] = useState<Step>("upload");
   const [file, setFile] = useState<File | null>(null);
+  const [fileBytes, setFileBytes] = useState<ArrayBuffer | null>(null);
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [columnMapping, setColumnMapping] = useState<Record<string, string | null>>({});
   const [options, setOptions] = useState<ImportOptions>({
@@ -71,9 +72,15 @@ export function BulkImportModal({
   const label = IMPORT_ENTITY_LABELS[entity];
   const guide = ENTITY_IMPORT_GUIDES[entity];
 
+  const uploadFile = (): File | null => {
+    if (!file || !fileBytes) return null;
+    return new File([fileBytes], file.name, { type: file.type });
+  };
+
   const reset = () => {
     setStep("upload");
     setFile(null);
+    setFileBytes(null);
     setPreview(null);
     setColumnMapping({});
     setResult(null);
@@ -96,6 +103,7 @@ export function BulkImportModal({
 
   const handleFileSelected = async (next: File | null) => {
     setFile(next);
+    setFileBytes(null);
     setMismatch(null);
     setMismatchMessage("");
     if (!next) {
@@ -104,12 +112,13 @@ export function BulkImportModal({
     }
     try {
       const ext = next.name.split(".").pop()?.toLowerCase() ?? "";
+      const buffer = await next.arrayBuffer();
+      setFileBytes(buffer);
       if (ext === "csv") {
-        const text = await next.text();
+        const text = new TextDecoder().decode(buffer);
         setRowCount(countQbCsvDataRows(text));
         return;
       }
-      const buffer = await next.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array" });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, defval: "" }) as string[][];
@@ -135,8 +144,9 @@ export function BulkImportModal({
 
   const previewMutation = useMutation({
     mutationFn: async () => {
-      if (!file) throw new Error("Choose a file first.");
-      return previewImport(entity, file, columnMapping, importOptions);
+      const upload = uploadFile();
+      if (!upload) throw new Error("Choose a file first.");
+      return previewImport(entity, upload, columnMapping, importOptions);
     },
     onSuccess: (data) => {
       setPreview(data);
@@ -182,12 +192,13 @@ export function BulkImportModal({
   const errorRowCount = preview?.error_rows?.length ?? preview?.summary?.error ?? 0;
 
   const handleUploadContinue = async () => {
-    if (!file) {
+    const upload = uploadFile();
+    if (!upload) {
       toast.error("Choose a file to continue.");
       return;
     }
     try {
-      const initial = await previewImport(entity, file, undefined, importOptions);
+      const initial = await previewImport(entity, upload, undefined, importOptions);
       setColumnMapping(initial.column_mapping || initial.suggested_mapping || {});
       setPreview(initial);
       setMismatch(null);
