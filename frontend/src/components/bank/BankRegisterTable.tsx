@@ -6,6 +6,7 @@ import type { RegisterColumnId } from "./BankRegisterToolbar";
 type BankRegisterTableProps = {
   rows: RegisterEntryRow[];
   startingBalance: string;
+  endingBalance?: string;
   currencyCode?: string;
   loading?: boolean;
   error?: string | null;
@@ -25,6 +26,7 @@ function isEditable(row: RegisterEntryRow): boolean {
 export function BankRegisterTable({
   rows,
   startingBalance,
+  endingBalance,
   currencyCode = "EGP",
   loading,
   error,
@@ -44,9 +46,17 @@ export function BankRegisterTable({
   return (
     <div className="qb-print-register">
       <div className="qb-no-print mb-4 flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
-        <div className="qb-register-starting-balance">
-          <span className="qb-register-starting-balance__label">Starting Balance</span>
-          <span className="qb-register-starting-balance__value">{formatBankMoney(startingBalance, currencyCode)}</span>
+        <div className="flex flex-wrap items-center gap-6">
+          <div className="qb-register-starting-balance">
+            <span className="qb-register-starting-balance__label">Starting Balance</span>
+            <span className="qb-register-starting-balance__value">{formatBankMoney(startingBalance, currencyCode)}</span>
+          </div>
+          {endingBalance ? (
+            <div className="qb-register-starting-balance">
+              <span className="qb-register-starting-balance__label">Ending Balance</span>
+              <span className="qb-register-starting-balance__value">{formatBankMoney(endingBalance, currencyCode)}</span>
+            </div>
+          ) : null}
         </div>
       </div>
       {error ? (

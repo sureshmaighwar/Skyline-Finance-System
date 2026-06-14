@@ -9,7 +9,15 @@ from django.test import SimpleTestCase
 
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT, TRANSACTION_KIND_EXPENSE, TRANSACTION_KIND_PAYMENT
 
-from core.bank_services import _apply_running_balance, _build_receptionist_memo, default_side_for_kind
+from core.bank_services import (
+    REGISTER_DEFAULT_ORDERING,
+    _apply_running_balance,
+    _build_receptionist_memo,
+    _compute_balance_map_chronological,
+    _resolve_register_ordering,
+    _sort_light_items,
+    default_side_for_kind,
+)
 
 
 class DefaultSideForKindTests(SimpleTestCase):
@@ -33,6 +41,63 @@ class RunningBalanceTests(SimpleTestCase):
         rows = [{"debit": "50.00", "credit": "", "memo": memo}]
         _apply_running_balance(rows, Decimal("0"))
         self.assertEqual(rows[0]["memo"], memo)
+
+
+class RegisterBalanceMapTests(SimpleTestCase):
+    def _items(self) -> list[dict]:
+        return [
+            {
+                "kind": "manual",
+                "entry_id": 1,
+                "entry_date": "2026-06-01",
+                "recorded_at": "2026-06-01T10:00:00",
+                "debit": "100.00",
+                "credit": "",
+            },
+            {
+                "kind": "manual",
+                "entry_id": 2,
+                "entry_date": "2026-06-02",
+                "recorded_at": "2026-06-02T10:00:00",
+                "debit": "50.00",
+                "credit": "",
+            },
+            {
+                "kind": "manual",
+                "entry_id": 3,
+                "entry_date": "2026-06-03",
+                "recorded_at": "2026-06-03T10:00:00",
+                "debit": "",
+                "credit": "25.00",
+            },
+        ]
+
+    def test_balance_map_newest_row_gets_ending_balance(self) -> None:
+        items = self._items()
+        balance_map, ending = _compute_balance_map_chronological(items, Decimal("1000"))
+        self.assertEqual(ending, Decimal("1125.00"))
+        self.assertEqual(balance_map[("manual", 3)], "1125.00")
+        newest_first = _sort_light_items(items, "-entry_date")
+        self.assertEqual(newest_first[0]["entry_id"], 3)
+        self.assertEqual(balance_map[("manual", newest_first[0]["entry_id"])], str(ending))
+
+    def test_balance_map_page_two_not_reset_to_opening(self) -> None:
+        items = self._items()
+        balance_map, _ = _compute_balance_map_chronological(items, Decimal("1000"))
+        display = _sort_light_items(items, "-entry_date")
+        page_two = display[2:3]
+        self.assertEqual(len(page_two), 1)
+        self.assertEqual(page_two[0]["entry_id"], 1)
+        self.assertEqual(balance_map[("manual", 1)], "1100.00")
+
+    def test_merged_register_respects_desc_entry_date(self) -> None:
+        items = self._items()
+        sorted_items = _sort_light_items(items, "-entry_date")
+        self.assertEqual([i["entry_id"] for i in sorted_items], [3, 2, 1])
+
+    def test_resolve_register_ordering_defaults_newest_first(self) -> None:
+        self.assertEqual(_resolve_register_ordering({}), REGISTER_DEFAULT_ORDERING)
+        self.assertEqual(_resolve_register_ordering({"ordering": "code"}), REGISTER_DEFAULT_ORDERING)
 
 
 class ReceptionistMemoTests(SimpleTestCase):

@@ -101,6 +101,7 @@ export default function BankRegisterEntryPage() {
         search: debouncedSearch,
         date_from: dateFrom || undefined,
         date_to: dateTo || undefined,
+        ordering: "-entry_date",
       }),
   });
 
@@ -245,6 +246,7 @@ export default function BankRegisterEntryPage() {
       setRegPage(1);
       void queryClient.invalidateQueries({ queryKey: ["bank-register", id] });
       void queryClient.invalidateQueries({ queryKey: ["bank-account", id] });
+      void queryClient.invalidateQueries({ queryKey: ["bank-accounts"] });
       if ((result.created ?? 0) > 0) {
         toast.success(`${result.created} register ${result.created === 1 ? "entry" : "entries"} imported.`);
       }
@@ -298,6 +300,7 @@ export default function BankRegisterEntryPage() {
           <BankRegisterTable
             rows={registerQuery.data?.results ?? []}
             startingBalance={registerQuery.data?.starting_balance ?? account?.starting_balance ?? "0"}
+            endingBalance={registerQuery.data?.ending_balance}
             currencyCode={account?.currency_code}
             loading={registerQuery.isLoading}
             error={registerError}

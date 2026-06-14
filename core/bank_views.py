@@ -36,6 +36,13 @@ def _parse_bank_filters(request: Request) -> dict:
     }
 
 
+def _parse_register_filters(request: Request) -> dict:
+    filters = _parse_bank_filters(request)
+    if not request.query_params.get("ordering"):
+        filters["ordering"] = bank_services.REGISTER_DEFAULT_ORDERING
+    return filters
+
+
 class BankAccountListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     throttle_classes = [FinancialWritesThrottle]
@@ -119,7 +126,7 @@ class BankAccountRegisterView(APIView):
         page, limit = _page_limit(request)
         data = bank_services.build_account_register(
             account,
-            filters=_parse_bank_filters(request),
+            filters=_parse_register_filters(request),
             page=page,
             limit=limit,
         )
@@ -179,7 +186,7 @@ class BankAccountRegisterExportCsvView(APIView):
             account = BankAccount.objects.get(pk=account_id)
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
-        csv_text = bank_services.export_register_csv(account, _parse_bank_filters(request))
+        csv_text = bank_services.export_register_csv(account, _parse_register_filters(request))
         response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="register-{account.code}.csv"'
         return response

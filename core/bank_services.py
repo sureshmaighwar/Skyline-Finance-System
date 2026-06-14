@@ -580,12 +580,116 @@ def _receptionist_register_rows(*, date_from: date | None = None, date_to: date 
     return rows
 
 
+REGISTER_DEFAULT_ORDERING = "-entry_date"
+
+
+def _row_net(row: dict[str, Any]) -> Decimal:
+    return (Decimal(row.get("debit") or "0") - Decimal(row.get("credit") or "0")).quantize(TWO)
+
+
+def _period_opening_balance(account: BankAccount, date_from: date | None) -> Decimal:
+    starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+    if not date_from:
+        return starting
+    prior = _manual_balance_delta_before(account, before_date=date_from, before_id=0)
+    return (starting + prior).quantize(TWO)
+
+
+def _merged_period_opening(account: BankAccount, date_from: date | None) -> Decimal:
+    opening = _period_opening_balance(account, date_from)
+    if not date_from:
+        return opening
+    prior_to = date_from.fromordinal(date_from.toordinal() - 1)
+    for item in _receptionist_register_light_rows(date_to=prior_to):
+        opening = (opening + _row_net(item)).quantize(TWO)
+    return opening
+
+
+def _balance_key(item: dict[str, Any]) -> tuple[str, int]:
+    if item.get("kind") == "manual":
+        return ("manual", int(item["entry_id"]))
+    return ("receptionist", int(item["txn_id"]))
+
+
+def _compute_balance_map_chronological(
+    items: list[dict[str, Any]],
+    opening: Decimal,
+) -> tuple[dict[tuple[str, int], str], Decimal]:
+    balance = opening
+    balance_map: dict[tuple[str, int], str] = {}
+    for item in items:
+        balance = (balance + _row_net(item)).quantize(TWO)
+        balance_map[_balance_key(item)] = str(balance)
+    return balance_map, balance
+
+
+def _resolve_register_ordering(filters: dict) -> str:
+    raw = (filters.get("ordering") or REGISTER_DEFAULT_ORDERING).strip()
+    if raw in {"code", "-code"}:
+        return REGISTER_DEFAULT_ORDERING
+    return raw
+
+
+def _chronological_light_key(item: dict[str, Any]) -> tuple[Any, ...]:
+    tie = item.get("entry_id") if item.get("kind") == "manual" else item.get("txn_id")
+    return (item.get("entry_date") or "", item.get("recorded_at") or "", tie or 0)
+
+
+def _manual_entry_to_light(entry: BankRegisterEntry) -> dict[str, Any]:
+    return {
+        "kind": "manual",
+        "entry_id": entry.id,
+        "entry_date": entry.entry_date.isoformat(),
+        "recorded_at": entry.created_at.isoformat() if entry.created_at else "",
+        "debit": str(entry.amount.quantize(TWO)) if entry.side == SIDE_DEBIT else "",
+        "credit": str(entry.amount.quantize(TWO)) if entry.side == SIDE_CREDIT else "",
+    }
+
+
+def _sort_manual_entries(entries: list[BankRegisterEntry], ordering: str) -> list[BankRegisterEntry]:
+    reverse = ordering.startswith("-")
+    key_name = ordering.lstrip("-")
+    sorted_entries = list(entries)
+    if key_name == "entry_date":
+        sorted_entries.sort(key=lambda e: (e.entry_date, e.created_at or datetime.min, e.id), reverse=reverse)
+    elif key_name == "amount":
+        sorted_entries.sort(key=lambda e: (e.amount, e.entry_date, e.id), reverse=reverse)
+    elif key_name == "transaction_type":
+        sorted_entries.sort(
+            key=lambda e: ((e.transaction_type.name.lower() if e.transaction_type_id else ""), e.entry_date, e.id),
+            reverse=reverse,
+        )
+    else:
+        sorted_entries.sort(key=lambda e: (e.entry_date, e.created_at or datetime.min, e.id), reverse=reverse)
+    return sorted_entries
+
+
+def _sort_light_items(items: list[dict[str, Any]], ordering: str) -> list[dict[str, Any]]:
+    reverse = ordering.startswith("-")
+    key_name = ordering.lstrip("-")
+    sorted_items = list(items)
+    if key_name == "entry_date":
+        sorted_items.sort(key=_chronological_light_key, reverse=reverse)
+    elif key_name == "amount":
+        sorted_items.sort(key=lambda i: abs(_row_net(i)), reverse=reverse)
+    else:
+        sorted_items.sort(key=_chronological_light_key, reverse=reverse)
+    return sorted_items
+
+
+def _attach_register_balance(row: dict[str, Any], balance_map: dict[tuple[str, int], str]) -> dict[str, Any]:
+    if row.get("source") == "receptionist":
+        txn_id = int(str(row.get("id", "")).replace("r-", ""))
+        row["balance"] = balance_map.get(("receptionist", txn_id))
+    elif isinstance(row.get("id"), int):
+        row["balance"] = balance_map.get(("manual", row["id"]))
+    return row
+
+
 def _apply_running_balance(rows: list[dict[str, Any]], starting: Decimal) -> Decimal:
     balance = starting
     for row in rows:
-        debit = Decimal(row.get("debit") or "0")
-        credit = Decimal(row.get("credit") or "0")
-        balance = (balance + debit - credit).quantize(TWO)
+        balance = (balance + _row_net(row)).quantize(TWO)
         row["balance"] = str(balance)
     return balance
 
@@ -665,50 +769,25 @@ def build_account_register(
     if search:
         manual_qs = manual_qs.filter(Q(memo__icontains=search) | Q(transaction_type__name__icontains=search))
 
-    starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+    ordering = _resolve_register_ordering(filters)
 
     if not account.receptionist_register:
-        ordering = (filters.get("ordering") or "entry_date").strip()
-        reverse = ordering.startswith("-")
-        key_name = ordering.lstrip("-")
-        db_order = {
-            "entry_date": ("entry_date", "created_at", "id"),
-            "-entry_date": ("-entry_date", "-created_at", "-id"),
-            "amount": ("amount", "entry_date", "id"),
-            "-amount": ("-amount", "entry_date", "id"),
-            "transaction_type": ("transaction_type__name", "entry_date", "id"),
-            "-transaction_type": ("-transaction_type__name", "entry_date", "id"),
-        }.get(ordering, ("entry_date", "created_at", "id"))
-        manual_qs = manual_qs.order_by(*db_order)
-        total = manual_qs.count()
+        all_entries = list(manual_qs.order_by("entry_date", "created_at", "id"))
+        opening = _period_opening_balance(account, parsed_from)
+        chronological = [_manual_entry_to_light(entry) for entry in all_entries]
+        balance_map, ending = _compute_balance_map_chronological(chronological, opening)
+        display_entries = _sort_manual_entries(all_entries, ordering)
+        total = len(display_entries)
         if paginate:
             start = (page - 1) * limit
-            page_qs = list(manual_qs[start : start + limit])
-            if start > 0 and page_qs:
-                first = page_qs[0]
-                prior_delta = _manual_balance_delta_before(
-                    account,
-                    before_date=first.entry_date,
-                    before_id=first.id,
-                    date_from=parsed_from,
-                    date_to=parsed_to,
-                )
-                running_start = (starting + prior_delta).quantize(TWO)
-            else:
-                running_start = starting
+            page_entries = display_entries[start : start + limit]
         else:
-            page_qs = list(manual_qs)
-            running_start = starting
-        merged = [serialize_register_entry(r) for r in page_qs]
-        ending = _apply_running_balance(merged, running_start)
-        if paginate and page_qs:
-            full_count = total
-        else:
-            full_count = len(merged)
+            page_entries = display_entries
+        merged = [_attach_register_balance(serialize_register_entry(r), balance_map) for r in page_entries]
         return {
-            "starting_balance": str(starting),
+            "starting_balance": str(opening),
             "ending_balance": str(ending),
-            "count": full_count,
+            "count": total,
             "page": page,
             "limit": limit,
             "total_pages": max((total + limit - 1) // limit, 1) if paginate and limit else 1,
@@ -762,22 +841,24 @@ def build_account_register(
     else:
         rec_light = _receptionist_register_light_rows(date_from=parsed_from, date_to=parsed_to)
     merged_light = manual_light + rec_light
+    chronological = sorted(merged_light, key=_chronological_light_key)
+    opening = _merged_period_opening(account, parsed_from)
+    balance_map, ending = _compute_balance_map_chronological(chronological, opening)
 
-    merged_light.sort(key=lambda r: (r.get("entry_date") or "", r.get("recorded_at") or ""))
-    ordering = (filters.get("ordering") or "entry_date").strip()
     reverse = ordering.startswith("-")
     key_name = ordering.lstrip("-")
+    manual_by_id = {r.id: r for r in manual_entries}
+    rec_map_all = _receptionist_register_rows_for_txns(
+        [i["txn_id"] for i in merged_light if i["kind"] == "receptionist"]
+    )
+
     if key_name in {"amount", "transaction_type", "name"} and not paginate:
-        full_rows = []
-        rec_map = _receptionist_register_rows_for_txns(
-            [i["txn_id"] for i in merged_light if i["kind"] == "receptionist"]
-        )
-        manual_by_id = {r.id: r for r in manual_entries}
-        for item in merged_light:
+        full_rows: list[dict[str, Any]] = []
+        for item in chronological:
             if item["kind"] == "manual":
                 full_rows.append(serialize_register_entry(manual_by_id[item["entry_id"]]))
             else:
-                row = rec_map.get(item["txn_id"])
+                row = rec_map_all.get(item["txn_id"])
                 if row:
                     full_rows.append(row)
         sort_keys = {
@@ -787,9 +868,10 @@ def build_account_register(
         }
         if key_name in sort_keys:
             full_rows.sort(key=sort_keys[key_name], reverse=reverse)
-        ending = _apply_running_balance(full_rows, starting)
+        for row in full_rows:
+            _attach_register_balance(row, balance_map)
         return {
-            "starting_balance": str(starting),
+            "starting_balance": str(opening),
             "ending_balance": str(ending),
             "count": len(full_rows),
             "page": page,
@@ -798,43 +880,25 @@ def build_account_register(
             "results": full_rows,
         }
 
-    total = len(merged_light)
+    display_light = _sort_light_items(merged_light, ordering)
+    total = len(display_light)
     if paginate:
         start = (page - 1) * limit
-        page_light = merged_light[start : start + limit]
-        prior = merged_light[:start]
+        page_light = display_light[start : start + limit]
     else:
-        page_light = merged_light
-        prior = []
+        page_light = display_light
 
-    prior_delta = Decimal("0")
-    for item in prior:
-        prior_delta += Decimal(item.get("debit") or "0") - Decimal(item.get("credit") or "0")
-    running_start = (starting + prior_delta).quantize(TWO)
-
-    rec_txn_ids = [i["txn_id"] for i in page_light if i["kind"] == "receptionist"]
-    rec_map = _receptionist_register_rows_for_txns(rec_txn_ids)
-    manual_by_id = {r.id: r for r in manual_entries}
     page_rows: list[dict[str, Any]] = []
     for item in page_light:
         if item["kind"] == "manual":
-            page_rows.append(serialize_register_entry(manual_by_id[item["entry_id"]]))
+            page_rows.append(_attach_register_balance(serialize_register_entry(manual_by_id[item["entry_id"]]), balance_map))
         else:
-            row = rec_map.get(item["txn_id"])
+            row = rec_map_all.get(item["txn_id"])
             if row:
-                page_rows.append(row)
-
-    if paginate and not page_light and total > 0:
-        running_start = starting
-
-    _apply_running_balance(page_rows, running_start)
-    total_delta = Decimal("0")
-    for item in merged_light:
-        total_delta += Decimal(item.get("debit") or "0") - Decimal(item.get("credit") or "0")
-    ending = (starting + total_delta).quantize(TWO)
+                page_rows.append(_attach_register_balance(dict(row), balance_map))
 
     return {
-        "starting_balance": str(starting),
+        "starting_balance": str(opening),
         "ending_balance": str(ending),
         "count": total,
         "page": page,

@@ -224,3 +224,7 @@ Short, sequence-based log of commands used on this codebase.
 
 [111] .venv\Scripts\python.exe manage.py test core.tests.test_import_services -v 1 — verify import_services tests (Finance path via [char]39).
 [112] cd frontend; npx tsc --noEmit — frontend TypeScript check.
+
+[113] .venv\Scripts\python.exe manage.py test core.tests.test_bank_services core.tests.test_import_services -v 2 — register balance map, newest-first sort, import tests.
+
+[114] cd frontend && npx tsc --noEmit — verify BankRegisterTable ending balance props compile.
