@@ -433,6 +433,7 @@ export default function BankRegisterEntryPage() {
         <BulkImportModal
           open
           entity="account_history"
+          bankAccountId={id}
           onClose={() => setImportOpen(false)}
           onComplete={() => {
             void queryClient.invalidateQueries({ queryKey: ["bank-register", id] });

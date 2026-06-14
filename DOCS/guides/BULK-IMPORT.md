@@ -103,6 +103,8 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | Balance wrong after COA import | Total balance was not applied (old import set starting to 0) | Re-import with **Update existing** + **Import Total balance as opening balance** checked |
 | Account history warns “missing accounts” | COA not imported yet | Import Account List first, then Account History |
 | Register empty after successful import | Date filter hides older rows | Clear **From/To** dates on register toolbar or use **Import register** (auto-clears filter) |
+| Could not locate header row (register CSV) | Blank `Date` header or non-QB columns | Use **Import register** on account page; register-style CSV with Transaction Type + Debit/Credit/Amount is supported |
+| All rows Bank account not found (rawdata CSV) | No Account column; imported from COA page | Open account register → **Import register**, or include account code in filename (`11107 …`) |
 | `Bank account not found: 11101 Cash on hand EGP` | Account label not matched (fixed in resolver) | Re-import COA so code `11101` exists; Account History matches `CODE NAME` labels |
 | Invalid date on every XLS row | Excel serial dates not parsed | Server formats XLS date cells as `YYYY-MM-DD` automatically |
 
@@ -134,7 +136,26 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | `Amount` | `side` + `amount` (sign → debit/credit) |
 | `Balance` | Warning-only reconciliation |
 
-Duplicate rows matching `(bank_account, date, amount, memo, split)` are skipped when **Skip duplicates** is enabled.
+Duplicate rows matching `(bank_account, date, amount, memo, split, side)` are skipped when **Skip duplicates** is enabled.
+
+### Single-account register CSV (rawdata / export)
+
+Use **Import register** on the bank account register page (not Chart of Accounts list) so Skyline knows which account receives the rows (`bank_account_id`).
+
+Supported columns (QuickBooks Account History **or** register export):
+
+| CSV column | Skyline field |
+|------------|---------------|
+| `Date` (or blank first header repaired automatically) | `entry_date` (`dd/mm/yyyy` preferred) |
+| `Transaction Type` | `BankTransactionType` |
+| Name column (even if mislabeled, e.g. `unit 5`) | `entry_name` |
+| `Memo/Description` | `memo` |
+| `Category` or `Split` | `chart_account` (split) |
+| `Debit` / `Credit` | `side` + `amount` (preferred over signed `Amount`) |
+| `Amount` | fallback signed amount |
+| Filename `11107 …` | default account code when no Account column |
+
+Example: `11107 Units Rental Revenues - rawdata.csv` (~351 Payment + Expense rows).
 
 ## Suppliers column map
 

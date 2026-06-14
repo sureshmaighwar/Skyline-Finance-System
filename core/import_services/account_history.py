@@ -34,6 +34,8 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "name": ("name", "payee", "customer"),
     "memo": ("memo/description", "memo", "memo description"),
     "split": ("split", "split account", "category"),
+    "debit": ("debit",),
+    "credit": ("credit",),
     "amount": ("amount",),
     "balance": ("balance", "running balance"),
     "section_account": ("__section_account__", "account", "account name"),
@@ -62,7 +64,41 @@ _SECTION_COLUMNS = (
 
 
 def suggested_mapping(headers: list[str]) -> dict[str, str | None]:
-    return build_suggested_mapping(headers, FIELD_ALIASES)
+    mapping = build_suggested_mapping(headers, FIELD_ALIASES)
+    if not mapping.get("name") and len(headers) >= 3:
+        date_header = mapping.get("entry_date") or fuzzy_find_header(headers, ("date",))
+        tx_header = mapping.get("transaction_type")
+        if date_header and tx_header:
+            try:
+                date_idx = headers.index(date_header)
+                tx_idx = headers.index(tx_header)
+                name_idx = max(date_idx, tx_idx) + 1
+                if name_idx < len(headers) and (headers[name_idx] or "").strip():
+                    mapping["name"] = headers[name_idx]
+            except ValueError:
+                pass
+    return mapping
+
+
+def _default_bank_account(options: dict[str, Any]) -> BankAccount | None:
+    bank_id = options.get("bank_account_id")
+    if bank_id is not None:
+        try:
+            account = BankAccount.objects.filter(pk=int(bank_id)).first()
+            if account:
+                return account
+        except (TypeError, ValueError):
+            pass
+    filename = str(options.get("import_filename") or "")
+    code_match = re.search(r"\b(\d{4,6})\b", filename)
+    if code_match:
+        account = resolve_bank_account(code_match.group(1))
+        if account:
+            return account
+    default_label = str(options.get("default_section_account") or "").strip()
+    if default_label:
+        return resolve_bank_account(default_label)
+    return None
 
 
 def _parse_date(raw: str) -> date | None:
@@ -71,7 +107,7 @@ def _parse_date(raw: str) -> date | None:
         return None
     if re.fullmatch(r"\d+\.?\d*", value):
         return None
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%m-%d-%Y"):
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%m-%d-%Y"):
         try:
             return datetime.strptime(value, fmt).date()
         except ValueError:
@@ -110,6 +146,22 @@ def _side_and_amount(raw_amount: Decimal) -> tuple[str, Decimal]:
     if raw_amount >= 0:
         return SIDE_DEBIT, raw_amount
     return SIDE_CREDIT, abs(raw_amount)
+
+
+def _resolve_amount_and_side(
+    row: dict[str, str],
+    mapping: dict[str, str | None],
+) -> tuple[str | None, Decimal | None]:
+    debit = parse_decimal(row_value(row, mapping, "debit"))
+    credit = parse_decimal(row_value(row, mapping, "credit"))
+    amount = parse_decimal(row_value(row, mapping, "amount"))
+    if debit is not None and debit > 0:
+        return SIDE_DEBIT, debit
+    if credit is not None and credit > 0:
+        return SIDE_CREDIT, credit
+    if amount is not None:
+        return _side_and_amount(amount)
+    return None, None
 
 
 def _row_from_section_parts(row: dict[str, str], current_account: str, parts: list[str]) -> dict[str, str]:
@@ -197,6 +249,11 @@ def preview_rows(
         effective_mapping = dict(effective_mapping)
         effective_mapping["section_account"] = fuzzy_find_header(headers, ("account", "account name"))
 
+    elif effective_mapping.get("section_account") is None and fuzzy_find_header(headers, ("account",)):
+        effective_mapping = dict(effective_mapping)
+        effective_mapping["section_account"] = fuzzy_find_header(headers, ("account", "account name"))
+
+    default_account = _default_bank_account(options)
     existing_hashes: set[str] = set()
     preview: list[dict[str, Any]] = []
     missing_accounts: set[str] = set()
@@ -205,7 +262,10 @@ def preview_rows(
     for idx, row in enumerate(rows, start=1):
         section = row_value(row, effective_mapping, "section_account") or row.get("__section_account__", "")
         entry_date_raw = row_value(row, effective_mapping, "entry_date")
-        amount_raw = parse_decimal(row_value(row, effective_mapping, "amount"))
+        if not entry_date_raw and headers and not (headers[0] or "").strip():
+            entry_date_raw = row.get(headers[0], "") if headers else ""
+        side, abs_amount = _resolve_amount_and_side(row, effective_mapping)
+        amount_raw = abs_amount
         tx_type_name = row_value(row, effective_mapping, "transaction_type")
         memo = row_value(row, effective_mapping, "memo")
         name = row_value(row, effective_mapping, "name")
@@ -222,17 +282,21 @@ def preview_rows(
             continue
 
         entry_date = _parse_date(entry_date_raw)
-        bank_account = resolve_bank_account(section)
+        bank_account = resolve_bank_account(section) if section else None
+        if not bank_account and default_account:
+            bank_account = default_account
+            if not section:
+                section = f"{default_account.code} {default_account.name}"
         split_account, split_warning = resolve_split_account(split_raw)
 
         errors: list[str] = []
         warnings: list[str] = []
         if not entry_date:
             errors.append("Invalid or missing date.")
-        if amount_raw is None:
+        if amount_raw is None or side is None:
             errors.append("Invalid or missing amount.")
         if not bank_account:
-            errors.append(f"Bank account not found: {section or '(missing section)'}")
+            errors.append(f"Bank account not found: {section or '(missing section — import from register page or name file with account code)'}")
             if section:
                 missing_accounts.add(section)
         if not tx_type_name:
@@ -241,12 +305,11 @@ def preview_rows(
             warnings.append(split_warning)
 
         action = "create"
-        if bank_account and entry_date and amount_raw is not None:
-            side, abs_amount = _side_and_amount(amount_raw)
+        if bank_account and entry_date and amount_raw is not None and side is not None:
             fp = _entry_fingerprint(
                 bank_account.id,
                 entry_date.isoformat(),
-                str(abs_amount),
+                str(amount_raw),
                 memo,
                 split_account.id if split_account else None,
             )
@@ -255,19 +318,21 @@ def preview_rows(
             elif skip_duplicates and BankRegisterEntry.objects.filter(
                 bank_account=bank_account,
                 entry_date=entry_date,
-                amount=abs_amount,
+                amount=amount_raw,
                 memo=memo,
                 chart_account=split_account,
+                side=side,
             ).exists():
                 action = "skip"
             existing_hashes.add(fp)
 
         ref_balance = parse_decimal(row_value(row, effective_mapping, "balance"))
-        if amount_raw is not None and section and ref_balance is not None:
+        signed_amount = amount_raw if side == SIDE_DEBIT else (amount_raw * -1 if amount_raw is not None else None)
+        if signed_amount is not None and section and ref_balance is not None:
             start = running_by_section.get(section)
             if start is None:
                 start = bank_account.starting_balance if bank_account else Decimal("0")
-            running = start + amount_raw
+            running = start + signed_amount
             running_by_section[section] = running
             if abs(running - ref_balance) > Decimal("0.01"):
                 warnings.append(
@@ -287,6 +352,7 @@ def preview_rows(
                 "memo": memo,
                 "split_account": split_account.code if split_account else split_raw,
                 "split_account_raw": split_raw,
+                "side": side or "",
                 "amount": str(amount_raw) if amount_raw is not None else "",
                 "reference_balance": str(ref_balance) if ref_balance is not None else "",
                 "errors": errors,
@@ -342,14 +408,20 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             error_rows.append(row)
             continue
 
-        bank_account = resolve_bank_account(str(row.get("section_account") or row.get("bank_account_code") or ""))
+        bank_account = None
+        bank_account_id = row.get("bank_account_id")
+        if bank_account_id:
+            bank_account = BankAccount.objects.filter(pk=int(bank_account_id)).first()
+        if not bank_account:
+            bank_account = resolve_bank_account(str(row.get("section_account") or row.get("bank_account_code") or ""))
         if not bank_account:
             errors += 1
             error_rows.append({**row, "errors": ["Bank account not found on commit."]})
             continue
         entry_date = _parse_date(str(row.get("entry_date") or ""))
-        amount_raw = parse_decimal(str(row.get("amount") or ""))
-        if not entry_date or amount_raw is None:
+        side = str(row.get("side") or SIDE_DEBIT)
+        abs_amount = parse_decimal(str(row.get("amount") or ""))
+        if not entry_date or abs_amount is None:
             errors += 1
             error_rows.append(row)
             continue
@@ -357,7 +429,6 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         split_label = str(row.get("split_account_raw") or row.get("split_account") or "")
         split_account, _ = resolve_split_account(split_label)
         memo = str(row.get("memo") or "")
-        side, abs_amount = _side_and_amount(amount_raw)
         fp = _entry_fingerprint(
             bank_account.id,
             entry_date.isoformat(),
@@ -373,6 +444,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 amount=abs_amount,
                 memo=memo,
                 chart_account=split_account,
+                side=side,
             ).exists()
         ):
             skipped += 1

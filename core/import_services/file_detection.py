@@ -93,6 +93,9 @@ def detect_export_type(*, headers: list[str], file_bytes: bytes | None = None) -
     if has_date and has_tx_type and has_amount:
         return EXPORT_ACCOUNT_HISTORY
 
+    if has_tx_type and (has_amount or (has_debit and has_credit)):
+        return EXPORT_ACCOUNT_HISTORY
+
     if has_number and has_full_name and has_type and (has_detail_type or has_total_balance):
         if not (has_date and has_amount and has_tx_type):
             return EXPORT_CHART_OF_ACCOUNTS

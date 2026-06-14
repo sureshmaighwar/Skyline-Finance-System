@@ -219,3 +219,8 @@ Short, sequence-based log of commands used on this codebase.
 [108] `python manage.py test core.tests.test_import_services -v 1` â€” Account History resolver, XLS dates, error_rows, register commit tests.
 
 [109] cd frontend && npx tsc --noEmit && npm run build â€” verify frontend CI typecheck and production build after imports.ts fix.
+
+[110] `python manage.py test core.tests.test_import_services -v 1` â€” Register rawdata CSV header detection, bank_account_id import, Debit/Credit side mapping.
+
+[111] .venv\Scripts\python.exe manage.py test core.tests.test_import_services -v 1 — verify import_services tests (Finance path via [char]39).
+[112] cd frontend; npx tsc --noEmit — frontend TypeScript check.

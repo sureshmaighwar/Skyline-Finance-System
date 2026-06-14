@@ -485,6 +485,71 @@ class AccountResolveTests(SimpleTestCase):
         self.assertEqual(expanded, [])
 
 
+class RegisterCsvImportTests(SimpleTestCase):
+    def test_load_csv_register_style_headers(self) -> None:
+        raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "sample_register_rawdata.csv", entity="account_history")
+        self.assertIn("Date", headers)
+        self.assertEqual(len(rows), 2)
+
+    def test_load_csv_blank_date_header_variant(self) -> None:
+        raw = (FIXTURES / "sample_register_blank_date_header.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "blank.csv", entity="account_history")
+        self.assertEqual(headers[0], "Date")
+        self.assertEqual(len(rows), 1)
+
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history._default_bank_account")
+    def test_preview_register_csv_with_bank_account_id(self, mock_default, mock_split, mock_register) -> None:
+        bank = SimpleNamespace(id=7, code="11107", name="Units Rental Revenues", starting_balance=Decimal("0"))
+        mock_default.return_value = bank
+        mock_split.return_value = (None, None)
+        mock_register.filter.return_value.exists.return_value = False
+
+        raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "11107 Units Rental Revenues - rawdata.csv", entity="account_history")
+        mapping = account_history.suggested_mapping(headers)
+        preview = account_history.preview_rows(
+            rows,
+            headers,
+            mapping,
+            {"bank_account_id": 7, "import_filename": "11107 Units Rental Revenues - rawdata.csv"},
+        )
+        self.assertEqual(preview["summary"]["create"], 2)
+        self.assertFalse(preview["missing_accounts"])
+        payment = preview["parsed_rows"][0]
+        self.assertEqual(payment["entry_name"], "Cash customer EGP: Unit8")
+        self.assertEqual(payment["side"], "debit")
+
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history._default_bank_account")
+    def test_expense_row_credit_side_and_category_split(self, mock_default, mock_split, mock_register) -> None:
+        split = SimpleNamespace(id=99, code="61015", name="Maintainence")
+        bank = SimpleNamespace(id=7, code="11107", name="Units Rental Revenues", starting_balance=Decimal("0"))
+        mock_default.return_value = bank
+        mock_split.return_value = (split, None)
+        mock_register.filter.return_value.exists.return_value = False
+
+        raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "11107 rawdata.csv", entity="account_history")
+        mapping = account_history.suggested_mapping(headers)
+        preview = account_history.preview_rows(rows, headers, mapping, {"bank_account_id": 7})
+        expense = preview["parsed_rows"][1]
+        self.assertEqual(expense["transaction_type"], "Expense")
+        self.assertEqual(expense["side"], "credit")
+        self.assertEqual(expense["amount"], "300")
+        self.assertEqual(expense["split_account"], "61015")
+
+    def test_resolve_amount_and_side_prefers_debit_column(self) -> None:
+        row = {"Debit": "800", "Credit": "", "Amount": "800"}
+        mapping = {"debit": "Debit", "credit": "Credit", "amount": "Amount"}
+        side, amount = account_history._resolve_amount_and_side(row, mapping)
+        self.assertEqual(side, "debit")
+        self.assertEqual(amount, Decimal("800"))
+
+
 @override_settings(
     CACHES={
         "default": {

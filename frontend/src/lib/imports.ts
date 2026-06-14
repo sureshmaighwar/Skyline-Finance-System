@@ -71,6 +71,7 @@ export type ImportOptions = {
   skip_duplicates?: boolean;
   import_inactive?: boolean;
   import_balances?: boolean;
+  bank_account_id?: number;
 };
 
 export async function previewImport(

@@ -31,6 +31,7 @@ type BulkImportModalProps = {
   open: boolean;
   onClose: () => void;
   entity: ImportEntity;
+  bankAccountId?: number;
   onComplete?: () => void;
   onImportSuccess?: (result: ImportCommitResponse) => void;
   onSwitchEntity?: (entity: ImportEntity) => void;
@@ -40,7 +41,15 @@ function newIdempotencyKey(): string {
   return crypto.randomUUID();
 }
 
-export function BulkImportModal({ open, onClose, entity, onComplete, onImportSuccess, onSwitchEntity }: BulkImportModalProps) {
+export function BulkImportModal({
+  open,
+  onClose,
+  entity,
+  bankAccountId,
+  onComplete,
+  onImportSuccess,
+  onSwitchEntity,
+}: BulkImportModalProps) {
   const [step, setStep] = useState<Step>("upload");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
@@ -116,10 +125,18 @@ export function BulkImportModal({ open, onClose, entity, onComplete, onImportSuc
     onClose();
   };
 
+  const importOptions = useMemo<ImportOptions>(
+    () => ({
+      ...options,
+      ...(bankAccountId != null && Number.isFinite(bankAccountId) ? { bank_account_id: bankAccountId } : {}),
+    }),
+    [options, bankAccountId],
+  );
+
   const previewMutation = useMutation({
     mutationFn: async () => {
       if (!file) throw new Error("Choose a file first.");
-      return previewImport(entity, file, columnMapping, options);
+      return previewImport(entity, file, columnMapping, importOptions);
     },
     onSuccess: (data) => {
       setPreview(data);
@@ -139,7 +156,7 @@ export function BulkImportModal({ open, onClose, entity, onComplete, onImportSuc
   const commitMutation = useMutation({
     mutationFn: async () => {
       if (!preview?.preview_token) throw new Error("Preview expired. Upload again.");
-      return commitImport(preview.preview_token, options, newIdempotencyKey());
+      return commitImport(preview.preview_token, importOptions, newIdempotencyKey());
     },
     onSuccess: (data) => {
       setResult(data);
@@ -170,7 +187,7 @@ export function BulkImportModal({ open, onClose, entity, onComplete, onImportSuc
       return;
     }
     try {
-      const initial = await previewImport(entity, file, undefined, options);
+      const initial = await previewImport(entity, file, undefined, importOptions);
       setColumnMapping(initial.column_mapping || initial.suggested_mapping || {});
       setPreview(initial);
       setMismatch(null);

@@ -43,7 +43,7 @@ class ImportPreviewView(SearchReadMixin, APIView):
         try:
             handler = get_handler(entity)
             file_bytes, filename = read_upload_bytes(uploaded)
-            headers, rows = load_tabular_rows(file_bytes, filename)
+            headers, rows = load_tabular_rows(file_bytes, filename, entity=entity)
             export_info = analyze_export_match(selected_entity=entity, headers=headers, file_bytes=file_bytes)
             if export_info["export_mismatch"]:
                 return fail(
@@ -60,6 +60,8 @@ class ImportPreviewView(SearchReadMixin, APIView):
                 )
             mapping = _parse_json_field(request.data.get("column_mapping"), handler["suggested_mapping"](headers))
             options = _parse_json_field(request.data.get("options"), {})
+            if filename and "import_filename" not in options:
+                options = {**options, "import_filename": filename}
             preview = handler["preview_rows"](rows, headers, mapping, options)
             token = store_preview(
                 user_id=request.user.id,

@@ -18,6 +18,8 @@ IDEMPOTENCY_CACHE_TTL = 86400
 PREVIEW_CACHE_PREFIX = "import_preview:"
 IDEMPOTENCY_CACHE_PREFIX = "import_commit:"
 
+_DATE_LIKE_RE = re.compile(r"^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$")
+
 
 def normalize_header(value: str) -> str:
     """Normalize a header cell for fuzzy matching."""
@@ -61,11 +63,15 @@ def read_upload_bytes(uploaded) -> tuple[bytes, str]:
     return b"".join(chunks), name.lower()
 
 
-def load_tabular_rows(file_bytes: bytes, filename: str) -> tuple[list[str], list[dict[str, str]]]:
+def load_tabular_rows(
+    file_bytes: bytes,
+    filename: str,
+    entity: str | None = None,
+) -> tuple[list[str], list[dict[str, str]]]:
     """Load CSV/XLS/XLSX into header list and row dicts keyed by original headers."""
     ext = filename.rsplit(".", 1)[-1] if "." in filename else "csv"
     if ext == "csv":
-        return _load_csv_rows(file_bytes)
+        return _load_csv_rows(file_bytes, entity=entity)
     if ext == "xls":
         return _load_xls_rows(file_bytes)
     if ext == "xlsx":
@@ -73,16 +79,56 @@ def load_tabular_rows(file_bytes: bytes, filename: str) -> tuple[list[str], list
     raise ValueError("Unsupported file type. Upload CSV, XLS, or XLSX.")
 
 
-def _load_csv_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+def _looks_like_date_cell(value: str) -> bool:
+    return bool(_DATE_LIKE_RE.match((value or "").strip()))
+
+
+def _is_balance_footer_row(row: list[str]) -> bool:
+    if not row:
+        return True
+    first = (row[0] or "").strip().upper()
+    return first in {"STARTING BALANCE", "ENDING BALANCE", "TOTAL"}
+
+
+def _detect_register_header_row_index(raw_rows: list[list[str]]) -> int | None:
+    """Detect bank register export headers (Transaction Type + Amount/Debit/Credit)."""
+    for idx, row in enumerate(raw_rows[:20]):
+        norms = {normalize_header(cell) for cell in row if cell}
+        has_tx = "transaction_type" in norms
+        has_amount = "amount" in norms
+        has_debit_credit = "debit" in norms and "credit" in norms
+        if has_tx and (has_amount or has_debit_credit):
+            return idx
+    return None
+
+
+def _repair_blank_date_header(headers: list[str], raw_rows: list[list[str]], header_idx: int) -> list[str]:
+    if headers and not (headers[0] or "").strip():
+        if header_idx + 1 < len(raw_rows) and raw_rows[header_idx + 1]:
+            if _looks_like_date_cell(raw_rows[header_idx + 1][0]):
+                repaired = list(headers)
+                repaired[0] = "Date"
+                return repaired
+    return headers
+
+
+def _load_csv_rows(file_bytes: bytes, entity: str | None = None) -> tuple[list[str], list[dict[str, str]]]:
     text = file_bytes.decode("utf-8-sig", errors="replace")
     reader = csv.reader(io.StringIO(text))
     raw_rows = [[(cell or "").strip() for cell in row] for row in reader if any((cell or "").strip() for cell in row)]
-    header_idx = _detect_header_row_index(raw_rows, required_any=("number", "full_name", "type", "date", "vendor", "display_name"))
+    header_idx = _detect_header_row_index(
+        raw_rows,
+        required_any=("number", "full_name", "type", "date", "vendor", "display_name"),
+    )
+    if header_idx is None and entity == "account_history":
+        header_idx = _detect_register_header_row_index(raw_rows)
     if header_idx is None:
         raise ValueError("Could not locate a header row in the CSV.")
-    headers = raw_rows[header_idx]
+    headers = _repair_blank_date_header(raw_rows[header_idx], raw_rows, header_idx)
     rows: list[dict[str, str]] = []
     for row in raw_rows[header_idx + 1 :]:
+        if entity == "account_history" and _is_balance_footer_row(row):
+            continue
         if len(row) < len(headers):
             row = row + [""] * (len(headers) - len(row))
         rows.append({headers[i]: (row[i] if i < len(row) else "") for i in range(len(headers))})
