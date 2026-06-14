@@ -94,13 +94,15 @@ export async function commitImport(
   previewToken: string,
   options?: ImportOptions,
   idempotencyKey?: string,
-): Promise<ImportCommitResponse> {
+): Promise<ImportCommitResponse & { message: string }> {
   const headers: Record<string, string> = {};
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const body: Record<string, unknown> = { preview_token: previewToken, options: options ?? {} };
   if (idempotencyKey) body.idempotency_key = idempotencyKey;
-  const { data, message } = apiDataWithMessage(await api.post("/api/imports/commit/", body, { headers }));
-  return { ...data, message } as ImportCommitResponse & { message?: string };
+  const { data, message } = apiDataWithMessage<ImportCommitResponse>(
+    await api.post("/api/imports/commit/", body, { headers }),
+  );
+  return { ...data, message };
 }
 
 export async function downloadImportTemplate(entity: ImportEntity): Promise<void> {
