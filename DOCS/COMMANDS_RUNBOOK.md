@@ -217,3 +217,5 @@ Short, sequence-based log of commands used on this codebase.
 [107] Restart `runserver` after `CORS_ALLOW_HEADERS` change; hard refresh SPA before Confirm import on COA.
 
 [108] `python manage.py test core.tests.test_import_services -v 1` — Account History resolver, XLS dates, error_rows, register commit tests.
+
+[109] cd frontend && npx tsc --noEmit && npm run build — verify frontend CI typecheck and production build after imports.ts fix.
