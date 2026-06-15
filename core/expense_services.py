@@ -13,8 +13,12 @@ from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
+from core import bank_services
 from core.audit import write_audit
+from core.bank_constants import SIDE_CREDIT
 from core.models import (
+    BankRegisterEntry,
+    BankTransactionType,
     Currency,
     Expense,
     ExpenseAttachment,
@@ -61,6 +65,36 @@ def _category_summary(lines: list[ExpenseLine]) -> str:
         cat = categories[0]
         return f"{cat.code} {cat.name}"
     return "Split"
+
+
+def _expense_tx_type() -> BankTransactionType:
+    row, _ = BankTransactionType.objects.get_or_create(
+        name="Expense",
+        defaults={"kind": "expense", "is_active": True},
+    )
+    return row
+
+
+def post_expense_to_register(expense: Expense, user) -> None:
+    BankRegisterEntry.objects.filter(
+        source_type=BankRegisterEntry.SOURCE_EXPENSE,
+        source_id=expense.id,
+    ).delete()
+    first_line = expense.lines.select_related("chart_account").order_by("sort_order", "id").first()
+    chart_account_id = first_line.chart_account_id if first_line else None
+    BankRegisterEntry.objects.create(
+        bank_account=expense.payment_account,
+        entry_date=expense.payment_date,
+        transaction_type=_expense_tx_type(),
+        memo=expense.memo or f"Expense #{expense.ref_no}",
+        entry_name=f"Expense #{expense.ref_no}",
+        chart_account_id=chart_account_id,
+        side=SIDE_CREDIT,
+        amount=expense.total,
+        source_type=BankRegisterEntry.SOURCE_EXPENSE,
+        source_id=expense.id,
+        created_by=user,
+    )
 
 
 def _line_tax(amount: Decimal, rate_percent: Decimal, tax_mode: str) -> Decimal:
@@ -329,6 +363,9 @@ def create_expense(payload: dict[str, Any], user) -> dict[str, Any]:
         updated_by=user,
     )
     _sync_lines(expense, lines, expense.tax_mode)
+    if not payload.get("skip_register_post"):
+        post_expense_to_register(expense, user)
+        bank_services._RECEPTIONIST_TOTAL_CACHE.clear()
     write_audit(
         action="expense_create",
         user=user,
@@ -366,6 +403,9 @@ def update_expense(expense_id: int, payload: dict[str, Any], user) -> dict[str, 
 
     if "lines" in payload:
         _sync_lines(expense, lines, tax_mode)
+    if not payload.get("skip_register_post"):
+        post_expense_to_register(expense, user)
+        bank_services._RECEPTIONIST_TOTAL_CACHE.clear()
 
     write_audit(
         action="expense_update",
@@ -381,6 +421,11 @@ def update_expense(expense_id: int, payload: dict[str, Any], user) -> dict[str, 
 def delete_expense(expense_id: int, user) -> None:
     expense = Expense.objects.get(pk=expense_id)
     ref_no = expense.ref_no
+    BankRegisterEntry.objects.filter(
+        source_type=BankRegisterEntry.SOURCE_EXPENSE,
+        source_id=expense.id,
+    ).delete()
+    bank_services._RECEPTIONIST_TOTAL_CACHE.clear()
     for att in expense.attachments.all():
         if att.file and os.path.isfile(att.file.path):
             os.remove(att.file.path)

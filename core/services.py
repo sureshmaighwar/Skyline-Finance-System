@@ -704,6 +704,20 @@ def toggle_payment_clearance(
                 "updated_at",
             ]
         )
+        if action == "check" and next_status == PaymentClearance.APPROVED_TEAM:
+            from core import receptionist_register_services
+
+            receptionist_register_services.post_receptionist_payment_to_register(
+                clearance.transaction_log,
+                actor,
+            )
+        elif action == "uncheck" and previous_status == PaymentClearance.APPROVED_TEAM:
+            from core.models import BankRegisterEntry
+
+            BankRegisterEntry.objects.filter(
+                source_type=BankRegisterEntry.SOURCE_RECEPTIONIST,
+                source_id=clearance.transaction_log_id,
+            ).delete()
         return clearance
 
 

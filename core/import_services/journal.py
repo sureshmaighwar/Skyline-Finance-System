@@ -6,8 +6,16 @@ import csv
 import io
 from typing import Any
 
+from django.db import transaction
+
 from core import accounting_docs_services as docs
-from core.import_services.base import build_suggested_mapping, preview_slice, summarize_preview_rows
+from core.import_services.base import (
+    apply_import_balance_policy,
+    build_suggested_mapping,
+    finalize_import_balance_policy,
+    preview_slice,
+    summarize_preview_rows,
+)
 
 ENTITY = "journal_entries"
 
@@ -95,11 +103,14 @@ def preview_rows(
     }
 
 
+@transaction.atomic
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
     csv_text = options.get("csv_text") or ""
     if not csv_text:
         raise ValueError("Import payload missing. Re-upload the file.")
+    watermark, freeze_balances = apply_import_balance_policy(options)
     result = docs.import_journal_entries_from_csv(csv_text, user)
+    frozen_register_rows = finalize_import_balance_policy(watermark=watermark, freeze=freeze_balances)
     return {
         "entity": ENTITY,
         "created": result.get("imported", 0),
@@ -107,6 +118,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         "skipped": 0,
         "errors": 0,
         "entries": preview_slice(result.get("entries") or [], 20),
+        "frozen_register_rows": frozen_register_rows,
+        "coa_balances_unchanged": freeze_balances,
     }
 
 

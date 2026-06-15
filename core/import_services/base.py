@@ -405,7 +405,15 @@ def row_value(row: dict[str, str], mapping: dict[str, str | None], field: str) -
 
 
 def summarize_preview_rows(rows: list[dict[str, Any]]) -> dict[str, int]:
-    summary = {"create": 0, "update": 0, "skip": 0, "error": 0, "warning": 0}
+    summary = {
+        "create": 0,
+        "update": 0,
+        "skip": 0,
+        "error": 0,
+        "warning": 0,
+        "already_exists": 0,
+        "skip_other": 0,
+    }
     for row in rows:
         action = row.get("action") or "create"
         if action in summary:
@@ -414,6 +422,11 @@ def summarize_preview_rows(rows: list[dict[str, Any]]) -> dict[str, int]:
             summary["error"] += 1
         if row.get("warnings"):
             summary["warning"] += 1
+        if action == "skip":
+            if row.get("skip_reason") == "already_exists":
+                summary["already_exists"] += 1
+            else:
+                summary["skip_other"] += 1
     return summary
 
 
@@ -460,3 +473,60 @@ def preview_slice(rows: list[dict[str, Any]], limit: int = 50) -> list[dict[str,
 
 def preview_error_rows(rows: list[dict[str, Any]], limit: int = 100) -> list[dict[str, Any]]:
     return [row for row in rows if _is_preview_error_row(row)][:limit]
+
+
+def apply_import_balance_policy(options: dict[str, Any]) -> tuple[int, bool]:
+    """Capture register watermark and whether new rows should skip COA balance updates."""
+    from django.db.models import Max
+
+    from core.models import BankRegisterEntry
+
+    update_balances = options.get("update_coa_balances", False) is True
+    watermark = BankRegisterEntry.objects.aggregate(m=Max("id"))["m"] or 0
+    return watermark, not update_balances
+
+
+def finalize_import_balance_policy(*, watermark: int, freeze: bool) -> int:
+    """Mark register rows created during this import as non-balance-affecting when requested."""
+    if not freeze:
+        return 0
+    from core.models import BankRegisterEntry
+
+    return BankRegisterEntry.objects.filter(id__gt=watermark).update(affects_balance=False)
+
+
+def resolve_import_mode(entity: str, options: dict[str, Any]) -> dict[str, bool]:
+    """Normalize import option flags for entity-scoped local vs linked routing."""
+    _ = entity
+    create_linked = options.get("create_linked_documents", False) is not False
+    post_coa_balance = options.get("update_coa_balances", False) is True
+    return {
+        "create_linked_documents": create_linked,
+        "post_coa_balance": post_coa_balance,
+        "local_only": not create_linked,
+        "freeze_register_balances": not post_coa_balance,
+    }
+
+
+def merge_import_options(cached: dict[str, Any] | None, request: dict[str, Any] | None) -> dict[str, Any]:
+    """Merge cached preview options with commit-time overrides (commit wins)."""
+    return {**(cached or {}), **(request or {})}
+
+
+def refresh_parsed_rows_for_commit(
+    *,
+    handler: dict[str, Any],
+    payload: dict[str, Any],
+    options: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Re-run preview with final options so checkbox changes apply before commit."""
+    source_rows = payload.get("source_rows")
+    headers = payload.get("headers")
+    if not source_rows or not headers:
+        return payload.get("parsed_rows") or []
+    mapping = payload.get("column_mapping") or {}
+    preview = handler["preview_rows"](source_rows, headers, mapping, options)
+    csv_text = preview.get("csv_text") or payload.get("csv_text")
+    if csv_text:
+        options["csv_text"] = csv_text
+    return preview.get("parsed_rows") or []

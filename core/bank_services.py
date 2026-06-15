@@ -119,6 +119,30 @@ def serialize_product_service(row: BankProductService) -> dict[str, Any]:
     }
 
 
+def _register_entry_actions(row: BankRegisterEntry) -> dict[str, Any]:
+    """Derive edit/delete permissions and deep-link paths for register rows."""
+    source_type = getattr(row, "source_type", BankRegisterEntry.SOURCE_MANUAL) or BankRegisterEntry.SOURCE_MANUAL
+    source_id = getattr(row, "source_id", None)
+    can_edit = False
+    can_delete = False
+    source_edit_path: str | None = None
+
+    if source_type == BankRegisterEntry.SOURCE_MANUAL:
+        can_edit = True
+        can_delete = True
+    elif source_type == BankRegisterEntry.SOURCE_EXPENSE and source_id:
+        can_edit = True
+        can_delete = True
+        source_edit_path = f"/dashboard/accounting-team/expenses/{source_id}"
+
+    return {
+        "source_id": source_id,
+        "can_edit": can_edit,
+        "can_delete": can_delete,
+        "source_edit_path": source_edit_path,
+    }
+
+
 def serialize_register_entry(row: BankRegisterEntry) -> dict[str, Any]:
     debit = str(row.amount.quantize(TWO)) if row.side == SIDE_DEBIT else ""
     credit = str(row.amount.quantize(TWO)) if row.side == SIDE_CREDIT else ""
@@ -140,10 +164,12 @@ def serialize_register_entry(row: BankRegisterEntry) -> dict[str, Any]:
         category_label = f"{row.category.code} {row.category.name}"
     source_type = getattr(row, "source_type", BankRegisterEntry.SOURCE_MANUAL) or BankRegisterEntry.SOURCE_MANUAL
     source_key = "manual" if source_type == BankRegisterEntry.SOURCE_MANUAL else source_type
+    actions = _register_entry_actions(row)
     return {
         "id": row.id,
         "source": source_key,
         "editable": source_type == BankRegisterEntry.SOURCE_MANUAL,
+        **actions,
         "entry_date": row.entry_date.isoformat(),
         "recorded_at": row.created_at.isoformat() if row.created_at else None,
         "transaction_type": row.transaction_type.name if row.transaction_type_id else "",
@@ -162,6 +188,7 @@ def serialize_register_entry(row: BankRegisterEntry) -> dict[str, Any]:
         "credit": credit,
         "amount": str(row.amount.quantize(TWO)),
         "balance": None,
+        "affects_balance": getattr(row, "affects_balance", True),
     }
 
 
@@ -177,7 +204,7 @@ def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
     if not account_ids:
         return {}
     agg = (
-        BankRegisterEntry.objects.filter(bank_account_id__in=account_ids)
+        BankRegisterEntry.objects.filter(bank_account_id__in=account_ids, affects_balance=True)
         .values("bank_account_id")
         .annotate(
             debits=Sum(
@@ -274,10 +301,9 @@ def serialize_bank_account_list(
     manual_delta: Decimal,
     receptionist_total: Decimal | None = None,
 ) -> dict[str, Any]:
+    del receptionist_total
     starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
     balance = (starting + manual_delta).quantize(TWO)
-    if row.receptionist_register and receptionist_total is not None:
-        balance = (balance + receptionist_total).quantize(TWO)
     return {
         "id": row.id,
         "code": row.code,
@@ -325,11 +351,8 @@ def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any
     include_balance = filters.get("include_balance", "true") != "false"
     if include_balance:
         manual_deltas = _bulk_manual_balance_deltas(account_ids)
-        needs_rec = any(r.receptionist_register for r in rows)
-        rec_total = _receptionist_debit_total() if needs_rec else None
     else:
         manual_deltas = {}
-        rec_total = None
     results = []
     for r in rows:
         if include_balance:
@@ -337,7 +360,6 @@ def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any
                 serialize_bank_account_list(
                     r,
                     manual_delta=manual_deltas.get(r.id, Decimal("0")),
-                    receptionist_total=rec_total if r.receptionist_register else None,
                 )
             )
         else:
@@ -360,10 +382,7 @@ def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any
 def compute_account_balance(account: BankAccount) -> Decimal:
     manual_delta = _bulk_manual_balance_deltas([account.id]).get(account.id, Decimal("0"))
     starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
-    balance = (starting + manual_delta).quantize(TWO)
-    if account.receptionist_register:
-        balance = (balance + _receptionist_debit_total()).quantize(TWO)
-    return balance
+    return (starting + manual_delta).quantize(TWO)
 
 
 def _build_receptionist_memo(
@@ -413,6 +432,12 @@ def _receptionist_register_light_rows(
     if not transactions:
         return []
     txn_ids = [t.id for t in transactions]
+    posted_ids = set(
+        BankRegisterEntry.objects.filter(
+            source_type=BankRegisterEntry.SOURCE_RECEPTIONIST,
+            source_id__in=txn_ids,
+        ).values_list("source_id", flat=True)
+    )
     clearance_map = services.ensure_payment_clearances(transactions)
     parents_with_subs = set(
         SubTransaction.objects.filter(parent_transaction_log_id__in=txn_ids).values_list(
@@ -429,7 +454,9 @@ def _receptionist_register_light_rows(
     light: list[dict[str, Any]] = []
     for txn in transactions:
         clearance = clearance_map.get(txn.id)
-        if not clearance:
+        if not clearance or not clearance.is_cleared:
+            continue
+        if txn.id in posted_ids:
             continue
         if txn.id in parents_with_subs:
             continue
@@ -584,6 +611,8 @@ REGISTER_DEFAULT_ORDERING = "-entry_date"
 
 
 def _row_net(row: dict[str, Any]) -> Decimal:
+    if row.get("affects_balance") is False:
+        return Decimal("0")
     return (Decimal(row.get("debit") or "0") - Decimal(row.get("credit") or "0")).quantize(TWO)
 
 
@@ -596,13 +625,7 @@ def _period_opening_balance(account: BankAccount, date_from: date | None) -> Dec
 
 
 def _merged_period_opening(account: BankAccount, date_from: date | None) -> Decimal:
-    opening = _period_opening_balance(account, date_from)
-    if not date_from:
-        return opening
-    prior_to = date_from.fromordinal(date_from.toordinal() - 1)
-    for item in _receptionist_register_light_rows(date_to=prior_to):
-        opening = (opening + _row_net(item)).quantize(TWO)
-    return opening
+    return _period_opening_balance(account, date_from)
 
 
 def _balance_key(item: dict[str, Any]) -> tuple[str, int]:
@@ -643,6 +666,7 @@ def _manual_entry_to_light(entry: BankRegisterEntry) -> dict[str, Any]:
         "recorded_at": entry.created_at.isoformat() if entry.created_at else "",
         "debit": str(entry.amount.quantize(TWO)) if entry.side == SIDE_DEBIT else "",
         "credit": str(entry.amount.quantize(TWO)) if entry.side == SIDE_CREDIT else "",
+        "affects_balance": getattr(entry, "affects_balance", True),
     }
 
 
@@ -702,7 +726,7 @@ def _manual_balance_delta_before(
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> Decimal:
-    qs = BankRegisterEntry.objects.filter(bank_account=account)
+    qs = BankRegisterEntry.objects.filter(bank_account=account, affects_balance=True)
     if date_from:
         qs = qs.filter(entry_date__gte=date_from)
     if date_to:
@@ -784,9 +808,11 @@ def build_account_register(
         else:
             page_entries = display_entries
         merged = [_attach_register_balance(serialize_register_entry(r), balance_map) for r in page_entries]
+        has_frozen = BankRegisterEntry.objects.filter(bank_account=account, affects_balance=False).exists()
         return {
             "starting_balance": str(opening),
             "ending_balance": str(ending),
+            "has_frozen_balance_rows": has_frozen,
             "count": total,
             "page": page,
             "limit": limit,
@@ -803,6 +829,7 @@ def build_account_register(
             "recorded_at": r.created_at.isoformat() if r.created_at else "",
             "debit": str(r.amount.quantize(TWO)) if r.side == SIDE_DEBIT else "",
             "credit": str(r.amount.quantize(TWO)) if r.side == SIDE_CREDIT else "",
+            "affects_balance": getattr(r, "affects_balance", True),
         }
         for r in manual_entries
     ]
@@ -870,9 +897,11 @@ def build_account_register(
             full_rows.sort(key=sort_keys[key_name], reverse=reverse)
         for row in full_rows:
             _attach_register_balance(row, balance_map)
+        has_frozen = BankRegisterEntry.objects.filter(bank_account=account, affects_balance=False).exists()
         return {
             "starting_balance": str(opening),
             "ending_balance": str(ending),
+            "has_frozen_balance_rows": has_frozen,
             "count": len(full_rows),
             "page": page,
             "limit": limit,
@@ -900,6 +929,9 @@ def build_account_register(
     return {
         "starting_balance": str(opening),
         "ending_balance": str(ending),
+        "has_frozen_balance_rows": BankRegisterEntry.objects.filter(
+            bank_account=account, affects_balance=False
+        ).exists(),
         "count": total,
         "page": page,
         "limit": limit,
@@ -908,12 +940,127 @@ def build_account_register(
     }
 
 
+def _register_category_fields(payload: dict) -> dict[str, Any]:
+    """Register Category column uses chart_account_id (BankAccount); not ExpenseCategory FK."""
+    chart_id = payload.get("chart_account_id")
+    if chart_id:
+        return {"category_id": None, "chart_account_id": chart_id}
+    return {"category_id": payload.get("category_id"), "chart_account_id": None}
+
+
 def create_register_entry(account: BankAccount, payload: dict, user) -> dict[str, Any]:
     tx_type = BankTransactionType.objects.get(pk=payload["transaction_type_id"])
-    side = payload.get("side") or default_side_for_kind(tx_type.kind)
+    tx_name = (tx_type.name or "").strip().lower()
+    if tx_name in {"journal entry", "transfer"}:
+        raise ValueError("Manual register entry for Journal Entry/Transfer is not allowed. Use linked document pages.")
+
     amount = Decimal(str(payload["amount"])).quantize(TWO)
     if amount <= 0:
         raise ValueError("Amount must be greater than zero.")
+
+    if tx_type.kind == TRANSACTION_KIND_EXPENSE:
+        from core import expense_services
+
+        expense = expense_services.create_expense(
+            {
+                "payment_account_id": account.id,
+                "payment_date": payload["entry_date"],
+                "currency_id": account.currency_id,
+                "memo": payload.get("memo") or "",
+                "lines": [
+                    {
+                        "chart_account_id": payload.get("chart_account_id"),
+                        "description": payload.get("memo") or "Expense",
+                        "amount": amount,
+                        "tax_rate_id": None,
+                    }
+                ],
+            },
+            user,
+        )
+        expense_id = expense.get("id")
+        if not expense_id:
+            raise ValueError("Expense created but register posting could not be resolved.")
+        row = (
+            BankRegisterEntry.objects.select_related(
+                "transaction_type", "unit_room", "category", "product_service", "chart_account"
+            )
+            .filter(
+                bank_account=account,
+                source_type=BankRegisterEntry.SOURCE_EXPENSE,
+                source_id=expense_id,
+            )
+            .order_by("-id")
+            .first()
+        )
+        if not row:
+            raise ValueError("Expense created but bank register entry was not posted.")
+        return serialize_register_entry(row)
+
+    if tx_type.kind == TRANSACTION_KIND_PAYMENT:
+        from core import invoice_services
+
+        unit_label = (payload.get("unit_label") or "").strip()
+        unit_room_id = payload.get("unit_room_id")
+        if unit_room_id or unit_label:
+            open_invoices = invoice_services.list_open_invoices(
+                filters={
+                    "customer_room_id": unit_room_id,
+                    "customer_unit_label": unit_label or None,
+                },
+                page=1,
+                limit=100,
+            ).get("results", [])
+            remaining = amount
+            lines: list[dict[str, Any]] = []
+            for invoice_row in open_invoices:
+                if remaining <= 0:
+                    break
+                open_balance = Decimal(str(invoice_row.get("open_balance") or "0")).quantize(TWO)
+                if open_balance <= 0:
+                    continue
+                apply_amount = min(remaining, open_balance).quantize(TWO)
+                if apply_amount <= 0:
+                    continue
+                lines.append(
+                    {
+                        "invoice_id": invoice_row["id"],
+                        "payment_amount": str(apply_amount),
+                        "credit_applied": "0",
+                    }
+                )
+                remaining = (remaining - apply_amount).quantize(TWO)
+            if lines:
+                payment = invoice_services.create_invoice_payment(
+                    {
+                        "customer_room_id": unit_room_id,
+                        "customer_unit_label": unit_label,
+                        "payment_date": payload["entry_date"],
+                        "deposit_account_id": account.id,
+                        "amount_received": amount,
+                        "currency_id": account.currency_id,
+                        "memo": payload.get("memo") or "",
+                        "lines": lines,
+                    },
+                    user,
+                )
+                payment_id = payment.get("id")
+                row = (
+                    BankRegisterEntry.objects.select_related(
+                        "transaction_type", "unit_room", "category", "product_service", "chart_account"
+                    )
+                    .filter(
+                        bank_account=account,
+                        source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+                        source_id=payment_id,
+                    )
+                    .order_by("-id")
+                    .first()
+                )
+                if row:
+                    return serialize_register_entry(row)
+
+    side = payload.get("side") or default_side_for_kind(tx_type.kind)
     unit_label = (payload.get("unit_label") or "").strip() or None
     unit_room_id = payload.get("unit_room_id")
     entry_name = ""
@@ -928,6 +1075,7 @@ def create_register_entry(account: BankAccount, payload: dict, user) -> dict[str
             if label:
                 entry_name = f"Cash customer EGP: {label}"
                 unit_label = label
+    category_fields = _register_category_fields(payload)
     row = BankRegisterEntry.objects.create(
         bank_account=account,
         entry_date=payload["entry_date"],
@@ -936,8 +1084,8 @@ def create_register_entry(account: BankAccount, payload: dict, user) -> dict[str
         unit_label=unit_label or "",
         entry_name=entry_name,
         memo=payload.get("memo") or "",
-        category_id=payload.get("category_id"),
-        chart_account_id=payload.get("chart_account_id"),
+        category_id=category_fields["category_id"],
+        chart_account_id=category_fields["chart_account_id"],
         side=side,
         amount=amount,
         product_service_id=payload.get("product_service_id"),
@@ -980,8 +1128,9 @@ def update_register_entry(account: BankAccount, entry_id: int, payload: dict, us
     row.unit_label = unit_label or ""
     row.entry_name = entry_name
     row.memo = payload.get("memo") or ""
-    row.category_id = payload.get("category_id")
-    row.chart_account_id = payload.get("chart_account_id")
+    category_fields = _register_category_fields(payload)
+    row.category_id = category_fields["category_id"]
+    row.chart_account_id = category_fields["chart_account_id"]
     row.side = side
     row.amount = amount
     row.product_service_id = payload.get("product_service_id")
@@ -989,14 +1138,22 @@ def update_register_entry(account: BankAccount, entry_id: int, payload: dict, us
     return serialize_register_entry(row)
 
 
-def delete_register_entry(account: BankAccount, entry_id: int) -> None:
+def delete_register_entry(account: BankAccount, entry_id: int, user=None) -> None:
     try:
         row = BankRegisterEntry.objects.get(pk=entry_id, bank_account=account)
     except BankRegisterEntry.DoesNotExist:
         raise ValueError("Register entry not found.")
-    if row.source_type != BankRegisterEntry.SOURCE_MANUAL:
-        raise ValueError("Cannot delete system-posted register entries.")
-    row.delete()
+    if row.source_type == BankRegisterEntry.SOURCE_MANUAL:
+        row.delete()
+        return
+    if row.source_type == BankRegisterEntry.SOURCE_EXPENSE and row.source_id:
+        if user is None:
+            raise ValueError("User required to delete expense-linked register entry.")
+        from core import expense_services
+
+        expense_services.delete_expense(row.source_id, user)
+        return
+    raise ValueError("Cannot delete system-posted register entries.")
 
 
 def export_bank_accounts_csv(filters: dict) -> str:

@@ -171,9 +171,11 @@ class BankAccountRegisterEntryDetailView(APIView):
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
         try:
-            bank_services.delete_register_entry(account, entry_id)
+            bank_services.delete_register_entry(account, entry_id, request.user)
         except ValueError as exc:
-            return fail("delete_failed", str(exc), status=404)
+            msg = str(exc)
+            status = 403 if "Cannot delete" in msg or "User required" in msg else 404
+            return fail("delete_failed", msg, status=status)
         return ok(None, message="Register entry deleted.")
 
 

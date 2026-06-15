@@ -10,10 +10,13 @@ from typing import Any
 
 from django.db import transaction
 
+from core import bank_services
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT
 from core.import_services.account_resolve import resolve_bank_account, resolve_split_account
 from core.import_services.base import (
+    apply_import_balance_policy,
     build_suggested_mapping,
+    finalize_import_balance_policy,
     fuzzy_find_header,
     normalize_header,
     parse_decimal,
@@ -22,23 +25,39 @@ from core.import_services.base import (
     row_value,
     summarize_preview_rows,
 )
+from core.import_services.gl_transaction_router import (
+    LINKED_DOCUMENT_TARGETS,
+    allows_register_only_receipt,
+    build_idempotency_key,
+    effective_gl_options,
+    is_bank_cash_account,
+    is_beginning_balance_type,
+    is_general_ledger,
+    is_gl_import_duplicate,
+    preview_route,
+    requires_linked_document,
+    route_gl_row,
+)
 from core.import_services.qb_label_maps import qb_transaction_kind
 from core.models import BankAccount, BankRegisterEntry, BankTransactionType
 
 ENTITY = "account_history"
 
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "entry_date": ("date",),
+    "entry_date": ("date", "transaction date"),
     "transaction_type": ("transaction type", "txn type"),
-    "num": ("num", "no", "ref no", "reference"),
-    "name": ("name", "payee", "customer"),
-    "memo": ("memo/description", "memo", "memo description"),
-    "split": ("split", "split account", "category"),
+    "num": ("num", "no", "ref no", "reference", "number"),
+    "name": ("name", "payee", "customer", "supplier"),
+    "memo": ("memo/description", "memo", "memo description", "description"),
+    "split": ("split account", "split", "category"),
     "debit": ("debit",),
     "credit": ("credit",),
     "amount": ("amount",),
     "balance": ("balance", "running balance"),
     "section_account": ("__section_account__", "account", "account name"),
+    "supplier": ("supplier",),
+    "customer": ("customer",),
+    "number": ("number", "num"),
 }
 
 SYSTEM_FIELDS = [
@@ -142,6 +161,67 @@ def _entry_fingerprint(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _register_row_exists(
+    bank_account: BankAccount,
+    *,
+    entry_date: date,
+    abs_amount: Decimal,
+    memo: str,
+    side: str,
+    split_account_id: int | None = None,
+) -> bool:
+    """True when a register row already matches this import line (re-import dedup)."""
+    qs = BankRegisterEntry.objects.filter(
+        bank_account=bank_account,
+        entry_date=entry_date,
+        amount=abs_amount,
+        side=side,
+    )
+    if memo:
+        qs = qs.filter(memo=memo)
+    if split_account_id:
+        qs = qs.filter(chart_account_id=split_account_id)
+    return qs.exists()
+
+
+def _preview_skip_if_duplicate(
+    row: dict[str, Any],
+    *,
+    bank_account: BankAccount,
+    amount_raw: Decimal,
+    side: str,
+    skip_duplicates: bool,
+    create_linked_documents: bool,
+    existing_hashes: set[str],
+    fp: str,
+) -> None:
+    """Mark row as skip with skip_reason when a prior import or in-file duplicate exists."""
+    if not skip_duplicates or row.get("action") != "create":
+        return
+    idempotency_key = str(row.get("idempotency_key") or "")
+    entry_date = _parse_date(str(row.get("entry_date") or ""))
+    if entry_date is None:
+        return
+    if fp in existing_hashes:
+        row["action"] = "skip"
+        row["skip_reason"] = "duplicate_in_file"
+        return
+    if create_linked_documents and idempotency_key and is_gl_import_duplicate(idempotency_key):
+        row["action"] = "skip"
+        row["skip_reason"] = "already_exists"
+        return
+    if _register_row_exists(
+        bank_account,
+        entry_date=entry_date,
+        abs_amount=amount_raw,
+        memo=str(row.get("memo") or ""),
+        side=side,
+        split_account_id=row.get("split_account_id"),
+    ):
+        row["action"] = "skip"
+        row["skip_reason"] = "already_exists"
+
+
 def _side_and_amount(raw_amount: Decimal) -> tuple[str, Decimal]:
     if raw_amount >= 0:
         return SIDE_DEBIT, raw_amount
@@ -165,7 +245,6 @@ def _resolve_amount_and_side(
 
 
 def _row_from_section_parts(row: dict[str, str], current_account: str, parts: list[str]) -> dict[str, str]:
-    """Build a pseudo-row from pipe-split or col_N fallback."""
     if len(parts) >= len(_SECTION_COLUMNS):
         return {
             "__section_account__": current_account,
@@ -233,14 +312,23 @@ def _expand_section_rows(rows: list[dict[str, str]], headers: list[str]) -> list
     return expanded
 
 
-def preview_rows(
-    rows: list[dict[str, str]],
+def _sort_rows_chronologically(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(
+        rows,
+        key=lambda row: (
+            row.get("bank_account_id") or 0,
+            str(row.get("entry_date") or ""),
+            str(row.get("num") or row.get("number") or ""),
+            row.get("row") or 0,
+        ),
+    )
+
+
+def _build_effective_mapping(
     headers: list[str],
+    rows: list[dict[str, str]],
     mapping: dict[str, str | None],
-    options: dict[str, Any],
-) -> dict[str, Any]:
-    skip_duplicates = options.get("skip_duplicates", True) is not False
-    rows = _expand_section_rows(rows, headers)
+) -> dict[str, str | None]:
     effective_mapping = mapping or suggested_mapping(headers)
     if "__section_account__" in headers or any(r.get("__section_account__") for r in rows):
         effective_mapping = dict(effective_mapping)
@@ -248,16 +336,33 @@ def preview_rows(
     elif effective_mapping.get("section_account") is None and fuzzy_find_header(headers, ("account",)):
         effective_mapping = dict(effective_mapping)
         effective_mapping["section_account"] = fuzzy_find_header(headers, ("account", "account name"))
+    return effective_mapping
 
-    elif effective_mapping.get("section_account") is None and fuzzy_find_header(headers, ("account",)):
-        effective_mapping = dict(effective_mapping)
-        effective_mapping["section_account"] = fuzzy_find_header(headers, ("account", "account name"))
 
+def preview_rows(
+    rows: list[dict[str, str]],
+    headers: list[str],
+    mapping: dict[str, str | None],
+    options: dict[str, Any],
+) -> dict[str, Any]:
+    options = effective_gl_options(options)
+    skip_duplicates = options.get("skip_duplicates", True) is not False
+    update_coa_balances = options.get("update_coa_balances", False) is True
+    bank_sections_only = options.get("bank_sections_only", False) is not False and is_general_ledger(options)
+    strict_balance_check = (
+        options.get("strict_balance_check", False) is not False
+        and is_general_ledger(options)
+        and update_coa_balances
+    )
+    create_linked_documents = options.get("create_linked_documents", False) is not False
+    allow_balance_mismatch = options.get("allow_balance_mismatch", False) is True
+
+    rows = _expand_section_rows(rows, headers)
+    effective_mapping = _build_effective_mapping(headers, rows, mapping)
     default_account = _default_bank_account(options)
-    existing_hashes: set[str] = set()
-    preview: list[dict[str, Any]] = []
+
+    staged: list[dict[str, Any]] = []
     missing_accounts: set[str] = set()
-    running_by_section: dict[str, Decimal] = {}
 
     for idx, row in enumerate(rows, start=1):
         section = row_value(row, effective_mapping, "section_account") or row.get("__section_account__", "")
@@ -270,6 +375,8 @@ def preview_rows(
         memo = row_value(row, effective_mapping, "memo")
         name = row_value(row, effective_mapping, "name")
         split_raw = row_value(row, effective_mapping, "split")
+        supplier_col = row_value(row, effective_mapping, "supplier")
+        num = row_value(row, effective_mapping, "num") or row_value(row, effective_mapping, "number")
 
         if _is_footer_or_total_row(
             date_raw=entry_date_raw,
@@ -281,65 +388,139 @@ def preview_rows(
         if not entry_date_raw and amount_raw is None and not tx_type_name:
             continue
 
-        entry_date = _parse_date(entry_date_raw)
-        bank_account = resolve_bank_account(section) if section else None
-        if not bank_account and default_account:
-            bank_account = default_account
-            if not section:
-                section = f"{default_account.code} {default_account.name}"
-        split_account, split_warning = resolve_split_account(split_raw)
-
         errors: list[str] = []
         warnings: list[str] = []
-        if not entry_date:
-            errors.append("Invalid or missing date.")
-        if amount_raw is None or side is None:
-            errors.append("Invalid or missing amount.")
-        if not bank_account:
-            errors.append(f"Bank account not found: {section or '(missing section — import from register page or name file with account code)'}")
-            if section:
-                missing_accounts.add(section)
-        if not tx_type_name:
-            errors.append("Missing transaction type.")
-        if split_warning:
-            warnings.append(split_warning)
-
         action = "create"
-        if bank_account and entry_date and amount_raw is not None and side is not None:
-            fp = _entry_fingerprint(
-                bank_account.id,
-                entry_date.isoformat(),
-                str(amount_raw),
-                memo,
-                split_account.id if split_account else None,
+
+        entry_date = _parse_date(entry_date_raw)
+        bank_account = resolve_bank_account(section) if section else None
+        used_default_account = False
+        if not bank_account and default_account:
+            bank_account = default_account
+            used_default_account = True
+            if not section:
+                section = f"{default_account.code} {default_account.name}"
+        elif (
+            default_account
+            and bank_account
+            and bank_account.id != default_account.id
+            and options.get("bank_account_id")
+        ):
+            warnings.append(
+                f"Row uses section account {bank_account.code}, not register page account {default_account.code}."
             )
-            if skip_duplicates and fp in existing_hashes:
-                action = "skip"
-            elif skip_duplicates and BankRegisterEntry.objects.filter(
-                bank_account=bank_account,
-                entry_date=entry_date,
-                amount=amount_raw,
-                memo=memo,
-                chart_account=split_account,
-                side=side,
-            ).exists():
-                action = "skip"
-            existing_hashes.add(fp)
 
+        if bank_sections_only and bank_account and not is_bank_cash_account(bank_account):
+            continue
+
+        split_account, split_warning = resolve_split_account(split_raw)
         ref_balance = parse_decimal(row_value(row, effective_mapping, "balance"))
-        signed_amount = amount_raw if side == SIDE_DEBIT else (amount_raw * -1 if amount_raw is not None else None)
-        if signed_amount is not None and section and ref_balance is not None:
-            start = running_by_section.get(section)
-            if start is None:
-                start = bank_account.starting_balance if bank_account else Decimal("0")
-            running = start + signed_amount
-            running_by_section[section] = running
-            if abs(running - ref_balance) > Decimal("0.01"):
-                warnings.append(
-                    f"Running balance {running.quantize(Decimal('0.01'))} differs from QuickBooks balance {ref_balance}."
-                )
 
-        preview.append(
+        if is_beginning_balance_type(tx_type_name):
+            action = "skip"
+            if bank_account and ref_balance is not None:
+                skyline_opening = bank_services.compute_account_balance(bank_account)
+                delta = (skyline_opening - ref_balance).quantize(Decimal("0.01"))
+                if abs(delta) > Decimal("0.01"):
+                    msg = (
+                        f"Beginning Balance {ref_balance.quantize(Decimal('0.01'))} differs from "
+                        f"Skyline ending {skyline_opening} (delta {delta})."
+                    )
+                    if strict_balance_check and not allow_balance_mismatch:
+                        errors.append(msg)
+                    else:
+                        warnings.append(msg)
+        else:
+            if not entry_date:
+                errors.append("Invalid or missing date.")
+            if amount_raw is None or side is None:
+                errors.append("Invalid or missing amount.")
+            if not bank_account:
+                errors.append(
+                    f"Bank account not found: {section or '(missing section — import from register page or name file with account code)'}"
+                )
+                if section:
+                    missing_accounts.add(section)
+            if not tx_type_name:
+                errors.append("Missing transaction type.")
+            if split_warning:
+                warnings.append(split_warning)
+
+        route_meta: dict[str, Any] = {}
+        register_receipt = allows_register_only_receipt(tx_type_name, options)
+        if register_receipt and bank_account:
+            route_meta = {
+                "target_document": "register_only",
+                "linked_summary": "Payment/Deposit → register history row",
+                "idempotency_key": build_idempotency_key(
+                    bank_code=bank_account.code,
+                    entry_date=entry_date.isoformat() if entry_date else entry_date_raw,
+                    tx_type=tx_type_name,
+                    number=num,
+                    amount=str(amount_raw) if amount_raw is not None else "",
+                    side=side or "",
+                ),
+            }
+        elif create_linked_documents and not is_beginning_balance_type(tx_type_name):
+            route_meta = preview_route(
+                {
+                    "transaction_type": tx_type_name,
+                    "bank_account_code": bank_account.code if bank_account else "",
+                    "bank_account_id": bank_account.id if bank_account else None,
+                    "entry_date": entry_date.isoformat() if entry_date else entry_date_raw,
+                    "amount": str(amount_raw) if amount_raw is not None else "",
+                    "side": side or "",
+                    "num": num,
+                    "number": num,
+                    "split_account_id": split_account.id if split_account else None,
+                    "split_account_raw": split_raw,
+                    "entry_name": name,
+                    "supplier": supplier_col,
+                    "errors": errors,
+                }
+            )
+            if route_meta.get("target_document") == "skip" and not errors:
+                action = "skip"
+        elif not create_linked_documents and not is_beginning_balance_type(tx_type_name) and bank_account:
+            route_meta = {
+                "target_document": "register_only",
+                "linked_summary": f"Register row ({tx_type_name})",
+                "idempotency_key": build_idempotency_key(
+                    bank_code=bank_account.code,
+                    entry_date=entry_date.isoformat() if entry_date else entry_date_raw,
+                    tx_type=tx_type_name,
+                    number=num,
+                    amount=str(amount_raw) if amount_raw is not None else "",
+                    side=side or "",
+                ),
+            }
+        elif used_default_account and create_linked_documents and requires_linked_document(tx_type_name, options):
+            warnings.append(
+                f"Routable type '{tx_type_name}' assigned to default register account {bank_account.code if bank_account else '?'} — verify section/account column."
+            )
+
+        if (
+            create_linked_documents
+            and route_meta.get("target_document") == "transfer"
+            and not errors
+        ):
+            if not split_raw.strip():
+                errors.append(
+                    "Transfer row needs Split column mapped to the other bank/cash account "
+                    "(e.g. 11102 Cash on hand USD)."
+                )
+                action = "error"
+            elif not split_account:
+                errors.append(f"Transfer split account not found: {split_raw}")
+                action = "error"
+            elif not is_bank_cash_account(split_account):
+                errors.append(
+                    f"Transfer split must be a bank/cash account, not {split_account.account_type}: "
+                    f"{split_account.code} {split_account.name}"
+                )
+                action = "error"
+
+        staged.append(
             {
                 "row": idx,
                 "action": "error" if errors else action,
@@ -348,19 +529,134 @@ def preview_rows(
                 "bank_account_id": bank_account.id if bank_account else None,
                 "entry_date": entry_date.isoformat() if entry_date else entry_date_raw,
                 "transaction_type": tx_type_name,
+                "num": num,
                 "entry_name": name,
                 "memo": memo,
+                "supplier": supplier_col,
                 "split_account": split_account.code if split_account else split_raw,
                 "split_account_raw": split_raw,
+                "split_account_id": split_account.id if split_account else None,
                 "side": side or "",
                 "amount": str(amount_raw) if amount_raw is not None else "",
                 "reference_balance": str(ref_balance) if ref_balance is not None else "",
+                "target_document": route_meta.get("target_document", ""),
+                "linked_summary": route_meta.get("linked_summary", ""),
+                "idempotency_key": route_meta.get("idempotency_key", ""),
                 "errors": errors,
                 "warnings": warnings,
             }
         )
 
+    preview: list[dict[str, Any]] = []
+    running_by_section: dict[str, Decimal] = {}
+    qb_ending_by_section: dict[str, Decimal] = {}
+    existing_hashes: set[str] = set()
+    doc_summary = {
+        "expenses": 0,
+        "journal_entries": 0,
+        "bill_payments": 0,
+        "invoice_payments": 0,
+        "transfers": 0,
+        "balance_errors": 0,
+    }
+
+    for row in _sort_rows_chronologically(staged):
+        section = str(row.get("section_account") or "")
+        bank_account_id = row.get("bank_account_id")
+        bank_account = resolve_bank_account(section) if section else None
+        if not bank_account and bank_account_id:
+            bank_account = resolve_bank_account(str(row.get("bank_account_code") or section))
+        side = str(row.get("side") or "")
+        amount_raw = parse_decimal(str(row.get("amount") or ""))
+        ref_balance = parse_decimal(str(row.get("reference_balance") or ""))
+        signed_amount = amount_raw if side == SIDE_DEBIT else (amount_raw * -1 if amount_raw is not None else None)
+        computed_running: Decimal | None = None
+        balance_delta: Decimal | None = None
+
+        if (
+            signed_amount is not None
+            and section
+            and ref_balance is not None
+            and not is_beginning_balance_type(str(row.get("transaction_type") or ""))
+        ):
+            start = running_by_section.get(section)
+            if start is None:
+                start = bank_account.starting_balance if bank_account else Decimal("0")
+            computed_running = (start + signed_amount).quantize(Decimal("0.01"))
+            running_by_section[section] = computed_running
+            qb_ending_by_section[section] = ref_balance
+            balance_delta = (computed_running - ref_balance).quantize(Decimal("0.01"))
+            if abs(balance_delta) > Decimal("0.01"):
+                msg = (
+                    f"Running balance {computed_running} differs from QuickBooks balance "
+                    f"{ref_balance.quantize(Decimal('0.01'))}."
+                )
+                if strict_balance_check and not allow_balance_mismatch:
+                    row["errors"] = [*row.get("errors", []), msg]
+                    row["action"] = "error"
+                    doc_summary["balance_errors"] += 1
+                else:
+                    row["warnings"] = [*row.get("warnings", []), msg]
+
+        if row.get("action") == "create" and bank_account and amount_raw is not None and row.get("entry_date"):
+            fp = _entry_fingerprint(
+                bank_account.id,
+                str(row.get("entry_date")),
+                str(amount_raw),
+                str(row.get("memo") or ""),
+                row.get("split_account_id"),
+            )
+            _preview_skip_if_duplicate(
+                row,
+                bank_account=bank_account,
+                amount_raw=amount_raw,
+                side=side,
+                skip_duplicates=skip_duplicates,
+                create_linked_documents=create_linked_documents,
+                existing_hashes=existing_hashes,
+                fp=fp,
+            )
+            existing_hashes.add(fp)
+
+        target = str(row.get("target_document") or "")
+        if target == "expense":
+            doc_summary["expenses"] += 1
+        elif target == "journal_entry":
+            doc_summary["journal_entries"] += 1
+        elif target == "bill_payment":
+            doc_summary["bill_payments"] += 1
+        elif target == "invoice_payment":
+            doc_summary["invoice_payments"] += 1
+        elif target == "transfer":
+            doc_summary["transfers"] += 1
+
+        preview.append(
+            {
+                **row,
+                "computed_running_balance": str(computed_running) if computed_running is not None else "",
+                "balance_delta": str(balance_delta) if balance_delta is not None else "",
+                "creates": row.get("linked_summary") or row.get("target_document") or "register",
+            }
+        )
+
+    balance_reconciliation: list[dict[str, str]] = []
+    for section, qb_ending in qb_ending_by_section.items():
+        account = resolve_bank_account(section) if section else None
+        if not account:
+            continue
+        skyline_ending = bank_services.compute_account_balance(account)
+        balance_reconciliation.append(
+            {
+                "account_code": account.code,
+                "account_name": account.name,
+                "qb_ending_balance": str(qb_ending.quantize(Decimal("0.01"))),
+                "skyline_ending_balance": str(skyline_ending),
+                "difference": str((skyline_ending - qb_ending).quantize(Decimal("0.01"))),
+            }
+        )
+
     summary = summarize_preview_rows(preview)
+    summary.update(doc_summary)
     if missing_accounts:
         summary["missing_accounts"] = len(missing_accounts)
 
@@ -375,6 +671,9 @@ def preview_rows(
         "summary": summary,
         "parsed_rows": preview,
         "missing_accounts": sorted(missing_accounts),
+        "balance_reconciliation": balance_reconciliation,
+        "is_general_ledger": is_general_ledger(options),
+        "records_only_mode": not update_coa_balances,
     }
 
 
@@ -391,21 +690,119 @@ def _get_or_create_tx_type(name: str, user) -> BankTransactionType:
     )
 
 
+def _build_balance_reconciliation(account_ids: set[int], qb_ending_by_account: dict[int, Decimal]) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for account_id in sorted(account_ids):
+        account = BankAccount.objects.filter(pk=account_id).first()
+        if not account:
+            continue
+        skyline_ending = bank_services.compute_account_balance(account)
+        qb_ending = qb_ending_by_account.get(account_id)
+        rows.append(
+            {
+                "account_code": account.code,
+                "account_name": account.name,
+                "qb_ending_balance": str(qb_ending.quantize(Decimal("0.01"))) if qb_ending is not None else "",
+                "skyline_ending_balance": str(skyline_ending),
+                "difference": str((skyline_ending - qb_ending).quantize(Decimal("0.01"))) if qb_ending is not None else "",
+            }
+        )
+    return rows
+
+
 @transaction.atomic
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
+    options = effective_gl_options(options)
     skip_duplicates = options.get("skip_duplicates", True) is not False
+    create_linked_documents = options.get("create_linked_documents", False) is not False
+    watermark, freeze_balances = apply_import_balance_policy(options)
+
     created = skipped = errors = 0
     error_rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     affected_accounts: dict[int, int] = {}
+    qb_ending_by_account: dict[int, Decimal] = {}
+    doc_counts = {
+        "expenses_created": 0,
+        "journals_created": 0,
+        "bill_payments_created": 0,
+        "invoice_payments_created": 0,
+        "transfers_created": 0,
+    }
 
     for row in parsed_rows:
+        ref_balance = parse_decimal(str(row.get("reference_balance") or ""))
+        bank_account_id = row.get("bank_account_id")
+        if ref_balance is not None and bank_account_id:
+            qb_ending_by_account[int(bank_account_id)] = ref_balance
+
+    for row in _sort_rows_chronologically(parsed_rows):
         if row.get("action") == "skip":
             skipped += 1
             continue
         if row.get("errors"):
             errors += 1
             error_rows.append(row)
+            continue
+
+        if is_beginning_balance_type(str(row.get("transaction_type") or "")):
+            skipped += 1
+            continue
+
+        tx_type_name = str(row.get("transaction_type") or "")
+        if create_linked_documents and not allows_register_only_receipt(tx_type_name, options):
+            bank_account = None
+            bank_account_id = row.get("bank_account_id")
+            if bank_account_id:
+                bank_account = BankAccount.objects.filter(pk=int(bank_account_id)).first()
+            if not bank_account:
+                bank_account = resolve_bank_account(str(row.get("section_account") or row.get("bank_account_code") or ""))
+            entry_date = _parse_date(str(row.get("entry_date") or ""))
+            side = str(row.get("side") or SIDE_DEBIT)
+            abs_amount = parse_decimal(str(row.get("amount") or ""))
+            if (
+                skip_duplicates
+                and bank_account
+                and entry_date
+                and abs_amount is not None
+                and _register_row_exists(
+                    bank_account,
+                    entry_date=entry_date,
+                    abs_amount=abs_amount,
+                    memo=str(row.get("memo") or ""),
+                    side=side,
+                    split_account_id=row.get("split_account_id"),
+                )
+            ):
+                skipped += 1
+                continue
+            idempotency_key = str(row.get("idempotency_key") or "")
+            if skip_duplicates and idempotency_key and is_gl_import_duplicate(idempotency_key):
+                skipped += 1
+                continue
+            result = route_gl_row(row, user)
+            if result.status == "skipped":
+                skipped += 1
+                continue
+            if result.status == "error":
+                errors += 1
+                error_rows.append({**row, "errors": [result.message or "Route failed."]})
+                continue
+            created += 1
+            bank_account_id = row.get("bank_account_id")
+            if bank_account_id:
+                affected_accounts[int(bank_account_id)] = affected_accounts.get(int(bank_account_id), 0) + 1
+            doc_type = result.document_type or ""
+            if doc_type == "expense":
+                doc_counts["expenses_created"] += 1
+            elif doc_type == "journal_entry":
+                doc_counts["journals_created"] += 1
+            elif doc_type == "bill_payment":
+                doc_counts["bill_payments_created"] += 1
+            elif doc_type == "invoice_payment":
+                doc_counts["invoice_payments_created"] += 1
+            elif doc_type == "transfer":
+                doc_counts["transfers_created"] += 1
             continue
 
         bank_account = None
@@ -468,6 +865,10 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         created += 1
         affected_accounts[bank_account.id] = affected_accounts.get(bank_account.id, 0) + 1
 
+    frozen_register_rows = finalize_import_balance_policy(watermark=watermark, freeze=freeze_balances)
+    bank_services._RECEPTIONIST_TOTAL_CACHE.clear()
+    balance_reconciliation = _build_balance_reconciliation(set(affected_accounts.keys()), qb_ending_by_account)
+
     return {
         "entity": ENTITY,
         "created": created,
@@ -479,6 +880,10 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             {"bank_account_id": account_id, "entries_created": count}
             for account_id, count in sorted(affected_accounts.items())
         ],
+        "balance_reconciliation": balance_reconciliation,
+        "frozen_register_rows": frozen_register_rows,
+        "coa_balances_unchanged": freeze_balances,
+        **doc_counts,
     }
 
 

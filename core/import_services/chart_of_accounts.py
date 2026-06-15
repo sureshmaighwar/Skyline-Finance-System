@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -23,7 +24,6 @@ from core.models import BankAccount, Currency
 
 ENTITY = "chart_of_accounts"
 
-# QuickBooks Account List currency labels → Skyline core_currency.code
 QB_CURRENCY_ALIASES: dict[str, str] = {
     "EURO": "EUR",
     "US$": "USD",
@@ -212,7 +212,24 @@ def preview_rows(
             if qb_code:
                 missing_currencies.add(qb_code)
         ref_balance = parse_decimal(row_value(row, mapping, "total_balance"))
+        if ref_balance is None and options.get("import_balances", True) is not False:
+            ref_balance = Decimal("0")
         starting_balance = ref_balance.quantize(_TWO, rounding=ROUND_HALF_UP) if ref_balance is not None else None
+
+        csv_vs_current = ""
+        if starting_balance is not None and action in {"create", "update"}:
+            existing = BankAccount.objects.filter(code=code).first()
+            if existing:
+                from core import bank_services
+
+                current = bank_services.compute_account_balance(existing)
+                delta = (current - starting_balance).quantize(_TWO)
+                if abs(delta) > _TWO:
+                    csv_vs_current = f"CSV {starting_balance} vs current {current} (Δ {delta})"
+                    if options.get("balance_mode", "set_from_csv") == "set_from_csv":
+                        warnings.append(
+                            f"Register activity exists; set_from_csv will set opening to CSV exactly. {csv_vs_current}"
+                        )
 
         leaf_name = full_name.split(":")[-1].strip()
         parent_full = _parent_full_name(full_name)
@@ -251,15 +268,31 @@ def preview_rows(
     }
 
 
-def _starting_balance_from_row(row: dict[str, Any], *, import_balances: bool) -> Decimal | None:
+def _starting_balance_from_row(row: dict[str, Any], *, import_balances: bool, balance_mode: str) -> Decimal | None:
     if not import_balances:
         return None
     ref = parse_decimal(str(row.get("reference_balance") or ""))
     if ref is None:
         ref = parse_decimal(str(row.get("starting_balance") or ""))
     if ref is None:
-        return None
+        return Decimal("0").quantize(_TWO, rounding=ROUND_HALF_UP)
     return ref.quantize(_TWO, rounding=ROUND_HALF_UP)
+
+
+def _parse_balance_as_of_date(options: dict[str, Any]) -> date | None:
+    raw = str(options.get("balance_as_of_date") or "").strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        pass
+    for fmt in ("%m/%d/%Y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(raw[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
 
 
 @transaction.atomic
@@ -267,6 +300,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
     update_existing = options.get("update_existing", True) is not False
     import_deleted = bool(options.get("import_inactive", False))
     import_balances = options.get("import_balances", True) is not False
+    balance_mode = str(options.get("balance_mode") or "set_from_csv")
+    balance_as_of = _parse_balance_as_of_date(options)
     default_currency_id = _default_currency_id()
 
     created = updated = skipped = errors = 0
@@ -292,7 +327,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         code = row["code"]
         existing = BankAccount.objects.filter(code=code).first()
         currency_id = row.get("currency_id") or default_currency_id
-        starting = _starting_balance_from_row(row, import_balances=import_balances)
+        starting = _starting_balance_from_row(row, import_balances=import_balances, balance_mode=balance_mode)
         payload = {
             "name": row["name"],
             "description": row.get("description") or "",
@@ -304,15 +339,18 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             "is_active": True,
             "updated_by": user,
         }
-        if starting is not None:
-            if existing:
-                from core.bank_services import _bulk_manual_balance_deltas
+        if import_balances:
+            if starting is not None:
+                if existing and balance_mode == "adjust_for_register":
+                    from core.bank_services import _bulk_manual_balance_deltas
 
-                register_delta = _bulk_manual_balance_deltas([existing.id]).get(existing.id, Decimal("0"))
-                starting = (starting - register_delta).quantize(_TWO, rounding=ROUND_HALF_UP)
-            payload["starting_balance"] = starting
-        elif not existing:
-            payload["starting_balance"] = Decimal("0")
+                    register_delta = _bulk_manual_balance_deltas([existing.id]).get(existing.id, Decimal("0"))
+                    starting = (starting - register_delta).quantize(_TWO, rounding=ROUND_HALF_UP)
+                payload["starting_balance"] = starting
+            elif not existing:
+                payload["starting_balance"] = Decimal("0")
+            if balance_as_of:
+                payload["balance_as_of_date"] = balance_as_of
         if existing:
             for key, val in payload.items():
                 setattr(existing, key, val)

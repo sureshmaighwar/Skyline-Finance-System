@@ -920,6 +920,7 @@ class BankRegisterEntry(models.Model):
     SOURCE_TRANSFER = "transfer"
     SOURCE_BILL_PAYMENT = "bill_payment"
     SOURCE_INVOICE_PAYMENT = "invoice_payment"
+    SOURCE_EXPENSE = "expense"
     SOURCE_CHOICES = [
         (SOURCE_MANUAL, "Manual"),
         (SOURCE_RECEPTIONIST, "Receptionist"),
@@ -927,6 +928,7 @@ class BankRegisterEntry(models.Model):
         (SOURCE_TRANSFER, "Transfer"),
         (SOURCE_BILL_PAYMENT, "Bill Payment"),
         (SOURCE_INVOICE_PAYMENT, "Invoice Payment"),
+        (SOURCE_EXPENSE, "Expense"),
     ]
 
     bank_account = models.ForeignKey(BankAccount, models.CASCADE, related_name="register_entries")
@@ -972,6 +974,7 @@ class BankRegisterEntry(models.Model):
     )
     source_type = models.CharField(max_length=20, default=SOURCE_MANUAL, choices=SOURCE_CHOICES)
     source_id = models.PositiveIntegerField(null=True, blank=True)
+    affects_balance = models.BooleanField(default=True)
     created_by = models.ForeignKey(
         User,
         models.DO_NOTHING,

@@ -19,9 +19,13 @@ from core.accounting_docs_services import (
 )
 from core.expense_services import create_expense
 from core.import_services.account_resolve import resolve_bank_account, resolve_split_account
+from core.import_services.gl_transaction_router import is_bank_cash_account
+from core.import_services.import_dedup import is_cross_import_duplicate
 from core.import_services.base import (
     MAX_IMPORT_ROWS,
+    apply_import_balance_policy,
     build_suggested_mapping,
+    finalize_import_balance_policy,
     normalize_header,
     parse_decimal,
     preview_slice,
@@ -302,9 +306,23 @@ def _parse_row(row: dict[str, str], mapping: dict[str, str | None]) -> dict[str,
     payment_account = _resolve_payment_account(account_label)
     if tx_type in {"bill_payment", "expense"} and not payment_account:
         errors.append(f"Payment account not found: {account_label or '(blank)'}")
+    elif payment_account and tx_type in {"bill_payment", "expense"}:
+        if not is_bank_cash_account(payment_account):
+            errors.append(
+                f"Payment account must be bank/cash, not {payment_account.account_type}: {account_label}"
+            )
+        pay_currency = payment_account.currency.code if payment_account.currency_id else ""
+        if pay_currency and pay_currency.upper() != currency_code.upper():
+            errors.append(
+                f"Payment account currency {pay_currency} does not match row currency {currency_code} "
+                f"({account_label})"
+            )
 
     key = _idempotency_key(supplier_name, tx_type, number, txn_date, amount) if txn_date and amount is not None else ""
     action = "error" if errors else ("skip" if key and _already_imported(key, tx_type) else "create")
+    if key and action == "create" and is_cross_import_duplicate(supplier_key=key):
+        action = "skip"
+        warnings.append("Already imported (cross-source idempotency).")
 
     return {
         "action": action,
@@ -320,6 +338,7 @@ def _parse_row(row: dict[str, str], mapping: dict[str, str | None]) -> dict[str,
         "amount": str(amount),
         "currency_id": currency_id,
         "payment_account_id": payment_account.id if payment_account else None,
+        "payment_account_code": payment_account.code if payment_account else "",
         "idempotency_key": key,
         "errors": errors,
         "warnings": warnings,
@@ -332,7 +351,18 @@ def preview_rows(
     mapping: dict[str, str | None],
     options: dict[str, Any],
 ) -> dict[str, Any]:
-    preview = [_parse_row(row, mapping) for row in rows]
+    create_linked = options.get("create_linked_documents", False) is not False
+    preview: list[dict[str, Any]] = []
+    for row in rows:
+        parsed = _parse_row(row, mapping)
+        tx_type = parsed.get("tx_type") or _normalize_tx_type(str(parsed.get("transaction_type") or ""))
+        if not create_linked and tx_type in {"bill_payment", "expense"}:
+            parsed["action"] = "skip"
+            parsed["warnings"] = [
+                *parsed.get("warnings", []),
+                "Skipped (Create linked documents unchecked — AP bills/credits only).",
+            ]
+        preview.append(parsed)
     missing_suppliers = sorted({p["supplier_name"] for p in preview if p.get("errors") and "not found" in " ".join(p["errors"])})
     return {
         "entity": ENTITY,
@@ -430,6 +460,8 @@ def _commit_expense_row(row: dict[str, Any], user) -> bool:
 
 @transaction.atomic
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
+    create_linked = options.get("create_linked_documents", False) is not False
+    watermark, freeze_balances = apply_import_balance_policy(options)
     created = skipped = errors = 0
     bills = payments = expenses = credits = 0
     error_rows: list[dict[str, Any]] = []
@@ -479,6 +511,9 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 else:
                     skipped += 1
             elif tx_type == "bill_payment":
+                if not create_linked:
+                    skipped += 1
+                    continue
                 txn_date = _parse_date(str(row.get("txn_date") or ""))
                 signed = parse_decimal(str(row.get("amount") or "0")) or Decimal("0")
                 if not txn_date or not row.get("payment_account_id"):
@@ -503,6 +538,9 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 payments += 1
                 created += 1
             elif tx_type == "expense":
+                if not create_linked:
+                    skipped += 1
+                    continue
                 if _commit_expense_row(row, user):
                     expenses += 1
                     created += 1
@@ -515,6 +553,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             errors += 1
             error_rows.append(row)
 
+    frozen_register_rows = finalize_import_balance_policy(watermark=watermark, freeze=freeze_balances)
+
     return {
         "entity": ENTITY,
         "created": created,
@@ -526,6 +566,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         "expenses": expenses,
         "vendor_credits": credits,
         "error_rows": preview_slice(error_rows, 100),
+        "frozen_register_rows": frozen_register_rows,
+        "coa_balances_unchanged": freeze_balances,
     }
 
 

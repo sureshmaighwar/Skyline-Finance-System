@@ -125,6 +125,9 @@ def detect_export_type(*, headers: list[str], file_bytes: bytes | None = None) -
     ) and has_date and has_tx_type and has_amount:
         return EXPORT_SUPPLIER_TRANSACTIONS
 
+    if "general ledger" in title_text and has_date and has_tx_type and (has_amount or (has_debit and has_credit)):
+        return EXPORT_ACCOUNT_HISTORY
+
     if has_date and has_tx_type and has_amount:
         return EXPORT_ACCOUNT_HISTORY
 
@@ -167,9 +170,12 @@ def analyze_export_match(*, selected_entity: str, headers: list[str], file_bytes
     mismatch = detected not in {expected, EXPORT_UNKNOWN}
     message = ""
     suggested_entity = selected_entity
+    title_text = " ".join(_read_title_hints(file_bytes) if file_bytes else []).lower()
+    detected_label = ENTITY_LABELS.get(detected, detected.replace("_", " "))
+    if detected == EXPORT_ACCOUNT_HISTORY and "general ledger" in title_text:
+        detected_label = "QuickBooks General Ledger"
     if mismatch:
         suggested_entity = _entity_for_export(detected) or selected_entity
-        detected_label = ENTITY_LABELS.get(detected, detected.replace("_", " "))
         expected_label = ENTITY_LABELS.get(expected, expected.replace("_", " "))
         hint = IMPORT_BUTTON_HINTS.get(detected, "")
         message = (
@@ -178,7 +184,7 @@ def analyze_export_match(*, selected_entity: str, headers: list[str], file_bytes
         )
     return {
         "detected_export_type": detected,
-        "detected_export_label": ENTITY_LABELS.get(detected, detected),
+        "detected_export_label": detected_label,
         "selected_entity": selected_entity,
         "expected_export_type": expected,
         "export_mismatch": mismatch,

@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.audit import write_audit
-from core.import_services.base import load_idempotent_result, load_preview, load_tabular_rows, read_upload_bytes, store_idempotent_result, store_preview
+from core.import_services.base import load_idempotent_result, load_preview, load_tabular_rows, merge_import_options, read_upload_bytes, refresh_parsed_rows_for_commit, store_idempotent_result, store_preview
 from core.import_services.file_detection import analyze_export_match
 from core.import_services.registry import ENTITIES, get_handler
 from core.permissions import IsAccountingTeamOrAbove
@@ -72,6 +72,8 @@ class ImportPreviewView(SearchReadMixin, APIView):
                     "options": options,
                     "csv_text": preview.get("csv_text", ""),
                     "filename": filename,
+                    "source_rows": rows,
+                    "headers": headers,
                 },
             )
             write_audit(
@@ -128,10 +130,13 @@ class ImportCommitView(FinancialWriteMixin, APIView):
             payload = load_preview(token, request.user.id)
             entity = payload["entity"]
             handler = get_handler(entity)
-            options = _parse_json_field(request.data.get("options"), payload.get("options") or {})
+            options = merge_import_options(payload.get("options"), _parse_json_field(request.data.get("options"), {}))
             if payload.get("csv_text"):
                 options["csv_text"] = payload["csv_text"]
-            result = handler["commit_rows"](payload.get("parsed_rows") or [], options, request.user)
+            if payload.get("filename") and "import_filename" not in options:
+                options = {**options, "import_filename": payload["filename"]}
+            parsed_rows = refresh_parsed_rows_for_commit(handler=handler, payload=payload, options=options)
+            result = handler["commit_rows"](parsed_rows, options, request.user)
             store_idempotent_result(idempotency_key, result)
             write_audit(
                 action="import.commit",

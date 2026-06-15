@@ -9,7 +9,9 @@ from django.db import transaction
 
 from core.accounting_docs_services import create_transfer
 from core.import_services.base import (
+    apply_import_balance_policy,
     build_suggested_mapping,
+    finalize_import_balance_policy,
     parse_decimal,
     preview_slice,
     row_value,
@@ -111,6 +113,7 @@ def preview_rows(
 
 @transaction.atomic
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
+    watermark, freeze_balances = apply_import_balance_policy(options)
     default_currency = Currency.objects.filter(code__iexact="EGP", is_active=True).first()
     created = skipped = errors = 0
     error_rows: list[dict[str, Any]] = []
@@ -143,12 +146,15 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         create_transfer(payload, user)
         created += 1
 
+    frozen_register_rows = finalize_import_balance_policy(watermark=watermark, freeze=freeze_balances)
     return {
         "entity": ENTITY,
         "created": created,
         "skipped": skipped,
         "errors": errors,
         "error_rows": preview_slice(error_rows, 100),
+        "frozen_register_rows": frozen_register_rows,
+        "coa_balances_unchanged": freeze_balances,
     }
 
 
