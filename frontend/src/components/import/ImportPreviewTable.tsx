@@ -5,19 +5,27 @@ type ImportPreviewTableProps = {
   totalRows: number;
 };
 
-function actionBadge(action?: string) {
-  const value = action || "create";
-  const styles: Record<string, string> = {
-    create: "bg-emerald-50 text-emerald-700",
-    update: "bg-sky-50 text-sky-700",
-    skip: "bg-slate-100 text-slate-600",
-    error: "bg-red-50 text-red-700",
-  };
-  return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${styles[value] ?? styles.create}`}>
-      {value}
-    </span>
-  );
+function previewStatus(row: ImportPreviewRow): { label: string; className: string; title?: string } {
+  const action = String(row.action || "create");
+  const skipReason = String(row.skip_reason || "");
+
+  if (action === "error" || (row.errors?.length ?? 0) > 0) {
+    return { label: "Error", className: "bg-red-50 text-red-700" };
+  }
+  if (action === "skip" && skipReason === "already_exists") {
+    return {
+      label: "Already exists",
+      className: "bg-amber-50 text-amber-800",
+      title: "This row matches a register or linked document from a previous import.",
+    };
+  }
+  if (action === "skip") {
+    return { label: "Skipped", className: "bg-slate-100 text-slate-600" };
+  }
+  if (action === "update") {
+    return { label: "Will update", className: "bg-sky-50 text-sky-700" };
+  }
+  return { label: "Will create", className: "bg-emerald-50 text-emerald-700" };
 }
 
 export function ImportPreviewTable({ rows, totalRows }: ImportPreviewTableProps) {
@@ -25,7 +33,9 @@ export function ImportPreviewTable({ rows, totalRows }: ImportPreviewTableProps)
     return <p className="text-sm text-slate-500">No preview rows returned.</p>;
   }
 
-  const columns = Object.keys(rows[0]).filter((key) => !["errors", "warnings"].includes(key));
+  const columns = Object.keys(rows[0]).filter(
+    (key) => !["errors", "warnings", "skip_reason"].includes(key),
+  );
 
   return (
     <div className="space-y-3">
@@ -45,32 +55,40 @@ export function ImportPreviewTable({ rows, totalRows }: ImportPreviewTableProps)
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, idx) => (
-              <tr key={idx} className="border-t border-slate-100">
-                {columns.map((col) => (
-                  <td key={col} className="px-3 py-2 align-top text-slate-700">
-                    {String(row[col] ?? "")}
+            {rows.map((row, idx) => {
+              const status = previewStatus(row);
+              return (
+                <tr key={idx} className="border-t border-slate-100">
+                  {columns.map((col) => (
+                    <td key={col} className="px-3 py-2 align-top text-slate-700">
+                      {String(row[col] ?? "")}
+                    </td>
+                  ))}
+                  <td className="px-3 py-2 align-top">
+                    <span
+                      className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.className}`}
+                      title={status.title}
+                    >
+                      {status.label}
+                    </span>
+                    {row.errors?.length ? (
+                      <ul className="mt-1 list-disc pl-4 text-red-600">
+                        {row.errors.map((err, i) => (
+                          <li key={i}>{err}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {row.warnings?.length ? (
+                      <ul className="mt-1 list-disc pl-4 text-amber-600">
+                        {row.warnings.map((warn, i) => (
+                          <li key={i}>{warn}</li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </td>
-                ))}
-                <td className="px-3 py-2 align-top">
-                  {actionBadge(String(row.action || ""))}
-                  {row.errors?.length ? (
-                    <ul className="mt-1 list-disc pl-4 text-red-600">
-                      {row.errors.map((err, i) => (
-                        <li key={i}>{err}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {row.warnings?.length ? (
-                    <ul className="mt-1 list-disc pl-4 text-amber-600">
-                      {row.warnings.map((warn, i) => (
-                        <li key={i}>{warn}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

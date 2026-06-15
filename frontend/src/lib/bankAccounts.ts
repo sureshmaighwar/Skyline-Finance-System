@@ -26,8 +26,19 @@ export type BankAccountRow = {
 
 export type RegisterEntryRow = {
   id: number | string;
-  source: "manual" | "receptionist";
+  source:
+    | "manual"
+    | "receptionist"
+    | "expense"
+    | "journal"
+    | "transfer"
+    | "bill_payment"
+    | "invoice_payment";
   editable?: boolean;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  source_id?: number | null;
+  source_edit_path?: string | null;
   entry_date: string;
   recorded_at: string | null;
   transaction_type: string;
@@ -37,6 +48,7 @@ export type RegisterEntryRow = {
   unit_label?: string;
   memo: string;
   category_id?: number | null;
+  chart_account_id?: number | null;
   category_label: string;
   product_service_id?: number | null;
   product_service_label: string;
@@ -45,11 +57,13 @@ export type RegisterEntryRow = {
   credit: string;
   amount: string;
   balance: string | null;
+  affects_balance?: boolean;
 };
 
 export type RegisterResponse = {
   starting_balance: string;
   ending_balance: string;
+  has_frozen_balance_rows?: boolean;
   count: number;
   page: number;
   limit: number;

@@ -23,6 +23,7 @@ export type ImportSystemField = {
 export type ImportPreviewRow = Record<string, unknown> & {
   row?: number;
   action?: string;
+  skip_reason?: string;
   errors?: string[];
   warnings?: string[];
 };
@@ -46,6 +47,17 @@ export type ImportPreviewResponse = {
   export_mismatch?: boolean;
   export_mismatch_message?: string;
   suggested_entity?: ImportEntity;
+  balance_reconciliation?: BalanceReconciliationRow[];
+  is_general_ledger?: boolean;
+  records_only_mode?: boolean;
+};
+
+export type BalanceReconciliationRow = {
+  account_code: string;
+  account_name?: string;
+  qb_ending_balance: string;
+  skyline_ending_balance: string;
+  difference: string;
 };
 
 export type ImportMismatchDetails = {
@@ -65,6 +77,14 @@ export type ImportCommitResponse = {
   error_rows?: ImportPreviewRow[];
   affected_account_ids?: number[];
   affected_accounts?: { bank_account_id: number; entries_created: number }[];
+  balance_reconciliation?: BalanceReconciliationRow[];
+  expenses_created?: number;
+  journals_created?: number;
+  bill_payments_created?: number;
+  invoice_payments_created?: number;
+  transfers_created?: number;
+  frozen_register_rows?: number;
+  coa_balances_unchanged?: boolean;
 };
 
 export type ImportOptions = {
@@ -72,7 +92,16 @@ export type ImportOptions = {
   skip_duplicates?: boolean;
   import_inactive?: boolean;
   import_balances?: boolean;
+  balance_mode?: "set_from_csv" | "adjust_for_register";
+  balance_as_of_date?: string;
   bank_account_id?: number;
+  create_linked_documents?: boolean;
+  strict_balance_check?: boolean;
+  bank_sections_only?: boolean;
+  allow_balance_mismatch?: boolean;
+  is_general_ledger?: boolean;
+  /** When false (default), import creates records but does not move COA balances. */
+  update_coa_balances?: boolean;
 };
 
 export async function previewImport(
@@ -181,9 +210,11 @@ export const ENTITY_IMPORT_GUIDES: Record<ImportEntity, ImportGuide> = {
     importOrder: 2,
   },
   account_history: {
-    qbExport: "QuickBooks → Reports → Account History → Export to Excel. Import only after Chart of Accounts exists.",
-    expectedFile: "Columns: Date, Transaction Type, Name, Memo/Description, Split, Amount, Balance (per bank account section).",
-    importOrder: 3,
+    qbExport:
+      "QuickBooks → Reports → General Ledger (or Account History) → Export to CSV. Import bank/cash sections in chronological order after Chart of Accounts.",
+    expectedFile:
+      "General Ledger: Transaction date, Transaction type, Number, Name, Description, Split account, Debit, Credit, Balance. Use split files (Jan–Jun → Jul–Aug → Sep–Oct → Nov–Dec 2025, then 2026). Skip full July–December duplicate.",
+    importOrder: 4,
   },
   suppliers: {
     qbExport: "QuickBooks → Expenses → Suppliers → Export.",

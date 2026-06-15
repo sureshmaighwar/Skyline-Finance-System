@@ -36,8 +36,8 @@ export const BANK_ACCOUNT_COLUMNS: { id: BankAccountColumnId; label: string; def
   { id: "name", label: "Name", default: true, sortKey: "name" },
   { id: "account_type", label: "Account Type", default: true, sortKey: "account_type" },
   { id: "currency", label: "Currency", default: true, sortKey: "currency_code" },
-  { id: "quickbooks_balance", label: "QuickBooks Balance", default: true, sortKey: "quickbooks_balance" },
-  { id: "bank_balance", label: "Bank Balance", default: true, sortKey: "bank_balance" },
+  { id: "quickbooks_balance", label: "Opening balance", default: true, sortKey: "starting_balance" },
+  { id: "bank_balance", label: "Current balance", default: true, sortKey: "quickbooks_balance" },
   { id: "description", label: "Description", default: false },
   { id: "is_active", label: "Status", default: false, sortKey: "is_active" },
 ];
@@ -456,7 +456,10 @@ export function BankAccountsTableShell({
                       {balanceQuery.isLoading && !balanceById.has(row.id) ? (
                         <span className="text-slate-400">…</span>
                       ) : (
-                        formatBankMoney(balanceById.get(row.id)?.quickbooks_balance ?? row.quickbooks_balance, row.currency_code)
+                        formatBankMoney(
+                          balanceById.get(row.id)?.starting_balance ?? row.starting_balance ?? "0",
+                          row.currency_code,
+                        )
                       )}
                     </td>
                   ) : null}

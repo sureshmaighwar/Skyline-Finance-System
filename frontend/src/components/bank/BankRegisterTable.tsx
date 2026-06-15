@@ -19,8 +19,29 @@ type BankRegisterTableProps = {
   onDelete: (row: RegisterEntryRow) => void;
 };
 
-function isEditable(row: RegisterEntryRow): boolean {
+function rowCanEdit(row: RegisterEntryRow): boolean {
+  if (row.can_edit === true && typeof row.id === "number") return true;
   return row.source === "manual" && row.editable !== false && typeof row.id === "number";
+}
+
+function rowCanDelete(row: RegisterEntryRow): boolean {
+  if (row.can_delete === true && typeof row.id === "number") return true;
+  return row.source === "manual" && row.editable !== false && typeof row.id === "number";
+}
+
+const REGISTER_SOURCE_LABELS: Record<string, { label: string; className: string }> = {
+  manual: { label: "Manual", className: "bg-sky-100 text-sky-800" },
+  receptionist: { label: "Receptionist", className: "bg-amber-100 text-amber-900" },
+  bill_payment: { label: "Bill Payment", className: "bg-violet-100 text-violet-900" },
+  expense: { label: "Expense", className: "bg-emerald-100 text-emerald-900" },
+  journal: { label: "Journal", className: "bg-indigo-100 text-indigo-900" },
+  transfer: { label: "Transfer", className: "bg-cyan-100 text-cyan-900" },
+  invoice_payment: { label: "Invoice Payment", className: "bg-teal-100 text-teal-900" },
+};
+
+function registerSourceDisplay(source: string | undefined): { label: string; className: string } {
+  if (!source) return { label: "System", className: "bg-slate-100 text-slate-800" };
+  return REGISTER_SOURCE_LABELS[source] ?? { label: source.replace(/_/g, " "), className: "bg-slate-100 text-slate-800" };
 }
 
 export function BankRegisterTable({
@@ -38,8 +59,8 @@ export function BankRegisterTable({
   onEdit,
   onDelete,
 }: BankRegisterTableProps) {
-  const manualIds = rows.filter(isEditable).map((r) => r.id as number);
-  const allManualSelected = manualIds.length > 0 && manualIds.every((id) => selectedIds.has(id));
+  const deletableIds = rows.filter(rowCanDelete).map((r) => r.id as number);
+  const allDeletableSelected = deletableIds.length > 0 && deletableIds.every((id) => selectedIds.has(id));
 
   const col = (id: RegisterColumnId) => visibleColumns.has(id);
 
@@ -69,9 +90,9 @@ export function BankRegisterTable({
               <th className="w-10 px-3 py-2">
                 <input
                   type="checkbox"
-                  checked={allManualSelected}
-                  onChange={() => onToggleSelectAll(manualIds)}
-                  aria-label="Select all manual rows"
+                  checked={allDeletableSelected}
+                  onChange={() => onToggleSelectAll(deletableIds)}
+                  aria-label="Select all deletable rows"
                 />
               </th>
               <th className="px-3 py-2 font-semibold">Date</th>
@@ -104,12 +125,13 @@ export function BankRegisterTable({
               </tr>
             ) : (
               rows.map((row) => {
-                const editable = isEditable(row);
+                const canEdit = rowCanEdit(row);
+                const canDelete = rowCanDelete(row);
                 const rowId = typeof row.id === "number" ? row.id : null;
                 return (
                   <tr key={String(row.id)} className="border-t border-slate-200">
                     <td className="px-3 py-2">
-                      {editable && rowId != null ? (
+                      {canDelete && rowId != null ? (
                         <input
                           type="checkbox"
                           checked={selectedIds.has(rowId)}
@@ -135,13 +157,14 @@ export function BankRegisterTable({
                     {col("product") ? <td className="px-3 py-2">{row.product_service_label || "—"}</td> : null}
                     {col("source") ? (
                       <td className="px-3 py-2">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                            row.source === "manual" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-900"
-                          }`}
-                        >
-                          {row.source === "manual" ? "Manual" : "Receptionist"}
-                        </span>
+                        {(() => {
+                          const src = registerSourceDisplay(row.source);
+                          return (
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${src.className}`}>
+                              {src.label}
+                            </span>
+                          );
+                        })()}
                       </td>
                     ) : null}
                     {col("debit") ? (
@@ -163,20 +186,20 @@ export function BankRegisterTable({
                         <button type="button" onClick={() => onView(row)} className="rounded p-1 text-slate-500 hover:bg-slate-100" title="View">
                           <Eye className="h-4 w-4" />
                         </button>
-                        {editable ? (
-                          <>
-                            <button type="button" onClick={() => onEdit(row)} className="rounded p-1 text-sky-600 hover:bg-sky-50" title="Edit">
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDelete(row)}
-                              className="rounded p-1 text-rose-600 hover:bg-rose-50"
-                              title="Delete"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </>
+                        {canEdit ? (
+                          <button type="button" onClick={() => onEdit(row)} className="rounded p-1 text-sky-600 hover:bg-sky-50" title="Edit">
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        ) : null}
+                        {canDelete ? (
+                          <button
+                            type="button"
+                            onClick={() => onDelete(row)}
+                            className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                            title="Delete"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         ) : null}
                       </div>
                     </td>

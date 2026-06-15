@@ -26,7 +26,20 @@ import {
 import { getApiErrorMessage } from "../../lib/apiErrors";
 
 type Step = "upload" | "map" | "preview" | "results";
-type PreviewRowFilter = "all" | "errors";
+type PreviewRowFilter = "all" | "create" | "already_exists" | "errors";
+
+const TRANSACTION_IMPORT_ENTITIES: ImportEntity[] = [
+  "account_history",
+  "supplier_transactions",
+  "journal_entries",
+  "expenses",
+  "bills",
+  "transfers",
+];
+
+function showsCoaBalanceToggle(entity: ImportEntity): boolean {
+  return TRANSACTION_IMPORT_ENTITIES.includes(entity);
+}
 
 type BulkImportModalProps = {
   open: boolean;
@@ -43,12 +56,61 @@ function newIdempotencyKey(): string {
 }
 
 function defaultImportOptions(entity: ImportEntity): ImportOptions {
-  return {
+  const base: ImportOptions = {
     update_existing: true,
     skip_duplicates: true,
     import_inactive: false,
     import_balances: entity === "chart_of_accounts" || entity === "suppliers",
+    update_coa_balances: false,
   };
+  if (entity === "chart_of_accounts") {
+    return {
+      ...base,
+      balance_mode: "set_from_csv",
+      balance_as_of_date: new Date().toISOString().slice(0, 10),
+    };
+  }
+  if (TRANSACTION_IMPORT_ENTITIES.includes(entity)) {
+    return {
+      ...base,
+      create_linked_documents: false,
+      ...(entity === "account_history"
+        ? {
+            strict_balance_check: false,
+            bank_sections_only: true,
+            allow_balance_mismatch: false,
+          }
+        : {}),
+    };
+  }
+  return base;
+}
+
+function linkedDocumentsHelper(entity: ImportEntity): string {
+  switch (entity) {
+    case "account_history":
+      return "OFF = register rows only on this bank account; ON = route Expenses, Bills, Journals, Transfers to their pages.";
+    case "supplier_transactions":
+      return "OFF = bills and vendor credits only (AP subledger); ON = bill payments and expenses on respective pages + register.";
+    case "expenses":
+      return "OFF = Expense records on Expenses page only; ON = expense + bank register posting (balance per COA checkbox).";
+    case "bills":
+      return "OFF = Bills page only (AP); ON = bill + linked flows where applicable.";
+    case "journal_entries":
+      return "OFF = Journal entries on Journals page only; ON = posted JE + bank register lines (balance per COA checkbox).";
+    case "transfers":
+      return "OFF = Transfers page only; ON = transfer + both bank registers (balance per COA checkbox).";
+    default:
+      return "OFF = local module only; ON = full cross-module routing.";
+  }
+}
+
+function serializeImportOptions(options: ImportOptions): string {
+  return JSON.stringify(options);
+}
+
+function isGeneralLedgerFile(file: File | null): boolean {
+  return (file?.name ?? "").toLowerCase().includes("general ledger");
 }
 
 export function BulkImportModal({
@@ -72,6 +134,7 @@ export function BulkImportModal({
   const [mismatch, setMismatch] = useState<ImportMismatchDetails | null>(null);
   const [mismatchMessage, setMismatchMessage] = useState("");
   const [previewRowFilter, setPreviewRowFilter] = useState<PreviewRowFilter>("all");
+  const [previewOptionsSnapshot, setPreviewOptionsSnapshot] = useState("");
 
   const label = IMPORT_ENTITY_LABELS[entity];
   const guide = ENTITY_IMPORT_GUIDES[entity];
@@ -79,6 +142,16 @@ export function BulkImportModal({
   useEffect(() => {
     setOptions(defaultImportOptions(entity));
   }, [entity]);
+
+  useEffect(() => {
+    if (entity !== "account_history" || !file) return;
+    const isGl = isGeneralLedgerFile(file);
+    setOptions((prev) => ({
+      ...prev,
+      create_linked_documents: isGl,
+      strict_balance_check: isGl && prev.update_coa_balances === true,
+    }));
+  }, [entity, file]);
 
   const uploadFile = (): File | null => {
     if (!file || !fileBytes) return null;
@@ -96,6 +169,7 @@ export function BulkImportModal({
     setMismatch(null);
     setMismatchMessage("");
     setPreviewRowFilter("all");
+    setPreviewOptionsSnapshot("");
     setOptions(defaultImportOptions(entity));
   };
 
@@ -146,8 +220,9 @@ export function BulkImportModal({
     () => ({
       ...options,
       ...(bankAccountId != null && Number.isFinite(bankAccountId) ? { bank_account_id: bankAccountId } : {}),
+      ...(entity === "account_history" && isGeneralLedgerFile(file) ? { is_general_ledger: true } : {}),
     }),
-    [options, bankAccountId],
+    [options, bankAccountId, entity, file],
   );
 
   const previewMutation = useMutation({
@@ -159,6 +234,7 @@ export function BulkImportModal({
     onSuccess: (data) => {
       setPreview(data);
       setColumnMapping(data.column_mapping || data.suggested_mapping || {});
+      setPreviewOptionsSnapshot(serializeImportOptions(importOptions));
       if (data.missing_accounts?.length) {
         toast.warning(`Missing ${data.missing_accounts.length} account(s). Import Chart of Accounts first.`);
       }
@@ -179,7 +255,16 @@ export function BulkImportModal({
     onSuccess: (data) => {
       setResult(data);
       setStep("results");
-      toast.success("Import completed.");
+      if (data.coa_balances_unchanged) {
+        const frozen = data.frozen_register_rows ?? 0;
+        toast.success(
+          frozen > 0
+            ? `Import completed. ${data.created ?? 0} records created; COA balances unchanged (${frozen} register rows frozen).`
+            : `Import completed. ${data.created ?? 0} records created; COA balances unchanged.`,
+        );
+      } else {
+        toast.success("Import completed.");
+      }
       onComplete?.();
       onImportSuccess?.(data);
     },
@@ -190,14 +275,110 @@ export function BulkImportModal({
 
   const displayedPreviewRows = useMemo(() => {
     if (!preview) return [];
+    const allRows = preview.rows;
     if (previewRowFilter === "errors") {
       if (preview.error_rows?.length) return preview.error_rows;
-      return preview.rows.filter((row) => row.action === "error" || (row.errors?.length ?? 0) > 0);
+      return allRows.filter((row) => row.action === "error" || (row.errors?.length ?? 0) > 0);
     }
-    return preview.rows;
+    if (previewRowFilter === "create") {
+      return allRows.filter((row) => (row.action || "create") === "create");
+    }
+    if (previewRowFilter === "already_exists") {
+      return allRows.filter((row) => row.action === "skip" && row.skip_reason === "already_exists");
+    }
+    return allRows;
   }, [preview, previewRowFilter]);
 
   const errorRowCount = preview?.error_rows?.length ?? preview?.summary?.error ?? 0;
+  const newRowCount = preview?.summary?.create ?? 0;
+  const alreadyExistsCount = preview?.summary?.already_exists ?? 0;
+  const skipOtherCount = preview?.summary?.skip_other ?? Math.max(0, (preview?.summary?.skip ?? 0) - alreadyExistsCount);
+  const recordsOnlyMode =
+    options.update_coa_balances !== true || preview?.records_only_mode === true;
+  const isGlAccountHistory =
+    entity === "account_history" && (preview?.is_general_ledger || isGeneralLedgerFile(file));
+  const previewStale =
+    step === "preview" &&
+    previewOptionsSnapshot !== "" &&
+    previewOptionsSnapshot !== serializeImportOptions(importOptions);
+
+  const renderTransactionImportOptions = () => (
+    <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/80 p-4 sm:grid-cols-2">
+      {TRANSACTION_IMPORT_ENTITIES.includes(entity) ? (
+        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+          <span className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={options.create_linked_documents === true}
+              onChange={(event) =>
+                setOptions((prev) => ({ ...prev, create_linked_documents: event.target.checked }))
+              }
+            />
+            Create linked documents
+          </span>
+          <span className="text-xs text-slate-500">{linkedDocumentsHelper(entity)}</span>
+        </label>
+      ) : null}
+      {showsCoaBalanceToggle(entity) ? (
+        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+          <span className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={options.update_coa_balances === true}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setOptions((prev) => ({
+                  ...prev,
+                  update_coa_balances: checked,
+                  ...(checked ? {} : { strict_balance_check: false }),
+                }));
+              }}
+            />
+            Update Chart of Accounts balances
+          </span>
+          <span className="text-xs text-slate-500">
+            OFF = balances unchanged; ON = import posts to account balances.
+          </span>
+        </label>
+      ) : null}
+      {entity === "account_history" && (isGeneralLedgerFile(file) || isGlAccountHistory) ? (
+        <>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={options.bank_sections_only !== false}
+              onChange={(event) =>
+                setOptions((prev) => ({ ...prev, bank_sections_only: event.target.checked }))
+              }
+            />
+            Bank/cash sections only
+          </label>
+          <label
+            className="flex items-center gap-2 text-sm"
+            title={recordsOnlyMode ? "Disabled in records-only mode" : undefined}
+          >
+            <input
+              type="checkbox"
+              checked={options.strict_balance_check === true && !recordsOnlyMode}
+              disabled={recordsOnlyMode}
+              onChange={(event) =>
+                setOptions((prev) => ({ ...prev, strict_balance_check: event.target.checked }))
+              }
+            />
+            Strict balance check (QB Balance column)
+          </label>
+        </>
+      ) : null}
+    </div>
+  );
+
+  useEffect(() => {
+    if (step !== "preview" || !previewStale || previewMutation.isPending) return;
+    const timer = window.setTimeout(() => {
+      previewMutation.mutate();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [step, previewStale, importOptions, previewMutation.isPending]);
 
   const handleUploadContinue = async () => {
     const upload = uploadFile();
@@ -339,6 +520,81 @@ export function BulkImportModal({
                 </label>
               ))}
             </div>
+            {TRANSACTION_IMPORT_ENTITIES.includes(entity) ? renderTransactionImportOptions() : null}
+            {(entity === "chart_of_accounts" || entity === "suppliers") && (
+              <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/80 p-4 sm:grid-cols-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={options.update_existing !== false}
+                    onChange={(event) =>
+                      setOptions((prev) => ({ ...prev, update_existing: event.target.checked }))
+                    }
+                  />
+                  Update existing records
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={options.skip_duplicates !== false}
+                    onChange={(event) =>
+                      setOptions((prev) => ({ ...prev, skip_duplicates: event.target.checked }))
+                    }
+                  />
+                  Skip duplicates
+                </label>
+                {entity === "chart_of_accounts" ? (
+                  <>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={options.import_balances !== false}
+                        onChange={(event) =>
+                          setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))
+                        }
+                      />
+                      Import Total balance as opening balance
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={(options.balance_mode ?? "set_from_csv") === "set_from_csv"}
+                        onChange={(event) =>
+                          setOptions((prev) => ({
+                            ...prev,
+                            balance_mode: event.target.checked ? "set_from_csv" : "adjust_for_register",
+                          }))
+                        }
+                      />
+                      Set opening balance exactly from CSV (recommended)
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+                      <span>Balance as-of date (receptionist cutover)</span>
+                      <input
+                        type="date"
+                        className="rounded border border-slate-300 px-2 py-1"
+                        value={options.balance_as_of_date ?? ""}
+                        onChange={(event) =>
+                          setOptions((prev) => ({ ...prev, balance_as_of_date: event.target.value }))
+                        }
+                      />
+                    </label>
+                  </>
+                ) : null}
+                {entity === "suppliers" ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={options.import_balances !== false}
+                      onChange={(event) =>
+                        setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))
+                      }
+                    />
+                    Import Open Balance as opening bills
+                  </label>
+                ) : null}
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setStep("upload")}>
                 Back
@@ -386,63 +642,119 @@ export function BulkImportModal({
                 </ul>
               </div>
             ) : null}
-            <div className="grid gap-2 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-4">
-              <div>Create: {summary.create ?? 0}</div>
-              <div>Update: {summary.update ?? 0}</div>
-              <div>Skip: {summary.skip ?? 0}</div>
-              <div>Errors: {summary.error ?? 0}</div>
+            {recordsOnlyMode && showsCoaBalanceToggle(entity) ? (
+              <div className="rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+                <p className="font-semibold">Records-only mode</p>
+                <p className="mt-1 text-slate-700">
+                  Chart of Accounts balances will not change. Transactions and register rows are created for history
+                  and drill-down; check &quot;Update Chart of Accounts balances&quot; only if you want this import to
+                  post to account balances.
+                </p>
+              </div>
+            ) : null}
+            <div className="grid gap-2 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-md border border-emerald-100 bg-emerald-50/80 px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase text-emerald-700">New transactions</p>
+                <p className="text-lg font-bold text-emerald-900">{summary.create ?? 0}</p>
+              </div>
+              <div
+                className="rounded-md border border-amber-100 bg-amber-50/80 px-3 py-2"
+                title="Rows that match a register or linked document from a previous import."
+              >
+                <p className="text-[10px] font-semibold uppercase text-amber-800">Already exists</p>
+                <p className="text-lg font-bold text-amber-950">{summary.already_exists ?? 0}</p>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Skipped (other)</p>
+                <p className="text-lg font-bold text-slate-800">{skipOtherCount}</p>
+              </div>
+              <div className="rounded-md border border-red-100 bg-red-50/80 px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase text-red-700">Errors</p>
+                <p className="text-lg font-bold text-red-900">{summary.error ?? 0}</p>
+              </div>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {entity !== "account_history" ? (
+            {entity === "account_history" && isGlAccountHistory ? (
+              <div className="grid gap-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4 text-sm sm:grid-cols-3 lg:grid-cols-6">
+                <div>Expenses: {summary.expenses ?? 0}</div>
+                <div>Journals: {summary.journal_entries ?? 0}</div>
+                <div>Bill pays: {summary.bill_payments ?? 0}</div>
+                <div>AR pays: {summary.invoice_payments ?? 0}</div>
+                <div>Transfers: {summary.transfers ?? 0}</div>
+                <div>Balance errs: {summary.balance_errors ?? 0}</div>
+              </div>
+            ) : null}
+            {previewStale ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                Import options changed — refreshing preview…
+              </div>
+            ) : null}
+            {TRANSACTION_IMPORT_ENTITIES.includes(entity) ? renderTransactionImportOptions() : null}
+            {!TRANSACTION_IMPORT_ENTITIES.includes(entity) ? (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {entity !== "account_history" ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={options.update_existing !== false}
+                      onChange={(event) =>
+                        setOptions((prev) => ({ ...prev, update_existing: event.target.checked }))
+                      }
+                    />
+                    Update existing records
+                  </label>
+                ) : null}
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={options.update_existing !== false}
-                    onChange={(event) => setOptions((prev) => ({ ...prev, update_existing: event.target.checked }))}
+                    checked={options.skip_duplicates !== false}
+                    onChange={(event) =>
+                      setOptions((prev) => ({ ...prev, skip_duplicates: event.target.checked }))
+                    }
                   />
-                  Update existing records
+                  Skip duplicates
                 </label>
-              ) : null}
+                {entity !== "account_history" ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(options.import_inactive)}
+                      onChange={(event) =>
+                        setOptions((prev) => ({ ...prev, import_inactive: event.target.checked }))
+                      }
+                    />
+                    Import inactive/deleted rows
+                  </label>
+                ) : null}
+              </div>
+            ) : (
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   checked={options.skip_duplicates !== false}
-                  onChange={(event) => setOptions((prev) => ({ ...prev, skip_duplicates: event.target.checked }))}
+                  onChange={(event) =>
+                    setOptions((prev) => ({ ...prev, skip_duplicates: event.target.checked }))
+                  }
                 />
                 Skip duplicates
               </label>
-              {entity !== "account_history" ? (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(options.import_inactive)}
-                    onChange={(event) => setOptions((prev) => ({ ...prev, import_inactive: event.target.checked }))}
-                  />
-                  Import inactive/deleted rows
-                </label>
-              ) : null}
-              {entity === "chart_of_accounts" ? (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={options.import_balances !== false}
-                    onChange={(event) => setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))}
-                  />
-                  Import Total balance as opening balance
-                </label>
-              ) : null}
-              {entity === "suppliers" ? (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={options.import_balances !== false}
-                    onChange={(event) => setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))}
-                  />
-                  Import Open Balance as opening bills
-                </label>
-              ) : null}
-            </div>
-            {errorRowCount > 0 ? (
+            )}
+            {preview.balance_reconciliation?.length ? (
+              <div className="rounded-lg border border-slate-200 p-4 text-sm">
+                <p className="font-semibold text-slate-800">Balance reconciliation (preview)</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Skyline ending uses starting balance + register deltas. QB column is the validation reference.
+                </p>
+                <ul className="mt-2 space-y-1 font-mono text-xs">
+                  {preview.balance_reconciliation.slice(0, 8).map((row) => (
+                    <li key={row.account_code}>
+                      {row.account_code}: QB {row.qb_ending_balance} vs Skyline {row.skyline_ending_balance} (Δ{" "}
+                      {row.difference})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {errorRowCount > 0 || newRowCount > 0 || alreadyExistsCount > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-slate-600">Preview rows:</span>
                 <Button
@@ -453,25 +765,59 @@ export function BulkImportModal({
                 >
                   All ({preview.total_rows})
                 </Button>
-                <Button
-                  type="button"
-                  variant={previewRowFilter === "errors" ? "primary" : "secondary"}
-                  className="h-8 px-3 text-xs"
-                  onClick={() => setPreviewRowFilter("errors")}
-                >
-                  Errors only ({errorRowCount})
-                </Button>
+                {newRowCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant={previewRowFilter === "create" ? "primary" : "secondary"}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => setPreviewRowFilter("create")}
+                  >
+                    New only ({newRowCount})
+                  </Button>
+                ) : null}
+                {alreadyExistsCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant={previewRowFilter === "already_exists" ? "primary" : "secondary"}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => setPreviewRowFilter("already_exists")}
+                  >
+                    Already exists ({alreadyExistsCount})
+                  </Button>
+                ) : null}
+                {errorRowCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant={previewRowFilter === "errors" ? "primary" : "secondary"}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => setPreviewRowFilter("errors")}
+                  >
+                    Errors only ({errorRowCount})
+                  </Button>
+                ) : null}
               </div>
             ) : null}
             <ImportPreviewTable
               rows={displayedPreviewRows}
-              totalRows={previewRowFilter === "errors" ? errorRowCount : preview.total_rows}
+              totalRows={
+                previewRowFilter === "errors"
+                  ? errorRowCount
+                  : previewRowFilter === "create"
+                    ? newRowCount
+                    : previewRowFilter === "already_exists"
+                      ? alreadyExistsCount
+                      : preview.total_rows
+              }
             />
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setStep("map")}>
                 Back
               </Button>
-              <Button type="button" onClick={() => commitMutation.mutate()} disabled={commitMutation.isPending}>
+              <Button
+                type="button"
+                onClick={() => commitMutation.mutate()}
+                disabled={commitMutation.isPending || previewStale || previewMutation.isPending}
+              >
                 {commitMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 Confirm import
               </Button>
@@ -486,8 +832,27 @@ export function BulkImportModal({
               <p className="mt-1">
                 Created {result.created ?? 0}, updated {result.updated ?? 0}, skipped {result.skipped ?? 0}, errors{" "}
                 {result.errors ?? 0}.
+                {result.coa_balances_unchanged
+                  ? " Chart of Accounts balances were not changed by this import."
+                  : ""}
+                {(result.expenses_created ?? 0) > 0 ? ` Expenses: ${result.expenses_created}.` : ""}
+                {(result.journals_created ?? 0) > 0 ? ` Journals: ${result.journals_created}.` : ""}
+                {(result.bill_payments_created ?? 0) > 0 ? ` Bill payments: ${result.bill_payments_created}.` : ""}
               </p>
             </div>
+            {result.balance_reconciliation?.length ? (
+              <div className="rounded-lg border border-slate-200 p-4 text-sm text-slate-800">
+                <p className="font-semibold">Post-import balance reconciliation</p>
+                <ul className="mt-2 space-y-1 font-mono text-xs">
+                  {result.balance_reconciliation.map((row) => (
+                    <li key={row.account_code}>
+                      {row.account_code}: QB {row.qb_ending_balance} vs Skyline {row.skyline_ending_balance} (Δ{" "}
+                      {row.difference})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {result.error_rows?.length ? (
               <>
                 <ImportPreviewTable rows={result.error_rows} totalRows={result.error_rows.length} />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronUp } from "lucide-react";
@@ -8,6 +8,7 @@ import api from "../api";
 import { apiData } from "../envelope";
 import { BankRegisterEntryDrawer } from "../components/bank/BankRegisterEntryDrawer";
 import { BankRegisterTable } from "../components/bank/BankRegisterTable";
+import { RegisterEntryDeleteModal } from "../components/bank/RegisterEntryDeleteModal";
 import { BankRegisterToolbar, REGISTER_COLUMNS, type RegisterColumnId } from "../components/bank/BankRegisterToolbar";
 import { BulkImportModal } from "../components/import/BulkImportModal";
 import { QbChartAccountSelect } from "../components/bank/QbChartAccountSelect";
@@ -27,6 +28,7 @@ import {
 import { deskTodayIso, last12MonthsRange } from "../lib/expenses";
 import type { ImportCommitResponse } from "../lib/imports";
 import { computeRegisterEntryName, mergeRegisterUnitOptions, parseUnitSelection } from "../lib/rentalUnits";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -62,8 +64,10 @@ export default function BankRegisterEntryPage() {
   const [drawerRow, setDrawerRow] = useState<RegisterEntryRow | null>(null);
   const [drawerMode, setDrawerMode] = useState<"view" | "edit">("view");
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [deleteConfirmRows, setDeleteConfirmRows] = useState<RegisterEntryRow[] | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ date?: boolean; txType?: boolean; side?: boolean; amount?: boolean }>({});
+  const categoryTouchedRef = useRef(false);
 
   const debouncedSearch = useDebouncedValue(regSearch, 350);
 
@@ -117,6 +121,10 @@ export default function BankRegisterEntryPage() {
     else if (selected.kind === "payment") setSide("debit");
   }, [transactionTypeId, txTypesQuery.data]);
 
+  useEffect(() => {
+    categoryTouchedRef.current = false;
+  }, [id]);
+
   const refetchRegister = useCallback(() => {
     void registerQuery.refetch();
     void accountQuery.refetch();
@@ -154,7 +162,6 @@ export default function BankRegisterEntryPage() {
         unit_label: unitParsed.unit_label ?? null,
         memo,
         chart_account_id: chartAccountId ? Number(chartAccountId) : null,
-        category_id: chartAccountId ? Number(chartAccountId) : null,
         side,
         amount,
         product_service_id: productServiceId ? Number(productServiceId) : null,
@@ -167,17 +174,24 @@ export default function BankRegisterEntryPage() {
       setAmount("");
       refetchRegister();
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Save failed."),
+    onError: (err) => toast.error(getApiErrorMessage(err, "Save failed.")),
   });
 
   const account = accountQuery.data;
   const title = account ? `${account.code} — ${account.name}` : "Register";
 
+  useEffect(() => {
+    if (account?.id && !categoryTouchedRef.current) {
+      setChartAccountId(String(account.id));
+    }
+  }, [account?.id]);
+
   const clearForm = () => {
     setMemo("");
     setAmount("");
     setUnitValue("");
-    setChartAccountId("");
+    categoryTouchedRef.current = false;
+    setChartAccountId(account?.id ? String(account.id) : "");
     setProductServiceId("");
     setFieldErrors({});
   };
@@ -209,31 +223,36 @@ export default function BankRegisterEntryPage() {
     });
   };
 
-  const handleDeleteRow = async (row: RegisterEntryRow) => {
+  const handleDeleteRow = (row: RegisterEntryRow) => {
     if (typeof row.id !== "number") return;
-    if (!window.confirm("Delete this register entry?")) return;
+    setDeleteConfirmRows([row]);
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedIds.size === 0) return;
+    const rows = (registerQuery.data?.results ?? []).filter(
+      (r): r is RegisterEntryRow & { id: number } => typeof r.id === "number" && selectedIds.has(r.id),
+    );
+    if (rows.length === 0) return;
+    setDeleteConfirmRows(rows);
+  };
+
+  const confirmDeleteRows = async () => {
+    if (!deleteConfirmRows?.length) return;
+    setBulkDeleting(true);
     try {
-      await deleteRegisterEntry(id, row.id);
-      toast.success("Entry deleted.");
+      for (const row of deleteConfirmRows) {
+        if (typeof row.id === "number") {
+          await deleteRegisterEntry(id, row.id);
+        }
+      }
+      const count = deleteConfirmRows.length;
+      toast.success(count === 1 ? "Entry deleted." : `${count} entries deleted.`);
+      setSelectedIds(new Set());
+      setDeleteConfirmRows(null);
       refetchRegister();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Delete failed.");
-    }
-  };
-
-  const handleBulkDelete = async () => {
-    if (selectedIds.size === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.size} selected entries?`)) return;
-    setBulkDeleting(true);
-    try {
-      for (const entryId of selectedIds) {
-        await deleteRegisterEntry(id, entryId);
-      }
-      toast.success("Selected entries deleted.");
-      setSelectedIds(new Set());
-      refetchRegister();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Bulk delete failed.");
     } finally {
       setBulkDeleting(false);
     }
@@ -297,6 +316,13 @@ export default function BankRegisterEntryPage() {
               deleting={bulkDeleting}
             />
           ) : null}
+          {registerQuery.data?.has_frozen_balance_rows ? (
+            <div className="border-b border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              Some imported rows are history-only and do not affect the running balance or COA grid. Re-import with{" "}
+              <strong>Update Chart of Accounts balances</strong> checked to post them, or add new manual entries to
+              update balance going forward.
+            </div>
+          ) : null}
           <BankRegisterTable
             rows={registerQuery.data?.results ?? []}
             startingBalance={registerQuery.data?.starting_balance ?? account?.starting_balance ?? "0"}
@@ -313,10 +339,14 @@ export default function BankRegisterEntryPage() {
               setDrawerMode("view");
             }}
             onEdit={(row) => {
+              if (row.source_edit_path) {
+                navigate(row.source_edit_path);
+                return;
+              }
               setDrawerRow(row);
               setDrawerMode("edit");
             }}
-            onDelete={(row) => void handleDeleteRow(row)}
+            onDelete={(row) => handleDeleteRow(row)}
           />
           {registerQuery.data && registerQuery.data.total_pages > 1 ? (
             <div className="qb-no-print border-t border-slate-100 px-4 py-3">
@@ -372,7 +402,14 @@ export default function BankRegisterEntryPage() {
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
-                <QbChartAccountSelect label="Category" value={chartAccountId} onChange={setChartAccountId} />
+                <QbChartAccountSelect
+                  label="Category"
+                  value={chartAccountId}
+                  onChange={(value) => {
+                    categoryTouchedRef.current = true;
+                    setChartAccountId(value);
+                  }}
+                />
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Debit or Credit</label>
                   <div className="flex gap-2">
@@ -428,8 +465,18 @@ export default function BankRegisterEntryPage() {
         mode={drawerMode}
         accountId={id}
         row={drawerRow}
+        currencyCode={account?.currency_code}
         onClose={() => setDrawerRow(null)}
         onSaved={refetchRegister}
+      />
+
+      <RegisterEntryDeleteModal
+        open={deleteConfirmRows !== null && deleteConfirmRows.length > 0}
+        rows={deleteConfirmRows ?? []}
+        currencyCode={account?.currency_code}
+        onClose={() => setDeleteConfirmRows(null)}
+        onConfirm={() => void confirmDeleteRows()}
+        deleting={bulkDeleting}
       />
 
       {importOpen ? (
