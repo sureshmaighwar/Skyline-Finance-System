@@ -11,7 +11,7 @@ import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { deleteSupplier, exportSuppliersCsv, fetchSuppliers, fetchSuppliersSummary, type SupplierListRow } from "../lib/accountingDocs";
 import { formatAccountingMoney } from "../lib/utils";
-import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
+import { SuppliersImportMenu } from "../components/import/SuppliersImportMenu";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -122,16 +122,7 @@ export default function SuppliersPage() {
                   </div>
                 </div>
                 <div className="qb-list-toolbar-actions">
-                  <ImportToolbarButton
-                    entity="suppliers"
-                    onComplete={() => {
-                      void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
-                      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
-                    }}
-                  />
-                  <ImportToolbarButton
-                    entity="supplier_transactions"
-                    label="Import transactions"
+                  <SuppliersImportMenu
                     onComplete={() => {
                       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
                       void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });

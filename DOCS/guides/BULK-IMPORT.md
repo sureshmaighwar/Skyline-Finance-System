@@ -19,8 +19,8 @@ Permissions: authenticated **accounting team or above**.
 |------------|----------------|---------------|
 | `chart_of_accounts` | Chart of Accounts → **Import accounts (Account List)** | QuickBooks **Account List** CSV |
 | `account_history` | Chart of Accounts → **Import account history (register)**; any bank register → **Import register** | QuickBooks **Account History** XLS/CSV |
-| `suppliers` | Suppliers → **Import** | QuickBooks **Suppliers** XLS/CSV |
-| `supplier_transactions` | Suppliers → **Import transactions** | QuickBooks **Transaction List by Supplier** CSV |
+| `suppliers` | Suppliers → **Import** → **Import suppliers (master)** | QuickBooks **Suppliers** XLS/CSV |
+| `supplier_transactions` | Suppliers → **Import** → **Import transactions (QB report)** | QuickBooks **Transaction List by Supplier** CSV |
 | `journal_entries` | Journal Entries → **Import from file** | Flat CSV (`journal_no`, `journal_date`, `account_code`, `debit`, `credit`) |
 | `expenses` | Expenses → **Import** | Expense-style CSV (date, payment account, category, amount) |
 | `bills` | Bills → **Import** | Bill CSV (date, vendor, account, amount) |
@@ -60,7 +60,8 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 |------------------|-------------------|-------------------------|
 | `SkyLine Tours_Account List.csv` | Reports → Account List | **Import accounts (Account List)** → `chart_of_accounts` |
 | `Account History.xls` | Reports → Account History | **Import account history (register)** → `account_history` |
-| `Suppliers.xls` | Expenses → Suppliers | Suppliers → **Import** → `suppliers` |
+| `Suppliers.xls` | Expenses → Suppliers | Suppliers → **Import** → **Import suppliers (master)** → `suppliers` |
+| `SkyLine Tours_Transaction List by Supplier.csv` | Reports → Transaction List by Supplier | Suppliers → **Import** → **Import transactions (QB report)** → `supplier_transactions` |
 | Flat journal CSV | Custom / GL export | Journal Entries → **Import from file** → `journal_entries` |
 
 **Account List vs Account History**
@@ -115,7 +116,9 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | QuickBooks `.xls` is HTML table (common export) | xlrd cannot read HTML-as-XLS | Server parses HTML table automatically; CSV also works |
 | Map step shows **Detected: unknown**, all Not mapped | QB uses **Supplier** header, not Vendor | Redeploy fix; headers auto-map (Supplier → Display name, etc.) |
 | All supplier **Open balance** values show **0.00** after import | First import saved contacts only; balances need opening bills | Re-import with **Update existing** + **Import Open Balance as opening bills**, or use **Import transactions** for full history |
-| Banner totals wrong / malformed currency | Mixed-currency rollup or partial opening bills only | Run `reset_qb_supplier_data --confirm`, then **Import transactions** from Transaction List by Supplier |
+| **400** on preview with `entity=suppliers` and Transaction List CSV | Wrong import type — transaction report uploaded via supplier master import | Use **Import** → **Import transactions (QB report)**, or click **Switch to Supplier transactions** in the mismatch panel |
+| Only one **Import** button on production (no dropdown) | SPA not redeployed after supplier transaction import feature | Run `scripts/vps-deploy.sh` on VPS, then hard refresh (Ctrl+Shift+R) |
+| Banner totals wrong / malformed currency | Mixed-currency rollup or partial opening bills only | On VPS: `sudo -u stayline .venv/bin/python manage.py reset_qb_supplier_data --confirm` (see **Production (Linux VPS)** below), then **Import transactions** from Transaction List by Supplier |
 | Preview warns opening balance equity account missing | No Opening balance equity chart account | Import COA first; bill still created (split may be blank until equity account exists) |
 
 **Note (English / Urdu):** Account List sirf accounts import karta hai; balances/transactions ke liye Account History **dusre step** mein import karein.
@@ -190,16 +193,37 @@ Use this workflow when migrating vendor **bills, bill payments, expenses, and op
 
 Removes prior QuickBooks-imported bills, payments, and tagged expenses. **Does not delete supplier master records.**
 
-```text
+**Local development (Windows):**
+
+```powershell
 .venv\Scripts\python.exe manage.py reset_qb_supplier_data --confirm
 ```
+
+**Local development (Linux / macOS):**
+
+```bash
+.venv/bin/python manage.py reset_qb_supplier_data --confirm
+```
+
+### Production (Linux VPS)
+
+App root: `/var/www/stayline/skyline-finance`. Deploy script runs Django as the `stayline` user (`scripts/vps-deploy.sh`).
+
+```bash
+cd /var/www/stayline/skyline-finance
+sudo -u stayline .venv/bin/python manage.py reset_qb_supplier_data --confirm
+```
+
+Then in the SPA: **Suppliers → Import → Import transactions (QB report)** with `SkyLine Tours_Transaction List by Supplier.csv`.
+
+**Do not** use `.venv\Scripts\python.exe` on Ubuntu — that path is Windows-only.
 
 ### Import order
 
 | Step | QuickBooks export | Skyline action |
 |------|-------------------|----------------|
-| 1 | Expenses → Suppliers → Export (`Suppliers.xls`) | Suppliers → **Import** (master only; uncheck opening balance) |
-| 2 | Reports → **Transaction List by Supplier** → CSV | Suppliers → **Import transactions** |
+| 1 | Expenses → Suppliers → Export (`Suppliers.xls`) | Suppliers → **Import** → **Import suppliers (master)** (uncheck opening balance if importing Transaction List next) |
+| 2 | Reports → **Transaction List by Supplier** → CSV | Suppliers → **Import** → **Import transactions (QB report)** |
 | 3 | Reports → Supplier Balance Detail (optional) | Compare GRAND TOTAL open balance to Suppliers page banner |
 | 4 | Expenses by Supplier Summary (optional) | Spot-check expense totals |
 

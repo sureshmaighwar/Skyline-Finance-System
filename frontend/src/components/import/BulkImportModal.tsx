@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Download, Loader2 } from "lucide-react";
@@ -42,6 +42,15 @@ function newIdempotencyKey(): string {
   return crypto.randomUUID();
 }
 
+function defaultImportOptions(entity: ImportEntity): ImportOptions {
+  return {
+    update_existing: true,
+    skip_duplicates: true,
+    import_inactive: false,
+    import_balances: entity === "chart_of_accounts" || entity === "suppliers",
+  };
+}
+
 export function BulkImportModal({
   open,
   onClose,
@@ -56,12 +65,7 @@ export function BulkImportModal({
   const [fileBytes, setFileBytes] = useState<ArrayBuffer | null>(null);
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [columnMapping, setColumnMapping] = useState<Record<string, string | null>>({});
-  const [options, setOptions] = useState<ImportOptions>({
-    update_existing: true,
-    skip_duplicates: true,
-    import_inactive: false,
-    import_balances: true,
-  });
+  const [options, setOptions] = useState<ImportOptions>(() => defaultImportOptions(entity));
   const [result, setResult] = useState<ImportCommitResponse | null>(null);
   const [rowCount, setRowCount] = useState<number | null>(null);
   const [guideOpen, setGuideOpen] = useState(true);
@@ -71,6 +75,10 @@ export function BulkImportModal({
 
   const label = IMPORT_ENTITY_LABELS[entity];
   const guide = ENTITY_IMPORT_GUIDES[entity];
+
+  useEffect(() => {
+    setOptions(defaultImportOptions(entity));
+  }, [entity]);
 
   const uploadFile = (): File | null => {
     if (!file || !fileBytes) return null;
@@ -88,7 +96,7 @@ export function BulkImportModal({
     setMismatch(null);
     setMismatchMessage("");
     setPreviewRowFilter("all");
-    setOptions({ update_existing: true, skip_duplicates: true, import_inactive: false, import_balances: true });
+    setOptions(defaultImportOptions(entity));
   };
 
   const handleImportError = (err: unknown) => {
@@ -210,7 +218,11 @@ export function BulkImportModal({
 
   const handleSwitchEntity = () => {
     if (!mismatch?.suggested_entity || !onSwitchEntity) return;
-    reset();
+    setMismatch(null);
+    setMismatchMessage("");
+    setPreview(null);
+    setColumnMapping({});
+    setStep("upload");
     onSwitchEntity(mismatch.suggested_entity);
   };
 
