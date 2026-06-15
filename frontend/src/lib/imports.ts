@@ -8,6 +8,7 @@ export type ImportEntity =
   | "chart_of_accounts"
   | "account_history"
   | "suppliers"
+  | "supplier_transactions"
   | "journal_entries"
   | "expenses"
   | "bills"
@@ -160,6 +161,7 @@ export const IMPORT_ENTITY_LABELS: Record<ImportEntity, string> = {
   chart_of_accounts: "Chart of Accounts",
   account_history: "Account History",
   suppliers: "Suppliers",
+  supplier_transactions: "Supplier transactions",
   journal_entries: "Journal Entries",
   expenses: "Expenses",
   bills: "Bills",
@@ -187,6 +189,11 @@ export const ENTITY_IMPORT_GUIDES: Record<ImportEntity, ImportGuide> = {
     qbExport: "QuickBooks → Expenses → Suppliers → Export.",
     expectedFile: "Columns include Vendor, Company, Email, Phone, Currency, Open Balance.",
     importOrder: 4,
+  },
+  supplier_transactions: {
+    qbExport: "QuickBooks → Reports → Transaction List by Supplier → Export to CSV.",
+    expectedFile: "Section-per-supplier report with Date, Transaction type, Number, Memo, Account full name, Amount.",
+    importOrder: 5,
   },
   journal_entries: {
     qbExport: "Use Skyline template or export journal lines with journal_no, journal_date, account_code, debit, credit.",

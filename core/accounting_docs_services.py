@@ -15,6 +15,7 @@ from django.db.models import Max, Q, Sum
 
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT, TRANSACTION_KIND_OTHER, TRANSACTION_KIND_PAYMENT
 from core.expense_services import compute_line_totals
+from core.import_services.account_resolve import resolve_split_account
 from core.models import (
     BankAccount,
     BankRegisterEntry,
@@ -968,14 +969,18 @@ def suppliers_dashboard_summary() -> dict[str, Any]:
     cutoff_365 = today - timedelta(days=365)
     cutoff_30 = today - timedelta(days=30)
 
-    open_base = Bill.objects.filter(
-        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
-        bill_date__gte=cutoff_365,
+    all_open = Bill.objects.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL]).exclude(balance_due=0)
+    open_base = all_open.filter(bill_date__gte=cutoff_365)
+    overdue_qs = open_base.filter(balance_due__gt=0, due_date__lt=today)
+    open_bills_qs = open_base.exclude(balance_due=0).exclude(
+        pk__in=overdue_qs.values("pk"),
     )
-    overdue_qs = open_base.filter(due_date__lt=today, balance_due__gt=0)
-    open_bills_qs = open_base.filter(Q(due_date__isnull=True) | Q(due_date__gte=today) | Q(balance_due__lt=0)).exclude(
-        balance_due=0
-    )
+
+    open_balance_totals: dict[str, Decimal] = {}
+    for row in all_open.select_related("currency"):
+        code = row.currency.code if row.currency_id else "EGP"
+        value = _quantize(Decimal(str(row.balance_due or "0")))
+        open_balance_totals[code] = open_balance_totals.get(code, Decimal("0")) + value
 
     paid_qs = BillPayment.objects.filter(payment_date__gte=cutoff_30).select_related("currency")
     paid_totals: dict[str, Decimal] = {}
@@ -987,6 +992,11 @@ def suppliers_dashboard_summary() -> dict[str, Any]:
         paid_totals[code] = paid_totals.get(code, Decimal("0")) + amt
 
     return {
+        "open_balance_total": {
+            "by_currency": {code: str(amt) for code, amt in sorted(open_balance_totals.items())},
+            "count": all_open.count(),
+            "egp_total": str(_rollup_amounts_to_egp(open_balance_totals)),
+        },
         "unbilled": {
             "by_currency": {},
             "count": 0,
@@ -1062,6 +1072,123 @@ def create_bill_payment(payload: dict[str, Any], user) -> dict[str, Any]:
             pk=payment.id
         )
     )
+
+
+def create_vendor_credit_bill(
+    *,
+    supplier: Supplier,
+    bill_date: date,
+    amount: Decimal,
+    currency_id: int,
+    bill_no: str,
+    memo: str,
+    chart_account_id: int | None,
+    user,
+    due_date: date | None = None,
+) -> Bill:
+    """Create an open vendor credit bill (negative balance_due)."""
+    credit_total = _quantize(amount)
+    if credit_total >= 0:
+        raise ValueError("Vendor credit amount must be negative.")
+    line_amount = credit_total
+    cat_lines = [
+        {
+            "chart_account_id": chart_account_id,
+            "description": memo or "Vendor credit",
+            "amount": line_amount,
+            "tax_rate_id": None,
+        }
+    ]
+    totals = compute_bill_totals(cat_lines, [], amounts_are=Bill.AMOUNTS_EXCLUSIVE)
+    bill = Bill.objects.create(
+        supplier=supplier,
+        bill_no=bill_no[:50],
+        bill_date=bill_date,
+        due_date=due_date or bill_date,
+        mailing_address=build_supplier_mailing_address(supplier),
+        currency_id=currency_id,
+        memo=(memo or "")[:5000],
+        status=Bill.STATUS_OPEN,
+        subtotal=totals["subtotal"],
+        tax_total=totals["tax_total"],
+        total=totals["total"],
+        balance_due=totals["total"],
+        created_by=user,
+    )
+    _sync_bill_category_lines(bill, cat_lines, Bill.AMOUNTS_EXCLUSIVE)
+    return bill
+
+
+def import_bill_payment_from_qb(
+    *,
+    supplier: Supplier,
+    payment_date: date,
+    signed_amount: Decimal,
+    payment_account_id: int,
+    currency_id: int,
+    bill_no: str,
+    memo: str,
+    idempotency_key: str,
+    user,
+) -> dict[str, Any] | None:
+    """Apply QuickBooks bill payment with FIFO allocation; surplus becomes vendor credit."""
+    pay_amount = _quantize(abs(signed_amount))
+    if pay_amount <= 0:
+        return None
+
+    marker = f"QuickBooks import: {idempotency_key}"
+    if BillPayment.objects.filter(memo__icontains=idempotency_key).exists():
+        return None
+
+    open_bills = list(
+        Bill.objects.filter(
+            supplier_id=supplier.id,
+            status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+            balance_due__gt=0,
+        )
+        .order_by("bill_date", "id")
+        .select_for_update()
+    )
+    lines: list[dict[str, Any]] = []
+    remaining = pay_amount
+    for bill in open_bills:
+        if remaining <= 0:
+            break
+        apply_amt = min(remaining, bill.balance_due)
+        if apply_amt <= 0:
+            continue
+        lines.append({"bill_id": bill.id, "payment_amount": str(apply_amt), "credit_applied": "0"})
+        remaining = _quantize(remaining - apply_amt)
+
+    result = None
+    if lines:
+        result = create_bill_payment(
+            {
+                "payment_account_id": payment_account_id,
+                "payment_date": payment_date,
+                "currency_id": currency_id,
+                "memo": marker,
+                "lines": lines,
+            },
+            user,
+        )
+
+    if remaining > 0:
+        equity_account, _ = resolve_split_account("Opening balance equity")
+        credit_key = f"{idempotency_key}-CR"
+        if not Bill.objects.filter(bill_no=credit_key[:50]).exists():
+            create_vendor_credit_bill(
+                supplier=supplier,
+                bill_date=payment_date,
+                amount=-remaining,
+                currency_id=currency_id,
+                bill_no=credit_key[:50],
+                memo=f"{marker} (vendor credit)",
+                chart_account_id=equity_account.id if equity_account else None,
+                user=user,
+            )
+
+    return result
 
 
 def list_suppliers(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, Any]:

@@ -111,6 +111,10 @@ def load_tabular_rows(
     entity: str | None = None,
 ) -> tuple[list[str], list[dict[str, str]]]:
     """Load CSV/XLS/XLSX into header list and row dicts keyed by original headers."""
+    if entity == "supplier_transactions":
+        from core.import_services.supplier_transactions import load_supplier_report_rows
+
+        return load_supplier_report_rows(file_bytes)
     ext = filename.rsplit(".", 1)[-1] if "." in filename else "csv"
     if ext == "csv":
         return _load_csv_rows(file_bytes, entity=entity)

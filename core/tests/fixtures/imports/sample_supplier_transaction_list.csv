@@ -1,0 +1,15 @@
+SkyLine Tours,,,,,,,
+Transaction List by Supplier,,,,,,,
+All Dates,,,,,,,
+
+,Date,Transaction type,Number,Posting (Y/N),Memo,Account full name,Amount
+Al Moudira Hotel,,,,,,,
+,05/13/2026,Bill,,Yes,Hotel booking,21101 Accounts Payable (A/P) - USD,43160.00
+,05/13/2026,Bill Payment (Cheque),196,Yes,Hotel booking,11102 Cash on hand USD,-43160.00
+Total for Al Moudira Hotel,,,,,,,E£0.00
+Benben Aswan Hotel-1,,,,,,,
+,01/26/2026,Supplier Credit,,Yes,Vendor credit adjustment,21100 Accounts Payable (A/P),-5130.00
+Total for Benben Aswan Hotel-1,,,,,,,"-E£5,130.00"
+Test Expense Vendor,,,,,,,
+,11/20/2025,Expense,,Yes,Sample expense line,11101 Cash on hand EGP,-11500.00
+Total for Test Expense Vendor,,,,,,,E£0.00

@@ -94,6 +94,7 @@ export type SuppliersSummaryBucket = {
 };
 
 export type SuppliersSummary = {
+  open_balance_total?: SuppliersSummaryBucket;
   unbilled: SuppliersSummaryBucket;
   unpaid: {
     overdue: SuppliersSummaryBucket;

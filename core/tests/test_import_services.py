@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, override_settings
 
-from core.import_services import account_history, chart_of_accounts, qb_label_maps, suppliers
+from core.import_services import account_history, chart_of_accounts, qb_label_maps, supplier_transactions, suppliers
 from core.import_services.account_resolve import resolve_bank_account
 from core.import_services.base import load_tabular_rows, normalize_header
 from core.import_services.file_detection import (
@@ -795,6 +795,60 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
         self.assertEqual(existing_bill.total, Decimal("2000.00"))
         self.assertEqual(existing_bill.balance_due, Decimal("2000.00"))
         mock_line.create.assert_called_once()
+
+
+class SupplierTransactionImportTests(SimpleTestCase):
+    def test_load_supplier_transaction_list_csv(self) -> None:
+        from core.import_services.supplier_transactions import load_supplier_report_rows
+
+        raw = (FIXTURES / "sample_supplier_transaction_list.csv").read_bytes()
+        headers, rows = load_supplier_report_rows(raw)
+        self.assertIn("__section_supplier__", headers)
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[0]["__section_supplier__"], "Al Moudira Hotel")
+        self.assertEqual(rows[1]["Transaction type"], "Bill Payment (Cheque)")
+
+    def test_detect_supplier_transaction_export(self) -> None:
+        from core.import_services.file_detection import EXPORT_SUPPLIER_TRANSACTIONS, detect_export_type
+        from core.import_services.supplier_transactions import load_supplier_report_rows
+
+        raw = (FIXTURES / "sample_supplier_transaction_list.csv").read_bytes()
+        headers, _ = load_supplier_report_rows(raw)
+        detected = detect_export_type(headers=headers, file_bytes=raw)
+        self.assertEqual(detected, EXPORT_SUPPLIER_TRANSACTIONS)
+
+    @patch("core.import_services.supplier_transactions.Expense.objects")
+    @patch("core.import_services.supplier_transactions.BillPayment.objects")
+    @patch("core.import_services.supplier_transactions.Bill.objects")
+    @patch("core.import_services.supplier_transactions.resolve_bank_account")
+    @patch("core.import_services.supplier_transactions.Supplier.objects")
+    @patch("core.import_services.supplier_transactions.Currency.objects")
+    def test_preview_supplier_transactions(
+        self,
+        mock_currency,
+        mock_supplier,
+        mock_bank,
+        mock_bill,
+        mock_payment,
+        _mock_expense,
+    ) -> None:
+        from core.import_services.supplier_transactions import load_supplier_report_rows
+
+        usd = SimpleNamespace(id=2, code="USD")
+        egp = SimpleNamespace(id=1, code="EGP")
+        mock_currency.filter.return_value.first.side_effect = [usd, usd, usd, egp]
+        mock_supplier.filter.return_value.first.return_value = SimpleNamespace(id=10, currency_id=2)
+        mock_bank.return_value = SimpleNamespace(id=5, code="11102")
+        mock_bill.filter.return_value.exists.return_value = False
+        mock_payment.filter.return_value.exists.return_value = False
+        _mock_expense.filter.return_value.exists.return_value = False
+
+        raw = (FIXTURES / "sample_supplier_transaction_list.csv").read_bytes()
+        headers, rows = load_supplier_report_rows(raw)
+        mapping = supplier_transactions.suggested_mapping(headers)
+        preview = supplier_transactions.preview_rows(rows, headers, mapping, {})
+        self.assertGreaterEqual(preview["summary"]["create"], 1)
+        self.assertIn("missing_suppliers", preview)
 
 
 @override_settings(

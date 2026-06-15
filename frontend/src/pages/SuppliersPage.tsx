@@ -10,7 +10,7 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { deleteSupplier, exportSuppliersCsv, fetchSuppliers, fetchSuppliersSummary, type SupplierListRow } from "../lib/accountingDocs";
-import { formatExpenseMoney } from "../lib/expenses";
+import { formatAccountingMoney } from "../lib/utils";
 import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -129,6 +129,16 @@ export default function SuppliersPage() {
                       void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
                     }}
                   />
+                  <ImportToolbarButton
+                    entity="supplier_transactions"
+                    label="Import transactions"
+                    onComplete={() => {
+                      void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+                      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
+                      void queryClient.invalidateQueries({ queryKey: ["bills"] });
+                      void queryClient.invalidateQueries({ queryKey: ["expenses"] });
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={() => void exportSuppliersCsv({ search: debouncedSearch, is_active: statusFilter || undefined })}
@@ -162,7 +172,7 @@ export default function SuppliersPage() {
                     <td className="px-4 py-3">{row.email || "—"}</td>
                     <td className="px-4 py-3">{row.phone || "—"}</td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {formatExpenseMoney(row.open_balance, row.currency_code || "EGP")}
+                      {formatAccountingMoney(row.open_balance, row.currency_code || "EGP")}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <button type="button" className="mr-2 text-sky-600 text-xs font-semibold" onClick={() => navigate(`/dashboard/accounting-team/suppliers/${row.id}`)}>

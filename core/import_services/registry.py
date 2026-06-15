@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from core.import_services import account_history, bills, chart_of_accounts, expenses, journal, suppliers, transfers
+from core.import_services import account_history, bills, chart_of_accounts, expenses, journal, supplier_transactions, suppliers, transfers
 
 Handler = dict[str, Any]
 
@@ -32,6 +32,14 @@ HANDLERS: dict[str, Handler] = {
         "preview_rows": suppliers.preview_rows,
         "commit_rows": suppliers.commit_rows,
         "template_csv": suppliers.template_csv,
+    },
+    supplier_transactions.ENTITY: {
+        "label": "Supplier transactions (QB report)",
+        "system_fields": supplier_transactions.SYSTEM_FIELDS,
+        "suggested_mapping": supplier_transactions.suggested_mapping,
+        "preview_rows": supplier_transactions.preview_rows,
+        "commit_rows": supplier_transactions.commit_rows,
+        "template_csv": supplier_transactions.template_csv,
     },
     journal.ENTITY: {
         "label": "Journal Entries",

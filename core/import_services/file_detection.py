@@ -15,12 +15,14 @@ EXPORT_JOURNAL = "journal_entries"
 EXPORT_EXPENSES = "expenses"
 EXPORT_BILLS = "bills"
 EXPORT_TRANSFERS = "transfers"
+EXPORT_SUPPLIER_TRANSACTIONS = "supplier_transactions"
 EXPORT_UNKNOWN = "unknown"
 
 ENTITY_LABELS: dict[str, str] = {
     EXPORT_CHART_OF_ACCOUNTS: "QuickBooks Account List",
     EXPORT_ACCOUNT_HISTORY: "QuickBooks Account History",
     EXPORT_SUPPLIERS: "QuickBooks Suppliers",
+    EXPORT_SUPPLIER_TRANSACTIONS: "QuickBooks Transaction List by Supplier",
     EXPORT_JOURNAL: "Journal entries CSV",
     EXPORT_EXPENSES: "QuickBooks Expenses",
     EXPORT_BILLS: "QuickBooks Bills",
@@ -31,6 +33,7 @@ IMPORT_ENTITY_TO_EXPORT: dict[str, str] = {
     "chart_of_accounts": EXPORT_CHART_OF_ACCOUNTS,
     "account_history": EXPORT_ACCOUNT_HISTORY,
     "suppliers": EXPORT_SUPPLIERS,
+    "supplier_transactions": EXPORT_SUPPLIER_TRANSACTIONS,
     "journal_entries": EXPORT_JOURNAL,
     "expenses": EXPORT_EXPENSES,
     "bills": EXPORT_BILLS,
@@ -41,6 +44,7 @@ IMPORT_BUTTON_HINTS: dict[str, str] = {
     EXPORT_CHART_OF_ACCOUNTS: "Chart of Accounts → Import accounts (Account List)",
     EXPORT_ACCOUNT_HISTORY: "Chart of Accounts → Import account history (register)",
     EXPORT_SUPPLIERS: "Suppliers → Import",
+    EXPORT_SUPPLIER_TRANSACTIONS: "Suppliers → Import transactions",
     EXPORT_JOURNAL: "Journal Entries → Import from file",
     EXPORT_EXPENSES: "Expenses → Import",
     EXPORT_BILLS: "Bills → Import",
@@ -110,6 +114,16 @@ def detect_export_type(*, headers: list[str], file_bytes: bytes | None = None) -
 
     if "account list" in title_text and has_number and has_full_name:
         return EXPORT_CHART_OF_ACCOUNTS
+
+    if any(
+        phrase in title_text
+        for phrase in (
+            "transaction list by supplier",
+            "purchases by supplier detail",
+            "supplier balance detail",
+        )
+    ) and has_date and has_tx_type and has_amount:
+        return EXPORT_SUPPLIER_TRANSACTIONS
 
     if has_date and has_tx_type and has_amount:
         return EXPORT_ACCOUNT_HISTORY

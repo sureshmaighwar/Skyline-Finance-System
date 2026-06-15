@@ -238,3 +238,9 @@ Short, sequence-based log of commands used on this codebase.
 [118] `.venv\Scripts\python.exe manage.py test core.tests.test_import_services core.tests.test_accounting_docs -v 1` — supplier opening balance import + dashboard summary tests.
 
 [119] `cd frontend; npx tsc --noEmit` — verify QbSuppliersSummaryBanner and supplier import_balances UI compile.
+
+[120] `.venv\Scripts\python.exe manage.py reset_qb_supplier_data --confirm` — remove QB-imported bills/payments/expenses before supplier transaction re-import.
+
+[121] `.venv\Scripts\python.exe manage.py test core.tests.test_import_services core.tests.test_accounting_docs -v 1` — supplier transaction list import + banner summary tests.
+
+[122] `cd frontend; npx tsc --noEmit` — verify supplier_transactions import entity and responsive banner compile.
