@@ -1,0 +1,9 @@
+SkyLine Tours General Ledger,,,,,,,,,
+Account,Transaction date,Transaction type,Number,Name,Description,Split account,Debit,Credit,Amount,Balance,Supplier
+11101 NBE EGP,2025-01-02,Beginning Balance,,,,,,,46147.50,46147.50,
+11101 NBE EGP,2025-01-05,Expense,101,Office Mart,Supplies,61011 General & Admin Exp,,50.00,-50.00,46097.50,
+11101 NBE EGP,2025-01-10,Journal Entry,13,Opening,Opening balance,30001 Opening balance equity,30956.00,,30956.00,77053.50,
+11101 NBE EGP,2025-01-15,Bill Payment (Cheque),55,Vendor Co,AP payment,21201 Accounts Payable,,500.00,-500.00,76553.50,Vendor Co
+11101 NBE EGP,2025-01-20,Payment,1,Cash customer EGP:9048,AR receipt,13100 Accounts Receivable,2500.00,,2500.00,79053.50,
+11201 Petty Cash,2025-01-05,Deposit,,Transfer in,From bank,11101 NBE EGP,1000.00,,1000.00,1000.00,
+61011 General & Admin Exp,2025-01-05,Expense,101,Office Mart,Supplies,11101 NBE EGP,50.00,,50.00,50.00,

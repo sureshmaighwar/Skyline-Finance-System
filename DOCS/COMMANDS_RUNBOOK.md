@@ -254,5 +254,27 @@ Short, sequence-based log of commands used on this codebase.
 [126] **Windows dev:** `.venv\Scripts\python.exe manage.py reset_qb_supplier_data --confirm` ? **Linux VPS:** `sudo -u stayline .venv/bin/python manage.py reset_qb_supplier_data --confirm` (from `/var/www/stayline/skyline-finance`) ? then Suppliers ? Import ? Import transactions (QB report) with Transaction List by Supplier CSV.
 
 [127] Updated `DOCS/guides/BULK-IMPORT.md` ? dual Windows/Linux `reset_qb_supplier_data` examples + Production (Linux VPS) section for stayline user.
-[128] cd frontend; npx tsc --noEmit — TypeScript verification (no emit).
-[129] python manage.py test core.tests.test_import_services core.tests.test_accounting_docs -v 1 — import/accounting doc tests.
+[128] cd frontend; npx tsc --noEmit ? TypeScript verification (no emit).
+[129] python manage.py test core.tests.test_import_services core.tests.test_accounting_docs -v 1 ? import/accounting doc tests.
+
+[130] `python manage.py test core.tests.test_import_services core.tests.test_accounting_docs -v 1` ? Validate GL linked import router, strict balance preview, and account-history commit flow.
+
+[131] `cd frontend && npx tsc --noEmit` ? Type-check import modal options and account-history GL preview UI toggles.
+
+[132] `python manage.py reset_quickbooks_migration` (dry run) ? show counts before full QB migration wipe; add `--confirm --all --include-invoices --include-suppliers --reset-coa-balances` on VPS to delete register, bills, expenses, journals, transfers, invoices, suppliers, and reset COA openings.
+
+[133] `python manage.py validate_coa_import --csv=path/to/Account_List.csv --strict` ? compare every Skyline account balance to QuickBooks Account List CSV (zero, positive, negative).
+
+[134] `python manage.py backfill_receptionist_register --since=YYYY-MM-DD --confirm` ? post cleared receptionist payments to 11107 register after COA balance-as-of cutover.
+
+[135] `python manage.py test core.tests.test_import_services.TransactionRoutingTests core.tests.test_import_services.ValidateCoaImportTests -v 1` ? routing + COA validation unit tests.
+
+[136] `python manage.py test core.tests.test_import_services.RegisterCsvImportTests core.tests.test_import_services.TransactionRoutingTests core.tests.test_import_services.ImportBalancePolicyTests -v 2` ? COA balance freeze toggle + register Payment import path.
+
+[137] `python -m pytest core/tests/test_import_services.py::RegisterCsvImportTests core/tests/test_import_services.py::StrictImportCheckboxTests -q` â€” strict import checkbox contract: register-only Expense when linked OFF, commit re-preview helpers, supplier AP-only when linked OFF.
+
+[138] `python -m pytest core/tests/test_bank_services.py::RegisterCategoryFieldsTests core/tests/test_bank_services.py::CreateRegisterEntryExpenseTests core/tests/test_import_services.py::TransferPreviewStrictTests core/tests/test_import_services.py::GlRowSplitResolveTests -q` â€” register manual entry chart_account fix, transfer split preview errors, commit split_account_id resolution.
+
+[139] `python -m pytest core/tests/test_bank_services.py::RegisterEntryActionsTests core/tests/test_import_services.py::RegisterCsvImportTests::test_reimport_linked_on_marks_existing_register_rows -q` â€” register Edit/Delete for expense rows, import re-dedup already_exists preview.
+
+[140] subst Z: + Z:\.venv\Scripts\python.exe -m pytest (with DJANGO_SETTINGS_MODULE=finance_backend.settings) on RegisterEntryActionsTests + reimport test — targeted run 4 passed, 2 failed.

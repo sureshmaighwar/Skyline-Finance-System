@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase
 
@@ -14,9 +16,14 @@ from core.bank_services import (
     _apply_running_balance,
     _build_receptionist_memo,
     _compute_balance_map_chronological,
+    _register_entry_actions,
+    _register_category_fields,
     _resolve_register_ordering,
     _sort_light_items,
+    create_register_entry,
     default_side_for_kind,
+    delete_register_entry,
+    serialize_register_entry,
 )
 
 
@@ -41,6 +48,22 @@ class RunningBalanceTests(SimpleTestCase):
         rows = [{"debit": "50.00", "credit": "", "memo": memo}]
         _apply_running_balance(rows, Decimal("0"))
         self.assertEqual(rows[0]["memo"], memo)
+
+
+class ComputeAccountBalanceAuditTests(SimpleTestCase):
+    @patch("core.bank_services._receptionist_debit_total")
+    @patch("core.bank_services._bulk_manual_balance_deltas")
+    def test_compute_account_balance_uses_all_register_entries(self, mock_manual, mock_receptionist) -> None:
+        from core.bank_services import compute_account_balance
+
+        account = SimpleNamespace(id=7, starting_balance=Decimal("100.00"), receptionist_register=False)
+        mock_manual.return_value = {7: Decimal("25.00")}
+        mock_receptionist.return_value = Decimal("0")
+        self.assertEqual(compute_account_balance(account), Decimal("125.00"))
+
+        account.receptionist_register = True
+        mock_receptionist.return_value = Decimal("10.00")
+        self.assertEqual(compute_account_balance(account), Decimal("135.00"))
 
 
 class RegisterBalanceMapTests(SimpleTestCase):
@@ -113,3 +136,123 @@ class ReceptionistMemoTests(SimpleTestCase):
         self.assertIn("20/05/2026", memo)
         self.assertIn("21/05/2026", memo)
         self.assertIn("Unit 8", memo)
+
+
+class RegisterCategoryFieldsTests(SimpleTestCase):
+    def test_chart_account_id_clears_expense_category_fk(self) -> None:
+        fields = _register_category_fields({"chart_account_id": 5, "category_id": 5})
+        self.assertEqual(fields["chart_account_id"], 5)
+        self.assertIsNone(fields["category_id"])
+
+
+class CreateRegisterEntryExpenseTests(SimpleTestCase):
+    @patch("core.bank_services.serialize_register_entry")
+    @patch("core.bank_services.BankRegisterEntry.objects")
+    @patch("core.expense_services.create_expense")
+    @patch("core.bank_services.BankTransactionType.objects")
+    def test_expense_path_uses_chart_account_only(
+        self, mock_tx_type, mock_create_expense, mock_register, mock_serialize
+    ) -> None:
+        account = SimpleNamespace(id=5, currency_id=1)
+        tx_type = SimpleNamespace(name="Expense", kind=TRANSACTION_KIND_EXPENSE)
+        mock_tx_type.get.return_value = tx_type
+        mock_create_expense.return_value = {"id": 99}
+        register_row = SimpleNamespace(id=10)
+        mock_register.select_related.return_value.filter.return_value.order_by.return_value.first.return_value = (
+            register_row
+        )
+        mock_serialize.return_value = {"id": 10}
+
+        create_register_entry(
+            account,
+            {
+                "transaction_type_id": 1,
+                "entry_date": date(2026, 6, 15),
+                "amount": "100.00",
+                "chart_account_id": 12,
+                "category_id": 12,
+                "memo": "test",
+            },
+            SimpleNamespace(id=1),
+        )
+
+        lines = mock_create_expense.call_args[0][0]["lines"]
+        self.assertEqual(lines[0]["chart_account_id"], 12)
+        self.assertNotIn("category_id", lines[0])
+
+
+class RegisterEntryActionsTests(SimpleTestCase):
+    def test_expense_sourced_row_exposes_edit_delete_and_path(self) -> None:
+        row = SimpleNamespace(
+            source_type="expense",
+            source_id=107,
+        )
+        actions = _register_entry_actions(row)
+        self.assertTrue(actions["can_edit"])
+        self.assertTrue(actions["can_delete"])
+        self.assertEqual(actions["source_id"], 107)
+        self.assertEqual(actions["source_edit_path"], "/dashboard/accounting-team/expenses/107")
+
+    def test_manual_row_inline_edit_only(self) -> None:
+        row = SimpleNamespace(source_type="manual", source_id=None)
+        actions = _register_entry_actions(row)
+        self.assertTrue(actions["can_edit"])
+        self.assertTrue(actions["can_delete"])
+        self.assertIsNone(actions["source_edit_path"])
+
+    @patch("core.bank_services._register_entry_actions")
+    def test_serialize_includes_action_fields(self, mock_actions) -> None:
+        mock_actions.return_value = {
+            "source_id": 5,
+            "can_edit": True,
+            "can_delete": True,
+            "source_edit_path": "/dashboard/accounting-team/expenses/5",
+        }
+        row = SimpleNamespace(
+            id=1,
+            amount=Decimal("50.00"),
+            side=SIDE_CREDIT,
+            unit_label="",
+            unit_room_id=None,
+            unit_room=None,
+            entry_name="Expense #5",
+            chart_account_id=3,
+            chart_account=SimpleNamespace(code="11105", name="Cash SAR"),
+            category_id=None,
+            category=None,
+            source_type="expense",
+            entry_date=date(2026, 6, 15),
+            created_at=None,
+            transaction_type=SimpleNamespace(name="Expense"),
+            transaction_type_id=2,
+            memo="test",
+            product_service_id=None,
+            product_service=None,
+            affects_balance=True,
+        )
+        data = serialize_register_entry(row)
+        self.assertEqual(data["source"], "expense")
+        self.assertTrue(data["can_edit"])
+        self.assertEqual(data["source_edit_path"], "/dashboard/accounting-team/expenses/5")
+
+    @patch("core.expense_services.delete_expense")
+    @patch("core.bank_services.BankRegisterEntry.objects")
+    def test_delete_expense_sourced_register_entry(self, mock_register, mock_delete_expense) -> None:
+        account = SimpleNamespace(id=5)
+        user = SimpleNamespace(id=1)
+        entry = SimpleNamespace(source_type="expense", source_id=99)
+        mock_register.get.return_value = entry
+
+        delete_register_entry(account, 10, user)
+
+        mock_delete_expense.assert_called_once_with(99, user)
+
+    @patch("core.bank_services.BankRegisterEntry.objects")
+    def test_delete_manual_register_entry(self, mock_register) -> None:
+        account = SimpleNamespace(id=5)
+        entry = MagicMock(source_type="manual", source_id=None)
+        mock_register.get.return_value = entry
+
+        delete_register_entry(account, 10, SimpleNamespace(id=1))
+
+        entry.delete.assert_called_once()

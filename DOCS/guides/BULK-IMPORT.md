@@ -83,6 +83,131 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 
    **Date filter:** The register defaults to the last 12 months. After import, clear the date range or widen it to see older transactions.
 
+   ### General Ledger linked import (recommended for Skyline migration)
+
+   For full QuickBooks migration with documents on **Expenses**, **Bills**, **Journals**, **Transfers**, and **Receive Payment** pages (not register-only rows), export **Reports → General Ledger** CSV files and import via **Import account history (register)** with these preview options (default ON for GL filenames):
+
+   | Option | Purpose |
+   |--------|---------|
+   | **Create linked documents** | Routes Expense / JE / Bill Payment / Payment / Transfer rows to document services; register lines come from those documents (`source_type` + `source_id`) |
+   | **Bank/cash sections only** | Skips AP/AR/expense-only GL sections; keeps imports under 5,000 rows per file |
+   | **Strict balance check** | Each row’s running total must match QuickBooks **Balance** column (±0.01); mismatches are preview **errors** |
+
+  **Import order (2025 → 2026)** — one file at a time; validate **0 balance errors** before the next file:
+
+   | Step | File | 11101 opening check |
+   |------|------|---------------------|
+   | 4a | `SkyLine Tours_General Ledger_Jan-June.csv` | Opens via JE 13; no Beginning Balance row |
+   | 4b | `SkyLine Tours_General Ledger_July-August-2025.csv` | BB **46,147.50** |
+   | 4c | `SkyLine Tours_General Ledger_September-October-2025.csv` | BB **9,792.91** |
+   | 4d | `SkyLine Tours_General Ledger_November-December-2025.csv` | BB **13,238.02** |
+  | 4e | `SkyLine Tours_General Ledger_July-December.csv` | **Skip** (duplicate of 4b–4d) |
+  | 5 | `SkyLine Tours_General Ledger_Jan-June.-2026csv.csv` (after 2025) | BB **-4,274.06** |
+
+   **Do not use** `SkyLine Tours_General Ledger_July-December.csv` if you already imported steps 4b–4d (duplicate transactions).
+
+   **Before clean re-import on VPS (full wipe — recommended):**
+
+   ```bash
+   cd /var/www/stayline/skyline-finance
+   # Backup first:
+   sudo -u postgres pg_dump skyline_new_system > ~/skyline-backup-$(date +%F-%H%M).sql
+
+   # Remove ALL migration data (register, bills, expenses, journals, transfers, invoices, suppliers, COA openings):
+   sudo -u stayline .venv/bin/python manage.py reset_quickbooks_migration \
+     --confirm --all --include-invoices --include-suppliers --reset-coa-balances
+   ```
+
+   Legacy partial reset (orphan register rows possible — prefer command above):
+
+   ```bash
+   sudo -u stayline .venv/bin/python manage.py reset_gl_bank_import --confirm
+   sudo -u stayline .venv/bin/python manage.py reset_qb_supplier_data --confirm
+   ```
+
+   **After Account List import**, validate every account vs CSV:
+
+   ```bash
+   sudo -u stayline .venv/bin/python manage.py validate_coa_import \
+     --csv=/path/to/SkyLine\ Tours_Account\ List.csv --strict --coa-only
+   ```
+
+   **After full transaction import**, validate again (without `--coa-only`):
+
+   ```bash
+   sudo -u stayline .venv/bin/python manage.py validate_coa_import \
+     --csv=/path/to/SkyLine\ Tours_Account\ List.csv --strict
+   ```
+
+   Optional receptionist ledger backfill (only after COA import with **balance as-of date**):
+
+   ```bash
+   sudo -u stayline .venv/bin/python manage.py backfill_receptionist_register --since=2026-06-14 --confirm
+   ```
+
+   **Do not** import the same bill payments via both GL cash sections **and** Suppliers → Import transactions — pick one source or reset before re-import.
+
+   **Balance rule:** Skyline balance = `starting_balance + Σ(register debits − credits where affects_balance=True)`. QuickBooks **Balance** column is validation only; preview shows **Computed balance** and **Delta** per row plus a reconciliation panel per bank account.
+
+   ### Import checkboxes (strict contract — every transaction import)
+
+   Set both checkboxes on the **Map columns** step **before** Preview. Changing them on Preview auto-refreshes the preview; Confirm is disabled until refresh completes. Commit also re-runs preview server-side with your final options (fixes stale cached rows).
+
+   #### Checkbox 1: Update Chart of Accounts balances
+
+   | State | Effect |
+   |-------|--------|
+   | **OFF** (default for migration) | Records created; new register rows get `affects_balance=False` — **COA grid balances do not move** |
+   | **ON** | Register activity posts to `compute_account_balance` normally |
+
+   **Urdu:** OFF = balance same; ON = import balance mein add hogi.
+
+   #### Checkbox 2: Create linked documents (entity-aware)
+
+   | Import button | **OFF** (local only) | **ON** (full routing) |
+   |---------------|----------------------|------------------------|
+   | **Bank register / Account history** (rawdata, QB register export) | Register rows only (`BankRegisterEntry`) — Expense/Journal/Bill **not** on other pages | Each type on its page: Expense→Expenses, JE→Journals, Bill Payment→Bills, Transfer→Transfers, Payment→register |
+   | **COA → Import account history** (General Ledger files) | Register lines for bank sections only | Full GL routing to Expenses, Bills, Journals, Transfers + register |
+   | **Suppliers → Import transactions** | Bills / vendor credits (AP subledger) only | Bills + bill payments + expenses on respective pages + payment register |
+   | **Expenses → Import** | Expense records on Expenses page only | Expense + bank register posting (balance per COA checkbox) |
+   | **Bills → Import** | Bills page (AP) only | Bill + linked flows where applicable |
+   | **Journal Entries → Import** | Journal records on Journals page only | Posted JE + bank register lines (balance per COA checkbox) |
+   | **Transfers → Import** | Transfers page only | Transfer + both bank registers (balance per COA checkbox) |
+
+   **Urdu summary:**
+   - **Linked docs OFF** = jis button se import kar rahe ho, records **sirf wahi module** (register import → sirf register; Expenses import → sirf Expenses).
+   - **Linked docs ON** = mixed / GL / register file se **har type apni page** par + account/register linking.
+   - Master imports (**Chart of Accounts**, **Suppliers master**) use **Import balances** instead — no linked-documents checkbox.
+
+   **Example — `11107` register rawdata (~406 rows, Payment + Expense):**
+
+   | Setting | Recommended |
+   |---------|-------------|
+   | Create linked documents | **ON** if Expense rows should appear on Expenses page |
+   | Update COA balances | **ON** only if you want this file to move headline balance (skip if Account List opening is already correct) |
+   | Skip duplicates | **ON** |
+
+   Map step → check options → Preview → **0 Expense errors** when linked docs ON → Confirm.
+
+   ### Update Chart of Accounts balances (records-only vs posting)
+
+   Every **transaction import** shows the COA balance checkbox on the Map step (and Preview for tweaks):
+
+   | Checkbox | When to use | Effect |
+   |----------|-------------|--------|
+   | **Update Chart of Accounts balances** — **OFF** (default for migration) | Account List opening balances are already correct | Creates bills, payments, expenses, journals, transfers, and register rows for history/drill-down; new register rows get `affects_balance=False` so **COA grid balances do not move** |
+   | **Update Chart of Accounts balances** — **ON** | You want this import to post to live balances | Register rows affect `compute_account_balance` normally |
+
+   **Recommended clean re-import workflow:**
+
+   1. Import **Account List** with opening balances (`import_balances` ON).
+   2. Import **Supplier transactions** with **Update COA balances OFF**.
+   3. Import **General Ledger** files with **Update COA balances OFF**, **Create linked documents ON**, **Strict balance check OFF** (strict check requires balance posting).
+   4. Optional: import register CSV (e.g. unit rental receipts) from a bank register page with **Update COA balances OFF** — Payment/Deposit rows become register history without changing headline balance.
+   5. Run `validate_coa_import --strict` — balances should match Account List CSV.
+
+   **Urdu:** Opening balance pehle se sahi hai to har transaction import par **Update Chart of Accounts balances** unchecked rakho — records ban jayenge, balance change nahi hoga. Checkbox ON karo to import balance mein post hoga.
+
 3. **Suppliers**  
    QuickBooks → **Expenses** → **Suppliers** → **Export**  
    Check **Import Open Balance as opening bills** to persist QuickBooks vendor balances (positive = amount owed; negative = vendor credit). Each supplier gets one idempotent bill `QB-OPEN-BAL`.  
@@ -107,6 +232,11 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | Balance wrong after COA import | Total balance was not applied (old import set starting to 0) | Re-import with **Update existing** + **Import Total balance as opening balance** checked |
 | Account history warns “missing accounts” | COA not imported yet | Import Account List first, then Account History |
 | Register empty after successful import | Date filter hides older rows | Clear **From/To** dates on register toolbar or use **Import register** (auto-clears filter) |
+| Manual register **Save → 400** | Category sent as wrong FK type (fixed in app) | Category uses chart account id only; ensure Django + frontend are redeployed |
+| Register **Balance** column stays `$0.00` after import | Import used **Update COA balances OFF** (history-only rows) | Re-import with **Update COA balances ON**, or add new manual entries (they update balance) |
+| **Transfer requires bank split account** on import | Split column empty or not a bank/cash COA account | Map Split to the **other bank account** (e.g. `11102 Cash on hand USD`); both accounts must exist in COA |
+| Re-import shows hundreds of **New transactions** | First import was register-only; second import uses **Create linked documents ON** | Preview now marks matching register rows as **Already exists**; align checkbox with first import or reset before switching modes |
+| Transfer rows stay in **Errors** on re-import | Split column not mapped to other bank/cash account | Map Split (e.g. `11101 Cash on hand EGP`); strict mode requires valid bank-to-bank split |
 | Could not locate header row (register CSV) | Blank `Date` header or non-QB columns | Use **Import register** on account page; register-style CSV with Transaction Type + Debit/Credit/Amount is supported |
 | All rows Bank account not found (rawdata CSV) | No Account column; imported from COA page | Open account register → **Import register**, or include account code in filename (`11107 …`) |
 | Balance column looks wrong on page 1 | Old sort showed oldest rows first with partial running balance | Register defaults to **newest first**; Balance is computed across all rows; **Ending Balance** banner matches top row |
@@ -154,6 +284,10 @@ Duplicate rows matching `(bank_account, date, amount, memo, split, side)` are sk
 ### Single-account register CSV (rawdata / export)
 
 Use **Import register** on the bank account register page (not Chart of Accounts list) so Skyline knows which account receives the rows (`bank_account_id`).
+
+**Transfer rows:** map **Split account** to the **other bank/cash account** in Chart of Accounts (e.g. `11101 Cash on hand EGP`). Expense categories or equity accounts are not valid transfer splits when **Create linked documents** is ON.
+
+**Urdu:** Transfer ke liye Split column mein doosra bank account code hona chahiye (11101, 11102, …).
 
 Supported columns (QuickBooks Account History **or** register export):
 
