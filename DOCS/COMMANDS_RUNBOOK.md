@@ -278,3 +278,5 @@ Short, sequence-based log of commands used on this codebase.
 [139] `python -m pytest core/tests/test_bank_services.py::RegisterEntryActionsTests core/tests/test_import_services.py::RegisterCsvImportTests::test_reimport_linked_on_marks_existing_register_rows -q` â€” register Edit/Delete for expense rows, import re-dedup already_exists preview.
 
 [140] subst Z: + Z:\.venv\Scripts\python.exe -m pytest (with DJANGO_SETTINGS_MODULE=finance_backend.settings) on RegisterEntryActionsTests + reimport test — targeted run 4 passed, 2 failed.
+
+[141] VPS: `PYTHONIOENCODING=utf-8 python manage.py reset_quickbooks_migration --confirm --all ...` — workaround latin-1 UnicodeEncodeError; fixed em dash in reset_quickbooks_migration.py.

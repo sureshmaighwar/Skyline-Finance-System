@@ -70,7 +70,7 @@ class Command(BaseCommand):
         delete_all = options["all"]
         counts = self._count_targets(delete_all, options)
 
-        self.stdout.write("QuickBooks migration reset — dry run counts:")
+        self.stdout.write("QuickBooks migration reset - dry run counts:")
         for label, count in counts.items():
             self.stdout.write(f"  {label}: {count}")
 

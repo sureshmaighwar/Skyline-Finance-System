@@ -102,7 +102,7 @@ class Command(BaseCommand):
             if csv_balance is None:
                 self.stdout.write(
                     self.style.WARNING(
-                        f"  {account.code} {account.name}: no CSV row — computed {computed} "
+                        f"  {account.code} {account.name}: no CSV row - computed {computed} "
                         f"({account.currency.code if account.currency_id else '?'})"
                     )
                 )
