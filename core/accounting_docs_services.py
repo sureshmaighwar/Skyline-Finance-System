@@ -15,7 +15,6 @@ from django.db.models import Max, Q, Sum
 
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT, TRANSACTION_KIND_OTHER, TRANSACTION_KIND_PAYMENT
 from core.expense_services import compute_line_totals
-from core.import_services.account_resolve import resolve_split_account
 from core.models import (
     BankAccount,
     BankRegisterEntry,
@@ -1174,6 +1173,8 @@ def import_bill_payment_from_qb(
         )
 
     if remaining > 0:
+        from core.import_services.account_resolve import resolve_split_account
+
         equity_account, _ = resolve_split_account("Opening balance equity")
         credit_key = f"{idempotency_key}-CR"
         if not Bill.objects.filter(bill_no=credit_key[:50]).exists():
