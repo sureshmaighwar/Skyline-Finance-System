@@ -1,0 +1,13 @@
+SkyLine Tours,,,,,,,,,,,
+General Ledger,,,,,,,,,,,
+"January 1-June 30, 2025",,,,,,,,,,,
+
+,Transaction date,Transaction type,Number,Name,Description,Split,Amount,Balance,Full name,Account full name,Account name,Debit,Credit,Supplier
+11101 Cash on hand EGP,,,,,,,,,,,,
+,01/01/2025,Journal Entry,13,,Opening balance,,"30,956.00","30,956.00",11101 Cash on hand EGP,11101 Cash on hand EGP,11101 Cash on hand EGP,,"30,956.00",
+,01/02/2025,Expense,1,,Supplies,61011 General & Admin Exp,-50.00,"30,906.00",11101 Cash on hand EGP,11101 Cash on hand EGP,11101 Cash on hand EGP,50.00,,
+Total for 11101 Cash on hand EGP,,,,,,,"30,906.00",,,,,,,
+61011 General & Admin Exp,,,,,,,,,,,,
+,01/02/2025,Expense,1,,Supplies,11101 Cash on hand EGP,50.00,50.00,61011 General & Admin Exp,61011 General & Admin Exp,61011 General & Admin Exp,50.00,,
+Exchange Gain or Loss-1,,,,,,,,,,,,
+,01/28/2025,Bill Payment (Cheque),2,sopreem,Exchange Gain Or Loss,11102 Cash on hand USD,"-2,300.00","-2,300.00",Exchange Gain or Loss-1,11102 Cash on hand USD,11102 Cash on hand USD,"2,300.00",,sopreem

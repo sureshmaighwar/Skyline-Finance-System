@@ -293,6 +293,8 @@ export function BulkImportModal({
   const newRowCount = preview?.summary?.create ?? 0;
   const alreadyExistsCount = preview?.summary?.already_exists ?? 0;
   const skipOtherCount = preview?.summary?.skip_other ?? Math.max(0, (preview?.summary?.skip ?? 0) - alreadyExistsCount);
+  const glFileRowsLoaded = preview?.summary?.file_rows_loaded ?? 0;
+  const glSkippedNonBank = preview?.summary?.skipped_non_bank_sections ?? 0;
   const recordsOnlyMode =
     options.update_coa_balances !== true || preview?.records_only_mode === true;
   const isGlAccountHistory =
@@ -343,15 +345,21 @@ export function BulkImportModal({
       ) : null}
       {entity === "account_history" && (isGeneralLedgerFile(file) || isGlAccountHistory) ? (
         <>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={options.bank_sections_only !== false}
-              onChange={(event) =>
-                setOptions((prev) => ({ ...prev, bank_sections_only: event.target.checked }))
-              }
-            />
-            Bank/cash sections only
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={options.bank_sections_only !== false}
+                onChange={(event) =>
+                  setOptions((prev) => ({ ...prev, bank_sections_only: event.target.checked }))
+                }
+              />
+              Bank/cash sections only
+            </span>
+            <span className="text-xs text-slate-500">
+              ON = import bank/cash register sections only (~half of a full GL file). OFF = all COA sections (may
+              duplicate transactions).
+            </span>
           </label>
           <label
             className="flex items-center gap-2 text-sm"
@@ -649,6 +657,31 @@ export function BulkImportModal({
                   Chart of Accounts balances will not change. Transactions and register rows are created for history
                   and drill-down; check &quot;Update Chart of Accounts balances&quot; only if you want this import to
                   post to account balances.
+                </p>
+              </div>
+            ) : null}
+            {entity === "account_history" && isGlAccountHistory && options.bank_sections_only !== false ? (
+              <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+                <p className="font-medium">General Ledger row counts</p>
+                <p className="mt-1 text-xs text-sky-900/90">
+                  {rowCount !== null ? (
+                    <>
+                      File contains approximately {rowCount} line(s) after the header (including section labels and
+                      totals).
+                    </>
+                  ) : null}{" "}
+                  {glFileRowsLoaded > 0 ? (
+                    <>
+                      {glFileRowsLoaded} transaction row(s) parsed; {preview?.total_rows ?? 0} bank/cash register row(s)
+                      in preview
+                      {glSkippedNonBank > 0 ? ` (${glSkippedNonBank} non-bank mirror sections skipped)` : ""}.
+                    </>
+                  ) : (
+                    <>
+                      Preview shows {preview?.total_rows ?? 0} bank/cash register transaction(s). Other COA sections are
+                      skipped to avoid duplicate entries.
+                    </>
+                  )}
                 </p>
               </div>
             ) : null}

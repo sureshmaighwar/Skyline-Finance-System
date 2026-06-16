@@ -104,6 +104,9 @@ class ImportPreviewView(SearchReadMixin, APIView):
                     "export_mismatch": False,
                     "export_mismatch_message": "",
                     "suggested_entity": entity,
+                    "is_general_ledger": preview.get("is_general_ledger", False),
+                    "records_only_mode": preview.get("records_only_mode", False),
+                    "balance_reconciliation": preview.get("balance_reconciliation") or [],
                 },
                 message="Import preview ready.",
             )

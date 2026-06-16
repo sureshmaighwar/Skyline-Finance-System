@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import axios from "axios";
 
-import { autoMapColumns, normalizeImportHeader, parseImportMismatch } from "./imports";
+import { autoMapColumns, countQbCsvDataRows, normalizeImportHeader, parseImportMismatch } from "./imports";
 
 describe("imports column auto-map", () => {
   it("normalizes headers like the backend", () => {
@@ -58,5 +58,19 @@ describe("imports column auto-map", () => {
     const parsed = parseImportMismatch(error);
     expect(parsed.mismatch?.suggested_entity).toBe("chart_of_accounts");
     expect(parsed.message).toContain("Account List");
+  });
+});
+
+describe("countQbCsvDataRows", () => {
+  it("excludes GL section headers and total rows", () => {
+    const csv = [
+      "SkyLine Tours,,,,",
+      ",Transaction date,Transaction type,Amount,Full name,Account full name",
+      "11101 Cash on hand EGP,,,,,",
+      ",01/01/2025,Journal Entry,100,11101 Cash on hand EGP,11101 Cash on hand EGP",
+      "Total for 11101 Cash on hand EGP,,,,,",
+      ",01/02/2025,Expense,50,11101 Cash on hand EGP,11101 Cash on hand EGP",
+    ].join("\n");
+    expect(countQbCsvDataRows(csv)).toBe(2);
   });
 });

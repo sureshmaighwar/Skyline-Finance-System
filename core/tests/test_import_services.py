@@ -1017,11 +1017,12 @@ class SupplierTransactionImportTests(SimpleTestCase):
 
 class GlLinkedImportTests(SimpleTestCase):
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
+    @patch("core.import_services.account_history.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.bank_services.compute_account_balance")
     @patch("core.import_services.account_history.BankRegisterEntry.objects")
     @patch("core.import_services.account_history.resolve_split_account")
     @patch("core.import_services.account_history.resolve_bank_account")
-    def test_gl_bank_section_filter(self, mock_resolve, mock_split, mock_register, mock_balance, _mock_dup) -> None:
+    def test_gl_bank_section_filter(self, mock_resolve, mock_split, mock_register, mock_balance, _mock_dup_acct, _mock_dup_router) -> None:
         bank = SimpleNamespace(id=1, code="11101", name="NBE EGP", account_type="cash_and_equivalents", starting_balance=Decimal("0"))
         expense_acct = SimpleNamespace(id=2, code="61011", name="Admin", account_type="expense", starting_balance=Decimal("0"))
 
@@ -1049,6 +1050,95 @@ class GlLinkedImportTests(SimpleTestCase):
         sections = {row.get("section_account") for row in preview["parsed_rows"]}
         self.assertTrue(any("11101" in str(s) for s in sections))
         self.assertFalse(any("61011" in str(s) for s in sections))
+
+    def test_load_gl_csv_qb_section_format(self) -> None:
+        raw = (FIXTURES / "sample_general_ledger_qb_sections.csv").read_bytes()
+        headers, rows = load_tabular_rows(
+            raw,
+            "SkyLine Tours_General Ledger_Jan-June.csv",
+            entity="account_history",
+        )
+        self.assertIn("__section_account__", headers)
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(row.get("__section_account__") for row in rows))
+        self.assertEqual(rows[0]["__section_account__"], "11101 Cash on hand EGP")
+        self.assertEqual(rows[-1]["__section_account__"], "11102 Cash on hand USD")
+
+    @patch("core.import_services.account_history.is_gl_import_duplicate", return_value=False)
+    @patch("core.import_services.account_history.preview_route")
+    @patch("core.import_services.account_history.bank_services.compute_account_balance")
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    def test_gl_qb_sections_no_section_header_errors(
+        self, mock_resolve, mock_split, mock_register, mock_balance, mock_preview_route, _mock_dup
+    ) -> None:
+        bank_11101 = SimpleNamespace(
+            id=1,
+            code="11101",
+            name="Cash on hand EGP",
+            account_type="cash_and_equivalents",
+            starting_balance=Decimal("0"),
+        )
+        bank_11102 = SimpleNamespace(
+            id=2,
+            code="11102",
+            name="Cash on hand USD",
+            account_type="cash_and_equivalents",
+            starting_balance=Decimal("0"),
+        )
+        expense_acct = SimpleNamespace(
+            id=3,
+            code="61011",
+            name="General & Admin Exp",
+            account_type="expense",
+            starting_balance=Decimal("0"),
+        )
+
+        def resolve_side(label: str):
+            if "11101" in label:
+                return bank_11101
+            if "11102" in label:
+                return bank_11102
+            if "61011" in label:
+                return expense_acct
+            return None
+
+        mock_resolve.side_effect = resolve_side
+        mock_split.return_value = (expense_acct, None)
+        mock_register.filter.return_value.exists.return_value = False
+        mock_balance.return_value = Decimal("0")
+        mock_preview_route.return_value = {
+            "target_document": "expense",
+            "linked_summary": "Expense",
+            "idempotency_key": "test-key",
+        }
+
+        raw = (FIXTURES / "sample_general_ledger_qb_sections.csv").read_bytes()
+        headers, rows = load_tabular_rows(
+            raw,
+            "SkyLine Tours_General Ledger_Jan-June.csv",
+            entity="account_history",
+        )
+        mapping = account_history.suggested_mapping(headers)
+        preview = account_history.preview_rows(
+            rows,
+            headers,
+            mapping,
+            {
+                "import_filename": "SkyLine Tours_General Ledger_Jan-June.csv",
+                "bank_sections_only": True,
+                "create_linked_documents": True,
+            },
+        )
+        self.assertEqual(preview["summary"]["error"], 0)
+        self.assertGreaterEqual(preview["summary"]["skipped_non_bank_sections"], 1)
+        sections = {row.get("section_account") for row in preview["parsed_rows"]}
+        self.assertTrue(any("11101" in str(s) for s in sections))
+        self.assertTrue(any("11102" in str(s) for s in sections))
+        self.assertFalse(any("61011" in str(s) for s in sections))
+        exchange_rows = [row for row in preview["parsed_rows"] if row.get("bank_account_code") == "11102"]
+        self.assertEqual(len(exchange_rows), 1)
 
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.preview_route")
@@ -1149,6 +1239,41 @@ class GlLinkedImportTests(SimpleTestCase):
         self.assertEqual(result.status, "created")
         self.assertEqual(result.document_type, "expense")
         mock_create.assert_called_once()
+
+    @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
+    @patch("core.import_services.gl_transaction_router.create_invoice_payment")
+    @patch("core.import_services.gl_transaction_router.list_open_invoices")
+    @patch("core.import_services.gl_transaction_router.resolve_bank_account")
+    def test_route_gl_payment_no_open_invoices(
+        self, mock_resolve, mock_list_invoices, mock_create_payment, _mock_dup
+    ) -> None:
+        from core.import_services.gl_transaction_router import route_gl_row
+
+        bank = SimpleNamespace(id=7, code="11107", currency_id=1, account_type="cash_and_equivalents")
+        mock_resolve.return_value = bank
+        mock_list_invoices.return_value = {"results": []}
+        mock_create_payment.return_value = {"id": 55}
+
+        result = route_gl_row(
+            {
+                "transaction_type": "Payment",
+                "section_account": "11107 Units Rental Revenues",
+                "bank_account_id": 7,
+                "bank_account_code": "11107",
+                "entry_date": "2025-06-17",
+                "amount": "3850.00",
+                "side": "debit",
+                "num": "",
+                "entry_name": "Cash customer EGP:Unit 115",
+                "memo": "Unit rental",
+            },
+            user=Mock(),
+        )
+        self.assertEqual(result.status, "created")
+        self.assertEqual(result.document_type, "invoice_payment")
+        mock_create_payment.assert_called_once()
+        payload = mock_create_payment.call_args[0][0]
+        self.assertEqual(payload["lines"], [])
 
 
 @override_settings(

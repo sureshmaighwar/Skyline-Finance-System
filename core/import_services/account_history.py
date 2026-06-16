@@ -24,6 +24,7 @@ from core.import_services.base import (
     preview_slice,
     row_value,
     summarize_preview_rows,
+    _looks_like_date_cell,
 )
 from core.import_services.gl_transaction_router import (
     LINKED_DOCUMENT_TARGETS,
@@ -54,7 +55,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "credit": ("credit",),
     "amount": ("amount",),
     "balance": ("balance", "running balance"),
-    "section_account": ("__section_account__", "account", "account name"),
+    "section_account": ("__section_account__", "account full name", "full name", "account name", "account"),
     "supplier": ("supplier",),
     "customer": ("customer",),
     "number": ("number", "num"),
@@ -143,10 +144,43 @@ def _is_footer_or_total_row(*, date_raw: str, amount_raw: Decimal | None, tx_typ
     upper_memo = (memo or "").upper()
     if upper_date.startswith("TOTAL") or upper_tx.startswith("TOTAL"):
         return True
+    if upper_date.startswith("TOTAL FOR") or upper_tx.startswith("TOTAL FOR"):
+        return True
     if "GMT" in upper_date or "GMT" in upper_memo:
         return True
     if not date_raw and amount_raw is None and not tx_type:
         return True
+    return False
+
+
+_ACCOUNT_LABEL_RE = re.compile(r"^\d{4,6}\s+\S")
+
+
+def _is_gl_section_or_noise_row(
+    *,
+    row: dict[str, str],
+    headers: list[str],
+    effective_mapping: dict[str, str | None],
+    entry_date_raw: str,
+    tx_type_name: str,
+) -> bool:
+    """Skip GL section headers and other non-transaction rows that slip through the loader."""
+    first_col = ""
+    if headers and not (headers[0] or "").strip():
+        first_col = (row.get(headers[0], "") or "").strip()
+    elif row.get("__section_account__") and not entry_date_raw and not tx_type_name:
+        first_col = (row.get("__section_account__") or "").strip()
+
+    if first_col and not entry_date_raw and not tx_type_name and not _looks_like_date_cell(first_col):
+        return True
+
+    date_candidate = (entry_date_raw or "").strip()
+    if date_candidate and _ACCOUNT_LABEL_RE.match(date_candidate) and not _looks_like_date_cell(date_candidate):
+        return True
+
+    for token in (entry_date_raw, tx_type_name, first_col):
+        if (token or "").strip().upper().startswith("TOTAL FOR"):
+            return True
     return False
 
 
@@ -361,6 +395,10 @@ def preview_rows(
     effective_mapping = _build_effective_mapping(headers, rows, mapping)
     default_account = _default_bank_account(options)
 
+    file_rows_loaded = len(rows)
+    skipped_section_headers = 0
+    skipped_non_bank_sections = 0
+
     staged: list[dict[str, Any]] = []
     missing_accounts: set[str] = set()
 
@@ -368,7 +406,9 @@ def preview_rows(
         section = row_value(row, effective_mapping, "section_account") or row.get("__section_account__", "")
         entry_date_raw = row_value(row, effective_mapping, "entry_date")
         if not entry_date_raw and headers and not (headers[0] or "").strip():
-            entry_date_raw = row.get(headers[0], "") if headers else ""
+            fallback = row.get(headers[0], "") if headers else ""
+            if _looks_like_date_cell(fallback):
+                entry_date_raw = fallback
         side, abs_amount = _resolve_amount_and_side(row, effective_mapping)
         amount_raw = abs_amount
         tx_type_name = row_value(row, effective_mapping, "transaction_type")
@@ -377,6 +417,16 @@ def preview_rows(
         split_raw = row_value(row, effective_mapping, "split")
         supplier_col = row_value(row, effective_mapping, "supplier")
         num = row_value(row, effective_mapping, "num") or row_value(row, effective_mapping, "number")
+
+        if _is_gl_section_or_noise_row(
+            row=row,
+            headers=headers,
+            effective_mapping=effective_mapping,
+            entry_date_raw=entry_date_raw,
+            tx_type_name=tx_type_name,
+        ):
+            skipped_section_headers += 1
+            continue
 
         if _is_footer_or_total_row(
             date_raw=entry_date_raw,
@@ -411,6 +461,7 @@ def preview_rows(
             )
 
         if bank_sections_only and bank_account and not is_bank_cash_account(bank_account):
+            skipped_non_bank_sections += 1
             continue
 
         split_account, split_warning = resolve_split_account(split_raw)
@@ -581,7 +632,13 @@ def preview_rows(
         ):
             start = running_by_section.get(section)
             if start is None:
-                start = bank_account.starting_balance if bank_account else Decimal("0")
+                start = (
+                    Decimal(str(bank_account.starting_balance or "0"))
+                    if bank_account
+                    else Decimal("0")
+                )
+            elif not isinstance(start, Decimal):
+                start = Decimal(str(start))
             computed_running = (start + signed_amount).quantize(Decimal("0.01"))
             running_by_section[section] = computed_running
             qb_ending_by_section[section] = ref_balance
@@ -657,6 +714,9 @@ def preview_rows(
 
     summary = summarize_preview_rows(preview)
     summary.update(doc_summary)
+    summary["file_rows_loaded"] = file_rows_loaded
+    summary["skipped_section_headers"] = skipped_section_headers
+    summary["skipped_non_bank_sections"] = skipped_non_bank_sections
     if missing_accounts:
         summary["missing_accounts"] = len(missing_accounts)
 
@@ -698,13 +758,14 @@ def _build_balance_reconciliation(account_ids: set[int], qb_ending_by_account: d
             continue
         skyline_ending = bank_services.compute_account_balance(account)
         qb_ending = qb_ending_by_account.get(account_id)
+        qb_decimal = Decimal(str(qb_ending)) if qb_ending is not None else None
         rows.append(
             {
                 "account_code": account.code,
                 "account_name": account.name,
-                "qb_ending_balance": str(qb_ending.quantize(Decimal("0.01"))) if qb_ending is not None else "",
+                "qb_ending_balance": str(qb_decimal.quantize(Decimal("0.01"))) if qb_decimal is not None else "",
                 "skyline_ending_balance": str(skyline_ending),
-                "difference": str((skyline_ending - qb_ending).quantize(Decimal("0.01"))) if qb_ending is not None else "",
+                "difference": str((skyline_ending - qb_decimal).quantize(Decimal("0.01"))) if qb_decimal is not None else "",
             }
         )
     return rows

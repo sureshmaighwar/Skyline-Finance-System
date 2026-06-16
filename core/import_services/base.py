@@ -158,6 +158,101 @@ def _repair_blank_date_header(headers: list[str], raw_rows: list[list[str]], hea
     return headers
 
 
+def _is_qb_gl_multi_section_format(headers: list[str]) -> bool:
+    """True for QuickBooks General Ledger CSV with blank first column and section headers."""
+    if not headers or (headers[0] or "").strip():
+        return False
+    norms = {normalize_header(h) for h in headers if (h or "").strip()}
+    has_tx_date = "transaction_date" in norms
+    has_gl_account = "full_name" in norms or "account_full_name" in norms
+    return has_tx_date and has_gl_account
+
+
+def _is_gl_csv_footer_row(first: str, row_text: str) -> bool:
+    upper_first = (first or "").strip().upper()
+    upper_text = (row_text or "").upper()
+    if upper_first.startswith("TOTAL FOR") or upper_first.startswith("TOTAL"):
+        return True
+    if "GMT" in upper_text:
+        return True
+    return False
+
+
+def _gl_csv_date_column_index(headers: list[str]) -> int | None:
+    matched = fuzzy_find_header(headers, ("transaction date", "date"))
+    if matched:
+        try:
+            return headers.index(matched)
+        except ValueError:
+            pass
+    return None
+
+
+def _gl_csv_tx_type_column_index(headers: list[str]) -> int | None:
+    matched = fuzzy_find_header(headers, ("transaction type", "txn type"))
+    if matched:
+        try:
+            return headers.index(matched)
+        except ValueError:
+            pass
+    return None
+
+
+def _gl_csv_account_full_name_header(headers: list[str]) -> str | None:
+    return fuzzy_find_header(headers, ("account full name", "full name", "account name"))
+
+
+def _load_gl_csv_section_rows(
+    raw_rows: list[list[str]],
+    header_idx: int,
+    headers: list[str],
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Parse QB General Ledger CSV with per-account section headers in column 0."""
+    date_idx = _gl_csv_date_column_index(headers)
+    tx_idx = _gl_csv_tx_type_column_index(headers)
+    account_full_name_header = _gl_csv_account_full_name_header(headers)
+    out_headers = ["__section_account__", *headers]
+    expanded: list[dict[str, str]] = []
+    current_section = ""
+
+    for row in raw_rows[header_idx + 1 :]:
+        if len(row) < len(headers):
+            row = row + [""] * (len(headers) - len(row))
+        first = (row[0] or "").strip()
+        row_text = " | ".join(row)
+        if _is_gl_csv_footer_row(first, row_text) or _is_balance_footer_row(row):
+            continue
+
+        date_val = (row[date_idx] if date_idx is not None and date_idx < len(row) else "").strip()
+        tx_type = (row[tx_idx] if tx_idx is not None and tx_idx < len(row) else "").strip()
+
+        if first and not date_val and not tx_type and not _looks_like_date_cell(first):
+            current_section = first
+            continue
+
+        if not date_val or not tx_type:
+            continue
+
+        record: dict[str, str] = {}
+        for i, header in enumerate(headers):
+            key = header or f"col_{i}"
+            record[key] = row[i] if i < len(row) else ""
+
+        section_account = current_section
+        if account_full_name_header:
+            row_account = (record.get(account_full_name_header) or "").strip()
+            if row_account:
+                section_account = row_account
+        record["__section_account__"] = section_account
+        expanded.append(record)
+
+    if not expanded:
+        raise ValueError("No General Ledger transaction rows found after parsing sections.")
+    if len(expanded) > MAX_IMPORT_ROWS:
+        raise ValueError(f"Import exceeds {MAX_IMPORT_ROWS} row limit.")
+    return out_headers, expanded
+
+
 def _load_csv_rows(file_bytes: bytes, entity: str | None = None) -> tuple[list[str], list[dict[str, str]]]:
     text = file_bytes.decode("utf-8-sig", errors="replace")
     reader = csv.reader(io.StringIO(text))
@@ -171,6 +266,8 @@ def _load_csv_rows(file_bytes: bytes, entity: str | None = None) -> tuple[list[s
     if header_idx is None:
         raise ValueError("Could not locate a header row in the CSV.")
     headers = _repair_blank_date_header(raw_rows[header_idx], raw_rows, header_idx)
+    if entity == "account_history" and _is_qb_gl_multi_section_format(headers):
+        return _load_gl_csv_section_rows(raw_rows, header_idx, headers)
     rows: list[dict[str, str]] = []
     for row in raw_rows[header_idx + 1 :]:
         if entity == "account_history" and _is_balance_footer_row(row):

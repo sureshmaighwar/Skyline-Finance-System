@@ -240,7 +240,11 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | Could not locate header row (register CSV) | Blank `Date` header or non-QB columns | Use **Import register** on account page; register-style CSV with Transaction Type + Debit/Credit/Amount is supported |
 | All rows Bank account not found (rawdata CSV) | No Account column; imported from COA page | Open account register → **Import register**, or include account code in filename (`11107 …`) |
 | Balance column looks wrong on page 1 | Old sort showed oldest rows first with partial running balance | Register defaults to **newest first**; Balance is computed across all rows; **Ending Balance** banner matches top row |
-| `Bank account not found: 11101 Cash on hand EGP` | Account label not matched (fixed in resolver) | Re-import COA so code `11101` exists; Account History matches `CODE NAME` labels |
+   | `Bank account not found: 11101 Cash on hand EGP` | Account label not matched (fixed in resolver) | Re-import COA so code `11101` exists; Account History matches `CODE NAME` labels |
+| GL upload ~2500 rows but preview ~1200 | **Bank/cash sections only** ON (default for General Ledger) | Expected: only bank/cash register sections import; expense/AP/AR mirror sections are skipped to avoid duplicates |
+| Four errors on one row: missing date, amount, bank, type | QuickBooks GL **section header** row (e.g. `11101 Cash on hand EGP,,,`) parsed as data | Fixed: section headers are skipped; redeploy backend and re-preview |
+| Exchange Gain rows fail bank lookup | Section title is `Exchange Gain or Loss-1` but bank is in **Account full name** | Fixed: import uses `Account full name` / `__section_account__` for bank resolution |
+| Commit fails `'int' object has no attribute 'quantize'` on GL Payment import | Historical Payment rows with no open invoices → empty payment lines → `sum([])` returned int | Fixed in `compute_receive_payment_totals`; keep **Update Chart of Accounts balances OFF** for history-only import |
 | Invalid date on every XLS row | Excel serial dates not parsed | Server formats XLS date cells as `YYYY-MM-DD` automatically |
 | **`line contains NUL`** on Suppliers `.xls` preview | Binary XLS parsed as CSV during export detection | Fixed server-side; redeploy and re-upload QuickBooks **Suppliers** export |
 | QuickBooks `.xls` is HTML table (common export) | xlrd cannot read HTML-as-XLS | Server parses HTML table automatically; CSV also works |

@@ -265,6 +265,7 @@ export function parseImportMismatch(error: unknown): { message: string; mismatch
 }
 
 export function countQbCsvDataRows(text: string): number {
+  const looksLikeDate = (value: string) => /^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/.test(value.trim());
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   let headerIdx = -1;
   for (let i = 0; i < Math.min(lines.length, 20); i++) {
@@ -285,7 +286,16 @@ export function countQbCsvDataRows(text: string): number {
   if (headerIdx < 0) return Math.max(lines.length - 1, 0);
   const dataLines = lines.slice(headerIdx + 1).filter((line) => {
     const upper = line.toUpperCase();
-    return !upper.startsWith("TOTAL,") && !upper.includes("GMT");
+    if (upper.startsWith("TOTAL,") || upper.includes("TOTAL FOR") || upper.includes("GMT")) {
+      return false;
+    }
+    const parts = line.split(",");
+    const first = (parts[0] ?? "").trim();
+    const second = (parts[1] ?? "").trim();
+    if (first && !looksLikeDate(first) && !looksLikeDate(second) && !second) {
+      return false;
+    }
+    return true;
   });
   return dataLines.length;
 }
