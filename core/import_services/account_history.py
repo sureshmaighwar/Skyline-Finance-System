@@ -35,6 +35,7 @@ from core.import_services.gl_transaction_router import (
     is_beginning_balance_type,
     is_general_ledger,
     is_gl_import_duplicate,
+    prefetch_gl_import_duplicate_keys,
     preview_route,
     requires_linked_document,
     route_gl_row,
@@ -195,6 +196,48 @@ def _entry_fingerprint(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _register_dedup_key(
+    bank_account_id: int,
+    entry_date: date,
+    abs_amount: Decimal,
+    memo: str,
+    split_account_id: int | None,
+    side: str,
+) -> tuple[int, date, Decimal, str, int | None, str]:
+    return (bank_account_id, entry_date, abs_amount, memo or "", split_account_id, side)
+
+
+def _register_dedup_key_loose(
+    bank_account_id: int,
+    entry_date: date,
+    abs_amount: Decimal,
+    side: str,
+) -> tuple[int, date, Decimal, str]:
+    return (bank_account_id, entry_date, abs_amount, side)
+
+
+def _load_existing_register_dedup_keys(
+    bank_account_ids: set[int],
+) -> tuple[set[tuple[int, date, Decimal, str, int | None, str]], set[tuple[int, date, Decimal, str]]]:
+    """Preload register rows for bulk duplicate checks during import commit."""
+    full_keys: set[tuple[int, date, Decimal, str, int | None, str]] = set()
+    loose_keys: set[tuple[int, date, Decimal, str]] = set()
+    if not bank_account_ids:
+        return full_keys, loose_keys
+    rows = BankRegisterEntry.objects.filter(bank_account_id__in=bank_account_ids).values_list(
+        "bank_account_id",
+        "entry_date",
+        "amount",
+        "memo",
+        "chart_account_id",
+        "side",
+    )
+    for bank_id, entry_date, amount, memo, chart_id, side in rows:
+        full_keys.add(_register_dedup_key(int(bank_id), entry_date, amount, memo or "", chart_id, side))
+        loose_keys.add(_register_dedup_key_loose(int(bank_id), entry_date, amount, side))
+    return full_keys, loose_keys
+
+
 def _register_row_exists(
     bank_account: BankAccount,
     *,
@@ -203,8 +246,17 @@ def _register_row_exists(
     memo: str,
     side: str,
     split_account_id: int | None = None,
+    existing_full_keys: set[tuple[int, date, Decimal, str, int | None, str]] | None = None,
+    existing_loose_keys: set[tuple[int, date, Decimal, str]] | None = None,
 ) -> bool:
     """True when a register row already matches this import line (re-import dedup)."""
+    if existing_full_keys is not None and existing_loose_keys is not None:
+        if memo:
+            return (
+                _register_dedup_key(bank_account.id, entry_date, abs_amount, memo, split_account_id, side)
+                in existing_full_keys
+            )
+        return _register_dedup_key_loose(bank_account.id, entry_date, abs_amount, side) in existing_loose_keys
     qs = BankRegisterEntry.objects.filter(
         bank_account=bank_account,
         entry_date=entry_date,
@@ -778,6 +830,31 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
     create_linked_documents = options.get("create_linked_documents", False) is not False
     watermark, freeze_balances = apply_import_balance_policy(options)
 
+    gl_duplicate_keys: set[str] | None = None
+    if skip_duplicates and create_linked_documents:
+        gl_duplicate_keys = set(prefetch_gl_import_duplicate_keys())
+
+    register_full_keys: set[tuple[int, date, Decimal, str, int | None, str]] | None = None
+    register_loose_keys: set[tuple[int, date, Decimal, str]] | None = None
+    if skip_duplicates:
+        bank_ids = {
+            int(row["bank_account_id"])
+            for row in parsed_rows
+            if row.get("bank_account_id") is not None
+        }
+        register_full_keys, register_loose_keys = _load_existing_register_dedup_keys(bank_ids)
+
+    tx_type_cache: dict[str, BankTransactionType] = {}
+
+    def cached_tx_type(name: str) -> BankTransactionType:
+        label = (name or "Other").strip()[:100] or "Other"
+        cached = tx_type_cache.get(label)
+        if cached is not None:
+            return cached
+        created = _get_or_create_tx_type(label, user)
+        tx_type_cache[label] = created
+        return created
+
     created = skipped = errors = 0
     error_rows: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -833,15 +910,17 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                     memo=str(row.get("memo") or ""),
                     side=side,
                     split_account_id=row.get("split_account_id"),
+                    existing_full_keys=register_full_keys,
+                    existing_loose_keys=register_loose_keys,
                 )
             ):
                 skipped += 1
                 continue
             idempotency_key = str(row.get("idempotency_key") or "")
-            if skip_duplicates and idempotency_key and is_gl_import_duplicate(idempotency_key):
+            if skip_duplicates and idempotency_key and is_gl_import_duplicate(idempotency_key, known_keys=gl_duplicate_keys):
                 skipped += 1
                 continue
-            result = route_gl_row(row, user)
+            result = route_gl_row(row, user, known_keys=gl_duplicate_keys)
             if result.status == "skipped":
                 skipped += 1
                 continue
@@ -850,6 +929,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 error_rows.append({**row, "errors": [result.message or "Route failed."]})
                 continue
             created += 1
+            if idempotency_key and gl_duplicate_keys is not None:
+                gl_duplicate_keys.add(idempotency_key)
             bank_account_id = row.get("bank_account_id")
             if bank_account_id:
                 affected_accounts[int(bank_account_id)] = affected_accounts.get(int(bank_account_id), 0) + 1
@@ -896,21 +977,23 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         )
         if skip_duplicates and (
             fp in seen
-            or BankRegisterEntry.objects.filter(
-                bank_account=bank_account,
+            or _register_row_exists(
+                bank_account,
                 entry_date=entry_date,
-                amount=abs_amount,
+                abs_amount=abs_amount,
                 memo=memo,
-                chart_account=split_account,
                 side=side,
-            ).exists()
+                split_account_id=split_account.id if split_account else None,
+                existing_full_keys=register_full_keys,
+                existing_loose_keys=register_loose_keys,
+            )
         ):
             skipped += 1
             seen.add(fp)
             continue
         seen.add(fp)
 
-        tx_type = _get_or_create_tx_type(str(row.get("transaction_type") or "Other"), user)
+        tx_type = cached_tx_type(str(row.get("transaction_type") or "Other"))
         BankRegisterEntry.objects.create(
             bank_account=bank_account,
             entry_date=entry_date,
@@ -923,6 +1006,18 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             source_type=BankRegisterEntry.SOURCE_MANUAL,
             created_by=user,
         )
+        if register_full_keys is not None and register_loose_keys is not None:
+            register_full_keys.add(
+                _register_dedup_key(
+                    bank_account.id,
+                    entry_date,
+                    abs_amount,
+                    memo,
+                    split_account.id if split_account else None,
+                    side,
+                )
+            )
+            register_loose_keys.add(_register_dedup_key_loose(bank_account.id, entry_date, abs_amount, side))
         created += 1
         affected_accounts[bank_account.id] = affected_accounts.get(bank_account.id, 0) + 1
 

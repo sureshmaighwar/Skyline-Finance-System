@@ -610,6 +610,70 @@ def merge_import_options(cached: dict[str, Any] | None, request: dict[str, Any] 
     return {**(cached or {}), **(request or {})}
 
 
+# Options that change parsed row actions when toggled between preview and commit.
+_PREVIEW_MUTATING_OPTION_KEYS: frozenset[str] = frozenset(
+    {
+        "skip_duplicates",
+        "bank_sections_only",
+        "strict_balance_check",
+        "create_linked_documents",
+        "allow_balance_mismatch",
+        "bank_account_id",
+        "is_general_ledger",
+        "default_section_account",
+        "update_existing",
+        "import_inactive",
+        "import_balances",
+        "balance_mode",
+        "balance_as_of_date",
+        "update_coa_balances",
+    }
+)
+
+_PREVIEW_OPTION_DEFAULTS: dict[str, Any] = {
+    "skip_duplicates": True,
+    "bank_sections_only": True,
+    "strict_balance_check": False,
+    "create_linked_documents": False,
+    "allow_balance_mismatch": False,
+    "update_coa_balances": False,
+    "update_existing": False,
+    "import_inactive": False,
+    "import_balances": False,
+}
+
+
+def _preview_option_value(options: dict[str, Any], key: str) -> Any:
+    if key in options:
+        return options[key]
+    return _PREVIEW_OPTION_DEFAULTS.get(key)
+
+
+def _normalize_preview_options(entity: str, options: dict[str, Any]) -> dict[str, Any]:
+    """Normalize options the same way preview handlers do before comparing snapshots."""
+    normalized = dict(options or {})
+    if entity == "account_history":
+        from core.import_services.gl_transaction_router import effective_gl_options
+
+        normalized = effective_gl_options(normalized)
+    picked: dict[str, Any] = {}
+    for key in _PREVIEW_MUTATING_OPTION_KEYS:
+        value = _preview_option_value(normalized, key)
+        if value is not None:
+            picked[key] = value
+    return picked
+
+
+def commit_requires_preview_refresh(
+    *,
+    entity: str,
+    cached_options: dict[str, Any] | None,
+    commit_options: dict[str, Any],
+) -> bool:
+    """True when parsed_rows must be rebuilt because preview-affecting options changed."""
+    return _normalize_preview_options(entity, cached_options or {}) != _normalize_preview_options(entity, commit_options)
+
+
 def refresh_parsed_rows_for_commit(
     *,
     handler: dict[str, Any],
@@ -617,10 +681,20 @@ def refresh_parsed_rows_for_commit(
     options: dict[str, Any],
 ) -> list[dict[str, Any]]:
     """Re-run preview with final options so checkbox changes apply before commit."""
+    cached_rows = payload.get("parsed_rows") or []
+    entity = str(payload.get("entity") or "")
+    cached_options = payload.get("options") or {}
+    if cached_rows and not commit_requires_preview_refresh(
+        entity=entity,
+        cached_options=cached_options,
+        commit_options=options,
+    ):
+        return cached_rows
+
     source_rows = payload.get("source_rows")
     headers = payload.get("headers")
     if not source_rows or not headers:
-        return payload.get("parsed_rows") or []
+        return cached_rows
     mapping = payload.get("column_mapping") or {}
     preview = handler["preview_rows"](source_rows, headers, mapping, options)
     csv_text = preview.get("csv_text") or payload.get("csv_text")

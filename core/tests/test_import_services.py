@@ -1016,6 +1016,27 @@ class SupplierTransactionImportTests(SimpleTestCase):
 
 
 class GlLinkedImportTests(SimpleTestCase):
+    def test_prefetch_gl_import_duplicate_keys_extracts_markers(self) -> None:
+        from core.import_services.gl_transaction_router import prefetch_gl_import_duplicate_keys, qb_gl_memo_marker
+
+        key_a = "QB-GL-11101-2026-01-01-Expense-abc"
+        key_b = "QB-GL-11101-2026-01-02-Payment-def"
+        with patch("core.import_services.gl_transaction_router.Expense.objects") as mock_expense, patch(
+            "core.import_services.gl_transaction_router.JournalEntry.objects"
+        ) as mock_journal, patch("core.import_services.gl_transaction_router.BillPayment.objects") as mock_bill, patch(
+            "core.import_services.gl_transaction_router.InvoicePayment.objects"
+        ) as mock_invoice, patch("core.import_services.gl_transaction_router.BankTransfer.objects") as mock_transfer:
+            mock_expense.filter.return_value.values_list.return_value.iterator.return_value = [
+                f"Imported {qb_gl_memo_marker(key_a)}"
+            ]
+            for mock_model in (mock_journal, mock_bill, mock_invoice, mock_transfer):
+                mock_model.filter.return_value.values_list.return_value.iterator.return_value = [
+                    f"Note {qb_gl_memo_marker(key_b)}"
+                ]
+            keys = prefetch_gl_import_duplicate_keys()
+        self.assertIn(key_a, keys)
+        self.assertIn(key_b, keys)
+
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.bank_services.compute_account_balance")
@@ -1546,6 +1567,7 @@ class StrictImportCheckboxTests(SimpleTestCase):
         headers = ["Date", "Transaction Type", "Amount"]
         stale_parsed = [{"action": "error", "errors": ["stale"]}]
         payload = {
+            "entity": "account_history",
             "source_rows": source_rows,
             "headers": headers,
             "column_mapping": {},
@@ -1566,6 +1588,48 @@ class StrictImportCheckboxTests(SimpleTestCase):
             options={"create_linked_documents": True},
         )
         self.assertEqual(refreshed[0]["target_document"], "expense")
+
+    def test_refresh_parsed_rows_skips_when_options_unchanged(self) -> None:
+        from core.import_services.base import refresh_parsed_rows_for_commit
+
+        cached_rows = [{"action": "create", "target_document": "expense", "row": 1}]
+        payload = {
+            "entity": "account_history",
+            "source_rows": [{"Date": "2026-01-01"}],
+            "headers": ["Date"],
+            "column_mapping": {},
+            "parsed_rows": cached_rows,
+            "options": {"create_linked_documents": True, "update_coa_balances": False},
+        }
+
+        def preview_rows(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+            raise AssertionError("preview_rows should not run when options unchanged")
+
+        handler = {"preview_rows": preview_rows}
+        result = refresh_parsed_rows_for_commit(
+            handler=handler,
+            payload=payload,
+            options={"create_linked_documents": True, "update_coa_balances": False},
+        )
+        self.assertIs(result, cached_rows)
+
+    def test_commit_requires_preview_refresh_when_linked_toggle_changes(self) -> None:
+        from core.import_services.base import commit_requires_preview_refresh
+
+        self.assertTrue(
+            commit_requires_preview_refresh(
+                entity="account_history",
+                cached_options={"create_linked_documents": False},
+                commit_options={"create_linked_documents": True},
+            )
+        )
+        self.assertFalse(
+            commit_requires_preview_refresh(
+                entity="account_history",
+                cached_options={"create_linked_documents": True, "update_coa_balances": False},
+                commit_options={"create_linked_documents": True, "update_coa_balances": False},
+            )
+        )
 
     def test_resolve_import_mode_defaults(self) -> None:
         from core.import_services.base import resolve_import_mode

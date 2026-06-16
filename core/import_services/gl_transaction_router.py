@@ -96,9 +96,25 @@ def append_qb_gl_memo(memo: str, key: str) -> str:
     return combined[:5000]
 
 
-def is_gl_import_duplicate(key: str) -> bool:
+_GL_MEMO_KEY_PATTERN = re.compile(r"\[QB:GL:([^\]]+)\]")
+
+
+def prefetch_gl_import_duplicate_keys() -> frozenset[str]:
+    """Load all QB GL idempotency keys already stored on linked documents (one pass per table)."""
+    keys: set[str] = set()
+    marker = _QB_GL_MEMO_TAG
+    for model in (Expense, JournalEntry, BillPayment, InvoicePayment, BankTransfer):
+        for memo in model.objects.filter(memo__icontains=marker).values_list("memo", flat=True).iterator(chunk_size=500):
+            for match in _GL_MEMO_KEY_PATTERN.finditer(memo):
+                keys.add(match.group(1))
+    return frozenset(keys)
+
+
+def is_gl_import_duplicate(key: str, *, known_keys: frozenset[str] | set[str] | None = None) -> bool:
     if not key:
         return False
+    if known_keys is not None:
+        return key in known_keys
     marker = qb_gl_memo_marker(key)
     if Expense.objects.filter(memo__icontains=marker).exists():
         return True
@@ -127,7 +143,7 @@ def resolve_supplier(name: str, supplier_col: str) -> Supplier | None:
     return None
 
 
-def preview_route(row: dict[str, Any]) -> dict[str, Any]:
+def preview_route(row: dict[str, Any], *, known_keys: frozenset[str] | set[str] | None = None) -> dict[str, Any]:
     tx_type = str(row.get("transaction_type") or "")
     if is_beginning_balance_type(tx_type):
         return {
@@ -147,7 +163,7 @@ def preview_route(row: dict[str, Any]) -> dict[str, Any]:
         amount=str(row.get("amount") or ""),
         side=str(row.get("side") or ""),
     )
-    if is_gl_import_duplicate(key):
+    if is_gl_import_duplicate(key, known_keys=known_keys):
         return {
             "target_document": "skip",
             "linked_summary": "Already imported (idempotency)",
@@ -225,8 +241,8 @@ def _resolve_row_split(row: dict[str, Any]) -> tuple[BankAccount | None, str | N
     return resolve_split_account(split_label)
 
 
-def route_gl_row(row: dict[str, Any], user) -> RouteResult:
-    preview_meta = preview_route(row)
+def route_gl_row(row: dict[str, Any], user, *, known_keys: frozenset[str] | set[str] | None = None) -> RouteResult:
+    preview_meta = preview_route(row, known_keys=known_keys)
     target = preview_meta["target_document"]
     key = preview_meta.get("idempotency_key") or ""
 
