@@ -77,14 +77,14 @@ LIVE_PW='your-password' bash scripts/vps-manual-deploy.sh
 | UI broken, overlapping buttons, or unstyled pages | DevTools → Network: `/static/css/index.css` and `/static/js/index-*.js` must be **200**. If JS is **404**, redeploy failed at build/collectstatic — re-run workflow or `vps-manual-deploy.sh`. Hard refresh (Ctrl+Shift+R) or incognito. |
 | `Missing static asset` in deploy log | `npm run build` did not produce expected files; check VPS Node/npm versions and build errors |
 | Rollback | On VPS: `sudo -u stayline git reset --hard <good-sha>` then re-run deploy script |
-| GL import **504 Gateway Timeout** on commit | Nginx default `proxy_read_timeout` is 60s. Raise to **600s** for `/api/imports/commit/` and set Gunicorn `--timeout 600` (see [`deploy/nginx-finance.conf.example`](../deploy/nginx-finance.conf.example) and [`deploy/skyline-finance-gunicorn.service.example`](../deploy/skyline-finance-gunicorn.service.example)). After editing systemd/nginx on VPS: `sudo systemctl daemon-reload && sudo systemctl restart skyline-finance-gunicorn && sudo nginx -t && sudo systemctl reload nginx`. |
+| GL import **504 Gateway Timeout** on preview/commit | Nginx default `proxy_read_timeout` is 60s. Raise to **600s** for both `/api/imports/preview/` and `/api/imports/commit/`, and set Gunicorn `--timeout 600` (see [`deploy/nginx-finance.conf.example`](../deploy/nginx-finance.conf.example) and [`deploy/skyline-finance-gunicorn.service.example`](../deploy/skyline-finance-gunicorn.service.example)). After editing systemd/nginx on VPS: `sudo systemctl daemon-reload && sudo systemctl restart skyline-finance-gunicorn && sudo nginx -t && sudo systemctl reload nginx`. |
 
 ## Large import timeouts (GL / account history)
 
-Production must allow **up to 10 minutes** for `POST /api/imports/commit/` when importing 1500+ GL rows:
+Production must allow **up to 10 minutes** for `POST /api/imports/preview/` and `POST /api/imports/commit/` when importing 1500+ GL rows:
 
 1. **Gunicorn** — `/etc/systemd/system/skyline-finance-gunicorn.service` → `--timeout 600`
-2. **Nginx** — dedicated `location /api/imports/commit/` with `proxy_read_timeout 600s;` (template in `deploy/nginx-finance.conf.example`)
+2. **Nginx** — dedicated `location /api/imports/preview/` and `location /api/imports/commit/` with `proxy_read_timeout 600s;` (template in `deploy/nginx-finance.conf.example`)
 3. **App** — commit skips redundant preview re-parse when options unchanged; bulk dedup reduces per-row DB queries
 
 After one-time VPS nginx/systemd edits, routine deploys (`git pull` + `scripts/vps-deploy.sh`) pick up app fixes automatically.

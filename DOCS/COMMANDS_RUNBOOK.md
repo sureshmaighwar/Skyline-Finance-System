@@ -294,3 +294,9 @@ Short, sequence-based log of commands used on this codebase.
 [147] `Z:\.venv\Scripts\python.exe manage.py test core.tests.test_import_services.GlUpsertFingerprintTests -v 2` ? GL full-row fingerprint upsert + BB running-balance seed tests.
 
 [148] `python -m pytest core/tests/test_import_services.py -k "test_gl_bank_sections_only_toggle or test_gl_bank_section_filter" -q` ? GL bank_sections_only toggle row counts + mirror section filter.
+
+[149] `python -m pytest core/tests/test_import_services.py -k "preview_register_scoped_skips_gl_duplicate_prefetch or test_preview_two_payments_same_amount_both_create or test_beginning_balance_seeds_running_balance" -q` ? verify GL preview timeout/perf regression tests for register-scoped duplicate prefetch skip + fingerprint behavior.
+
+[150] `$env:DJANGO_SETTINGS_MODULE="finance_backend.settings"; .venv\Scripts\python.exe -m pytest core\tests\test_import_services.py -k "preview_register_scoped_skips_gl_duplicate_prefetch or test_preview_two_payments_same_amount_both_create or test_beginning_balance_seeds_running_balance" -q` ? rerun targeted import tests under Django settings (3 passed).
+
+[151] `cd frontend && npx tsc --noEmit` ? type-check frontend after adding preview import 600s timeout.

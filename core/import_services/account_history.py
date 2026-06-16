@@ -475,12 +475,27 @@ def preview_rows(
     allow_balance_mismatch = options.get("allow_balance_mismatch", False) is True
 
     gl_known_keys: frozenset[str] | None = None
-    if create_linked_documents and (update_existing or skip_duplicates):
+    should_prefetch_gl_duplicates = (
+        create_linked_documents and (update_existing or skip_duplicates) and not options.get("bank_account_id")
+    )
+    if should_prefetch_gl_duplicates:
         gl_known_keys = prefetch_gl_import_duplicate_keys()
+    elif create_linked_documents and (update_existing or skip_duplicates):
+        # For register-scoped imports, avoid global duplicate prefetch/DB scans in preview.
+        gl_known_keys = frozenset()
 
     rows = _expand_section_rows(rows, headers)
     effective_mapping = _build_effective_mapping(headers, rows, mapping)
     default_account = _default_bank_account(options)
+    account_cache: dict[str, BankAccount | None] = {}
+
+    def get_account(label: str) -> BankAccount | None:
+        key = (label or "").strip()
+        if not key:
+            return None
+        if key not in account_cache:
+            account_cache[key] = resolve_bank_account(key)
+        return account_cache[key]
 
     file_rows_loaded = len(rows)
     skipped_section_headers = 0
@@ -537,7 +552,7 @@ def preview_rows(
         action = "create"
 
         entry_date = _parse_date(entry_date_raw)
-        bank_account = resolve_bank_account(section) if section else None
+        bank_account = get_account(section)
         used_default_account = False
         if not bank_account and default_account:
             bank_account = default_account
@@ -726,9 +741,9 @@ def preview_rows(
     for row in _sort_rows_chronologically(staged):
         section = str(row.get("section_account") or "")
         bank_account_id = row.get("bank_account_id")
-        bank_account = resolve_bank_account(section) if section else None
+        bank_account = get_account(section)
         if not bank_account and bank_account_id:
-            bank_account = resolve_bank_account(str(row.get("bank_account_code") or section))
+            bank_account = get_account(str(row.get("bank_account_code") or section))
         side = str(row.get("side") or "")
         amount_raw = parse_decimal(str(row.get("amount") or ""))
         ref_balance = parse_decimal(str(row.get("reference_balance") or ""))
@@ -818,7 +833,7 @@ def preview_rows(
 
     balance_reconciliation: list[dict[str, str]] = []
     for section, qb_ending in qb_ending_by_section.items():
-        account = resolve_bank_account(section) if section else None
+        account = get_account(section)
         if not account:
             continue
         skyline_ending = bank_services.compute_account_balance(account)

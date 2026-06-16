@@ -117,6 +117,7 @@ export async function previewImport(
   if (options) form.append("options", JSON.stringify(options));
   const res = await api.post(`/api/imports/preview/?entity=${encodeURIComponent(entity)}`, form, {
     headers: { "Content-Type": "multipart/form-data" },
+    timeout: 600_000,
   });
   return apiData(res);
 }

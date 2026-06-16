@@ -2001,6 +2001,74 @@ class GlUpsertFingerprintTests(SimpleTestCase):
         self.assertEqual(actions, ["create", "create"])
         self.assertEqual(preview["summary"]["create"], 2)
 
+    @patch("core.import_services.account_history.prefetch_gl_import_duplicate_keys")
+    @patch("core.import_services.account_history.find_gl_import_match", return_value=None)
+    @patch("core.import_services.account_history.BankAccount.objects")
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history.bank_services")
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    def test_preview_register_scoped_skips_gl_duplicate_prefetch(
+        self,
+        mock_resolve,
+        _mock_register,
+        mock_bank_services,
+        mock_split,
+        mock_bank_account_objects,
+        _mock_find_match,
+        mock_prefetch,
+    ) -> None:
+        mock_split.return_value = (SimpleNamespace(id=99, code="13100"), None)
+        bank = SimpleNamespace(
+            id=7,
+            code="11107",
+            name="Units Rental Revenues",
+            starting_balance=Decimal("0"),
+            account_type="cash_and_equivalents",
+            receptionist_register=False,
+        )
+        mock_resolve.return_value = bank
+        mock_bank_account_objects.filter.return_value.first.return_value = bank
+        mock_bank_services.compute_account_balance.return_value = Decimal("0")
+
+        rows = [
+            {
+                "__section_account__": "11107 Units Rental Revenues",
+                "Transaction date": "2025-10-01",
+                "Transaction type": "Payment",
+                "Name": "Cash customer EGP:Unit 5",
+                "Memo/Description": "Unit 5 booking",
+                "Split": "13100 Accounts Receivable  EGP",
+                "Amount": "1500.00",
+                "Balance": "1500.00",
+            },
+        ]
+        headers = [
+            "Transaction date",
+            "Transaction type",
+            "Name",
+            "Memo/Description",
+            "Split",
+            "Amount",
+            "Balance",
+        ]
+        mapping = account_history.suggested_mapping(headers)
+        mapping["section_account"] = "__section_account__"
+
+        account_history.preview_rows(
+            rows,
+            headers,
+            mapping,
+            {
+                "import_filename": "SkyLine Tours_General LedgerOctober 2025.csv",
+                "update_coa_balances": False,
+                "create_linked_documents": True,
+                "update_existing": True,
+                "bank_account_id": 7,
+            },
+        )
+        mock_prefetch.assert_not_called()
+
     @patch("core.import_services.account_history.prefetch_gl_import_duplicate_keys", return_value=frozenset())
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.resolve_split_account")
