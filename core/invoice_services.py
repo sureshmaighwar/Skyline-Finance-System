@@ -130,7 +130,12 @@ def compute_receive_payment_totals(
 ) -> dict[str, Decimal]:
     """Compute applied and credit amounts for receive payment."""
     received = _quantize(Decimal(str(amount_received or "0")))
-    applied = _quantize(sum(_quantize(Decimal(str(v or "0"))) for v in line_payments))
+    applied = _quantize(
+        sum(
+            (_quantize(Decimal(str(v or "0"))) for v in line_payments),
+            Decimal("0"),
+        )
+    )
     if applied > received:
         raise ValueError("Applied amount cannot exceed amount received.")
     credit = _quantize(max(received - applied, Decimal("0")))

@@ -59,6 +59,12 @@ class ComputeReceivePaymentTotalsTests(SimpleTestCase):
         self.assertEqual(totals["amount_applied"], Decimal("0.00"))
         self.assertEqual(totals["amount_credit"], Decimal("10000.00"))
 
+    def test_empty_line_payments_no_quantize_error(self):
+        totals = compute_receive_payment_totals(Decimal("100"), [])
+        self.assertEqual(totals["amount_received"], Decimal("100.00"))
+        self.assertEqual(totals["amount_applied"], Decimal("0.00"))
+        self.assertEqual(totals["amount_credit"], Decimal("100.00"))
+
     def test_applied_sum(self):
         totals = compute_receive_payment_totals("5000", ["3000", "2000"])
         self.assertEqual(totals["amount_applied"], Decimal("5000.00"))
