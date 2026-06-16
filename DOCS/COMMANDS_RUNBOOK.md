@@ -271,12 +271,18 @@ Short, sequence-based log of commands used on this codebase.
 
 [136] `python manage.py test core.tests.test_import_services.RegisterCsvImportTests core.tests.test_import_services.TransactionRoutingTests core.tests.test_import_services.ImportBalancePolicyTests -v 2` ? COA balance freeze toggle + register Payment import path.
 
-[137] `python -m pytest core/tests/test_import_services.py::RegisterCsvImportTests core/tests/test_import_services.py::StrictImportCheckboxTests -q` â€” strict import checkbox contract: register-only Expense when linked OFF, commit re-preview helpers, supplier AP-only when linked OFF.
+[137] `python -m pytest core/tests/test_import_services.py::RegisterCsvImportTests core/tests/test_import_services.py::StrictImportCheckboxTests -q` ? strict import checkbox contract: register-only Expense when linked OFF, commit re-preview helpers, supplier AP-only when linked OFF.
 
-[138] `python -m pytest core/tests/test_bank_services.py::RegisterCategoryFieldsTests core/tests/test_bank_services.py::CreateRegisterEntryExpenseTests core/tests/test_import_services.py::TransferPreviewStrictTests core/tests/test_import_services.py::GlRowSplitResolveTests -q` â€” register manual entry chart_account fix, transfer split preview errors, commit split_account_id resolution.
+[138] `python -m pytest core/tests/test_bank_services.py::RegisterCategoryFieldsTests core/tests/test_bank_services.py::CreateRegisterEntryExpenseTests core/tests/test_import_services.py::TransferPreviewStrictTests core/tests/test_import_services.py::GlRowSplitResolveTests -q` ? register manual entry chart_account fix, transfer split preview errors, commit split_account_id resolution.
 
-[139] `python -m pytest core/tests/test_bank_services.py::RegisterEntryActionsTests core/tests/test_import_services.py::RegisterCsvImportTests::test_reimport_linked_on_marks_existing_register_rows -q` â€” register Edit/Delete for expense rows, import re-dedup already_exists preview.
+[139] `python -m pytest core/tests/test_bank_services.py::RegisterEntryActionsTests core/tests/test_import_services.py::RegisterCsvImportTests::test_reimport_linked_on_marks_existing_register_rows -q` ? register Edit/Delete for expense rows, import re-dedup already_exists preview.
 
-[140] subst Z: + Z:\.venv\Scripts\python.exe -m pytest (with DJANGO_SETTINGS_MODULE=finance_backend.settings) on RegisterEntryActionsTests + reimport test — targeted run 4 passed, 2 failed.
+[140] subst Z: + Z:\.venv\Scripts\python.exe -m pytest (with DJANGO_SETTINGS_MODULE=finance_backend.settings) on RegisterEntryActionsTests + reimport test ? targeted run 4 passed, 2 failed.
 
-[141] VPS: `PYTHONIOENCODING=utf-8 python manage.py reset_quickbooks_migration --confirm --all ...` — workaround latin-1 UnicodeEncodeError; fixed em dash in reset_quickbooks_migration.py.
+[141] VPS: `PYTHONIOENCODING=utf-8 python manage.py reset_quickbooks_migration --confirm --all ...` ? workaround latin-1 UnicodeEncodeError; fixed em dash in reset_quickbooks_migration.py.
+
+[142] `.venv\Scripts\python.exe manage.py test core.tests.test_import_services.GlLinkedImportTests.test_load_gl_csv_qb_section_format core.tests.test_import_services.GlLinkedImportTests.test_gl_qb_sections_no_section_header_errors -v 2` ? GL CSV section-header loader + preview error regression.
+
+[143] `npm test -- --run src/lib/imports.test.ts` ? countQbCsvDataRows excludes GL section headers and Total for rows.
+
+[144] `.venv\Scripts\python.exe manage.py test core.tests.test_invoices.ComputeReceivePaymentTotalsTests core.tests.test_import_services.GlLinkedImportTests.test_route_gl_payment_no_open_invoices -v 2` ? fix GL Payment commit quantize error when no open invoices.
