@@ -48,6 +48,14 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
     if (isStaleUploadError(error)) {
       return FILE_UPLOAD_STALE_MESSAGE;
     }
+    if (error.response?.status === 504) {
+      return (
+        "Import timed out at the gateway. It may still be running on the server — check the register or server logs before retrying."
+      );
+    }
+    if (error.code === "ECONNABORTED") {
+      return "Import is taking longer than expected. Wait a moment, then check whether records were created before retrying.";
+    }
     return messageFromBody(error.response?.data as ErrorBody | undefined, fallback);
   }
   if (error instanceof Error) {

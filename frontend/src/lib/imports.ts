@@ -131,7 +131,10 @@ export async function commitImport(
   const body: Record<string, unknown> = { preview_token: previewToken, options: options ?? {} };
   if (idempotencyKey) body.idempotency_key = idempotencyKey;
   const { data, message } = apiDataWithMessage<ImportCommitResponse>(
-    await api.post("/api/imports/commit/", body, { headers }),
+    await api.post("/api/imports/commit/", body, {
+      headers,
+      timeout: 600_000,
+    }),
   );
   return { ...data, message };
 }
