@@ -103,3 +103,15 @@ sudo bash /var/www/stayline/skyline-finance/scripts/verify-vps-deploy-setup.sh
 
 - [`.github/workflows/deploy-production.yml`](../.github/workflows/deploy-production.yml) — push to `main` + manual dispatch
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — pull requests only
+
+
+
+
+Clear all data use this commands:
+    cd /var/www/stayline/skyline-finance
+    source .venv/bin/activate
+    export PYTHONIOENCODING=utf-8
+    export LANG=C.UTF-8
+
+    python manage.py reset_quickbooks_migration \
+        --confirm --all --include-invoices --include-suppliers --reset-coa-balances
