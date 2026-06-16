@@ -290,3 +290,7 @@ Short, sequence-based log of commands used on this codebase.
 [145] `python manage.py test core.tests.test_import_services.StrictImportCheckboxTests -v 1` ? GL commit skip re-preview when options unchanged + bulk dedup helpers.
 
 [146] `cd frontend && npx tsc --noEmit` ? verify import commit 600s timeout + 504 error message compile.
+
+[147] `Z:\.venv\Scripts\python.exe manage.py test core.tests.test_import_services.GlUpsertFingerprintTests -v 2` ? GL full-row fingerprint upsert + BB running-balance seed tests.
+
+[148] `python -m pytest core/tests/test_import_services.py -k "test_gl_bank_sections_only_toggle or test_gl_bank_section_filter" -q` ? GL bank_sections_only toggle row counts + mirror section filter.

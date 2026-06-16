@@ -29,12 +29,12 @@ from core.import_services.base import (
 from core.import_services.gl_transaction_router import (
     LINKED_DOCUMENT_TARGETS,
     allows_register_only_receipt,
-    build_idempotency_key,
+    build_gl_row_fingerprint,
     effective_gl_options,
+    find_gl_import_match,
     is_bank_cash_account,
     is_beginning_balance_type,
     is_general_ledger,
-    is_gl_import_duplicate,
     prefetch_gl_import_duplicate_keys,
     preview_route,
     requires_linked_document,
@@ -191,8 +191,21 @@ def _entry_fingerprint(
     amount: str,
     memo: str,
     split_id: int | None,
+    *,
+    entry_name: str = "",
+    transaction_type: str = "",
 ) -> str:
-    raw = f"{bank_account_id}|{entry_date}|{amount}|{memo}|{split_id or ''}"
+    raw = "|".join(
+        [
+            str(bank_account_id),
+            entry_date,
+            amount,
+            memo or "",
+            str(split_id or ""),
+            (entry_name or "").strip(),
+            (transaction_type or "").strip(),
+        ]
+    )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -270,42 +283,59 @@ def _register_row_exists(
     return qs.exists()
 
 
-def _preview_skip_if_duplicate(
+def _preview_apply_upsert_match(
     row: dict[str, Any],
     *,
     bank_account: BankAccount,
     amount_raw: Decimal,
     side: str,
+    update_existing: bool,
     skip_duplicates: bool,
     create_linked_documents: bool,
     existing_hashes: set[str],
     fp: str,
+    gl_known_keys: frozenset[str] | set[str] | None,
 ) -> None:
-    """Mark row as skip with skip_reason when a prior import or in-file duplicate exists."""
-    if not skip_duplicates or row.get("action") != "create":
+    """Set create/update/skip based on full fingerprint upsert rules."""
+    if row.get("action") not in {"create", "update"}:
         return
-    idempotency_key = str(row.get("idempotency_key") or "")
     entry_date = _parse_date(str(row.get("entry_date") or ""))
     if entry_date is None:
         return
     if fp in existing_hashes:
-        row["action"] = "skip"
-        row["skip_reason"] = "duplicate_in_file"
+        if update_existing:
+            row["action"] = "update"
+            row["skip_reason"] = "duplicate_in_file"
+        elif skip_duplicates:
+            row["action"] = "skip"
+            row["skip_reason"] = "duplicate_in_file"
         return
-    if create_linked_documents and idempotency_key and is_gl_import_duplicate(idempotency_key):
-        row["action"] = "skip"
-        row["skip_reason"] = "already_exists"
-        return
-    if _register_row_exists(
-        bank_account,
-        entry_date=entry_date,
-        abs_amount=amount_raw,
-        memo=str(row.get("memo") or ""),
-        side=side,
-        split_account_id=row.get("split_account_id"),
-    ):
-        row["action"] = "skip"
-        row["skip_reason"] = "already_exists"
+
+    if create_linked_documents and update_existing:
+        match = find_gl_import_match(row, known_keys=gl_known_keys)
+        if match:
+            row["action"] = "update"
+            row["skip_reason"] = "already_exists"
+            row["matched_document_id"] = match.document_id
+            row["matched_document_type"] = match.document_type
+            return
+
+    if skip_duplicates and create_linked_documents:
+        match = find_gl_import_match(row, known_keys=gl_known_keys)
+        if match:
+            row["action"] = "skip"
+            row["skip_reason"] = "already_exists"
+            return
+        if _register_row_exists(
+            bank_account,
+            entry_date=entry_date,
+            abs_amount=amount_raw,
+            memo=str(row.get("memo") or ""),
+            side=side,
+            split_account_id=row.get("split_account_id"),
+        ):
+            row["action"] = "skip"
+            row["skip_reason"] = "already_exists"
 
 
 def _side_and_amount(raw_amount: Decimal) -> tuple[str, Decimal]:
@@ -433,6 +463,7 @@ def preview_rows(
 ) -> dict[str, Any]:
     options = effective_gl_options(options)
     skip_duplicates = options.get("skip_duplicates", True) is not False
+    update_existing = options.get("update_existing", True) is not False
     update_coa_balances = options.get("update_coa_balances", False) is True
     bank_sections_only = options.get("bank_sections_only", False) is not False and is_general_ledger(options)
     strict_balance_check = (
@@ -443,6 +474,10 @@ def preview_rows(
     create_linked_documents = options.get("create_linked_documents", False) is not False
     allow_balance_mismatch = options.get("allow_balance_mismatch", False) is True
 
+    gl_known_keys: frozenset[str] | None = None
+    if create_linked_documents and (update_existing or skip_duplicates):
+        gl_known_keys = prefetch_gl_import_duplicate_keys()
+
     rows = _expand_section_rows(rows, headers)
     effective_mapping = _build_effective_mapping(headers, rows, mapping)
     default_account = _default_bank_account(options)
@@ -450,9 +485,12 @@ def preview_rows(
     file_rows_loaded = len(rows)
     skipped_section_headers = 0
     skipped_non_bank_sections = 0
+    parsed_transaction_rows = 0
+    beginning_balance_rows_count = 0
 
     staged: list[dict[str, Any]] = []
     missing_accounts: set[str] = set()
+    bb_seed_by_section: dict[str, Decimal] = {}
 
     for idx, row in enumerate(rows, start=1):
         section = row_value(row, effective_mapping, "section_account") or row.get("__section_account__", "")
@@ -490,6 +528,10 @@ def preview_rows(
         if not entry_date_raw and amount_raw is None and not tx_type_name:
             continue
 
+        parsed_transaction_rows += 1
+        if is_beginning_balance_type(tx_type_name):
+            beginning_balance_rows_count += 1
+
         errors: list[str] = []
         warnings: list[str] = []
         action = "create"
@@ -521,6 +563,8 @@ def preview_rows(
 
         if is_beginning_balance_type(tx_type_name):
             action = "skip"
+            if section and ref_balance is not None:
+                bb_seed_by_section[section] = ref_balance
             if bank_account and ref_balance is not None:
                 skyline_opening = bank_services.compute_account_balance(bank_account)
                 delta = (skyline_opening - ref_balance).quantize(Decimal("0.01"))
@@ -550,52 +594,64 @@ def preview_rows(
                 warnings.append(split_warning)
 
         route_meta: dict[str, Any] = {}
+        route_row = {
+            "transaction_type": tx_type_name,
+            "bank_account_code": bank_account.code if bank_account else "",
+            "bank_account_id": bank_account.id if bank_account else None,
+            "entry_date": entry_date.isoformat() if entry_date else entry_date_raw,
+            "amount": str(amount_raw) if amount_raw is not None else "",
+            "side": side or "",
+            "num": num,
+            "number": num,
+            "split_account_id": split_account.id if split_account else None,
+            "split_account_raw": split_raw,
+            "entry_name": name,
+            "memo": memo,
+            "supplier": supplier_col,
+            "errors": errors,
+        }
+        fingerprint_key = build_gl_row_fingerprint(
+            bank_code=bank_account.code if bank_account else "",
+            entry_date=entry_date.isoformat() if entry_date else entry_date_raw,
+            tx_type=tx_type_name,
+            number=num,
+            amount=str(amount_raw) if amount_raw is not None else "",
+            side=side or "",
+            entry_name=name,
+            memo=memo,
+            split_account_raw=split_raw,
+        )
         register_receipt = allows_register_only_receipt(tx_type_name, options)
         if register_receipt and bank_account:
             route_meta = {
                 "target_document": "register_only",
                 "linked_summary": "Payment/Deposit → register history row",
-                "idempotency_key": build_idempotency_key(
-                    bank_code=bank_account.code,
-                    entry_date=entry_date.isoformat() if entry_date else entry_date_raw,
-                    tx_type=tx_type_name,
-                    number=num,
-                    amount=str(amount_raw) if amount_raw is not None else "",
-                    side=side or "",
-                ),
+                "idempotency_key": fingerprint_key,
+                "match_action": "create",
             }
         elif create_linked_documents and not is_beginning_balance_type(tx_type_name):
             route_meta = preview_route(
-                {
-                    "transaction_type": tx_type_name,
-                    "bank_account_code": bank_account.code if bank_account else "",
-                    "bank_account_id": bank_account.id if bank_account else None,
-                    "entry_date": entry_date.isoformat() if entry_date else entry_date_raw,
-                    "amount": str(amount_raw) if amount_raw is not None else "",
-                    "side": side or "",
-                    "num": num,
-                    "number": num,
-                    "split_account_id": split_account.id if split_account else None,
-                    "split_account_raw": split_raw,
-                    "entry_name": name,
-                    "supplier": supplier_col,
-                    "errors": errors,
-                }
+                route_row,
+                known_keys=gl_known_keys,
+                update_existing=update_existing,
+                skip_duplicates=skip_duplicates,
             )
+            match_action = route_meta.get("match_action") or "create"
             if route_meta.get("target_document") == "skip" and not errors:
                 action = "skip"
+            elif match_action == "update" and not errors:
+                action = "update"
+            elif match_action == "skip" and not errors:
+                action = "skip"
+                row_skip_reason = route_meta.get("skip_reason")
+                if row_skip_reason:
+                    pass  # applied after staged append via route_meta
         elif not create_linked_documents and not is_beginning_balance_type(tx_type_name) and bank_account:
             route_meta = {
                 "target_document": "register_only",
                 "linked_summary": f"Register row ({tx_type_name})",
-                "idempotency_key": build_idempotency_key(
-                    bank_code=bank_account.code,
-                    entry_date=entry_date.isoformat() if entry_date else entry_date_raw,
-                    tx_type=tx_type_name,
-                    number=num,
-                    amount=str(amount_raw) if amount_raw is not None else "",
-                    side=side or "",
-                ),
+                "idempotency_key": fingerprint_key,
+                "match_action": "create",
             }
         elif used_default_account and create_linked_documents and requires_linked_document(tx_type_name, options):
             warnings.append(
@@ -644,7 +700,11 @@ def preview_rows(
                 "reference_balance": str(ref_balance) if ref_balance is not None else "",
                 "target_document": route_meta.get("target_document", ""),
                 "linked_summary": route_meta.get("linked_summary", ""),
-                "idempotency_key": route_meta.get("idempotency_key", ""),
+                "idempotency_key": route_meta.get("idempotency_key", fingerprint_key),
+                "match_action": route_meta.get("match_action", ""),
+                "matched_document_id": route_meta.get("matched_document_id"),
+                "matched_document_type": route_meta.get("matched_document_type"),
+                "skip_reason": route_meta.get("skip_reason", ""),
                 "errors": errors,
                 "warnings": warnings,
             }
@@ -684,11 +744,14 @@ def preview_rows(
         ):
             start = running_by_section.get(section)
             if start is None:
-                start = (
-                    Decimal(str(bank_account.starting_balance or "0"))
-                    if bank_account
-                    else Decimal("0")
-                )
+                if section in bb_seed_by_section:
+                    start = bb_seed_by_section[section]
+                else:
+                    start = (
+                        Decimal(str(bank_account.starting_balance or "0"))
+                        if bank_account
+                        else Decimal("0")
+                    )
             elif not isinstance(start, Decimal):
                 start = Decimal(str(start))
             computed_running = (start + signed_amount).quantize(Decimal("0.01"))
@@ -707,37 +770,42 @@ def preview_rows(
                 else:
                     row["warnings"] = [*row.get("warnings", []), msg]
 
-        if row.get("action") == "create" and bank_account and amount_raw is not None and row.get("entry_date"):
+        if row.get("action") in {"create", "update"} and bank_account and amount_raw is not None and row.get("entry_date"):
             fp = _entry_fingerprint(
                 bank_account.id,
                 str(row.get("entry_date")),
                 str(amount_raw),
                 str(row.get("memo") or ""),
                 row.get("split_account_id"),
+                entry_name=str(row.get("entry_name") or ""),
+                transaction_type=str(row.get("transaction_type") or ""),
             )
-            _preview_skip_if_duplicate(
+            _preview_apply_upsert_match(
                 row,
                 bank_account=bank_account,
                 amount_raw=amount_raw,
                 side=side,
+                update_existing=update_existing,
                 skip_duplicates=skip_duplicates,
                 create_linked_documents=create_linked_documents,
                 existing_hashes=existing_hashes,
                 fp=fp,
+                gl_known_keys=gl_known_keys,
             )
             existing_hashes.add(fp)
 
         target = str(row.get("target_document") or "")
-        if target == "expense":
-            doc_summary["expenses"] += 1
-        elif target == "journal_entry":
-            doc_summary["journal_entries"] += 1
-        elif target == "bill_payment":
-            doc_summary["bill_payments"] += 1
-        elif target == "invoice_payment":
-            doc_summary["invoice_payments"] += 1
-        elif target == "transfer":
-            doc_summary["transfers"] += 1
+        if row.get("action") in {"create", "update"}:
+            if target == "expense":
+                doc_summary["expenses"] += 1
+            elif target == "journal_entry":
+                doc_summary["journal_entries"] += 1
+            elif target == "bill_payment":
+                doc_summary["bill_payments"] += 1
+            elif target == "invoice_payment":
+                doc_summary["invoice_payments"] += 1
+            elif target == "transfer":
+                doc_summary["transfers"] += 1
 
         preview.append(
             {
@@ -769,6 +837,8 @@ def preview_rows(
     summary["file_rows_loaded"] = file_rows_loaded
     summary["skipped_section_headers"] = skipped_section_headers
     summary["skipped_non_bank_sections"] = skipped_non_bank_sections
+    summary["parsed_transaction_rows"] = parsed_transaction_rows
+    summary["beginning_balance_rows"] = beginning_balance_rows_count
     if missing_accounts:
         summary["missing_accounts"] = len(missing_accounts)
 
@@ -827,11 +897,12 @@ def _build_balance_reconciliation(account_ids: set[int], qb_ending_by_account: d
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
     options = effective_gl_options(options)
     skip_duplicates = options.get("skip_duplicates", True) is not False
+    update_existing = options.get("update_existing", True) is not False
     create_linked_documents = options.get("create_linked_documents", False) is not False
     watermark, freeze_balances = apply_import_balance_policy(options)
 
     gl_duplicate_keys: set[str] | None = None
-    if skip_duplicates and create_linked_documents:
+    if create_linked_documents and (update_existing or skip_duplicates):
         gl_duplicate_keys = set(prefetch_gl_import_duplicate_keys())
 
     register_full_keys: set[tuple[int, date, Decimal, str, int | None, str]] | None = None
@@ -855,7 +926,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         tx_type_cache[label] = created
         return created
 
-    created = skipped = errors = 0
+    created = updated = skipped = errors = 0
     error_rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     affected_accounts: dict[int, int] = {}
@@ -866,6 +937,11 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         "bill_payments_created": 0,
         "invoice_payments_created": 0,
         "transfers_created": 0,
+        "expenses_updated": 0,
+        "journals_updated": 0,
+        "bill_payments_updated": 0,
+        "invoice_payments_updated": 0,
+        "transfers_updated": 0,
     }
 
     for row in parsed_rows:
@@ -888,6 +964,36 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             continue
 
         tx_type_name = str(row.get("transaction_type") or "")
+        if row.get("action") == "update" and create_linked_documents and not allows_register_only_receipt(tx_type_name, options):
+            result = route_gl_row(
+                row,
+                user,
+                known_keys=gl_duplicate_keys,
+                update_existing=update_existing,
+                skip_duplicates=skip_duplicates,
+            )
+            if result.status == "updated":
+                updated += 1
+                key = str(row.get("idempotency_key") or "")
+                if key and gl_duplicate_keys is not None:
+                    gl_duplicate_keys.add(key)
+                doc_type = result.document_type or ""
+                if doc_type == "expense":
+                    doc_counts["expenses_updated"] += 1
+                elif doc_type == "journal_entry":
+                    doc_counts["journals_updated"] += 1
+                elif doc_type == "bill_payment":
+                    doc_counts["bill_payments_updated"] += 1
+                elif doc_type == "invoice_payment":
+                    doc_counts["invoice_payments_updated"] += 1
+                elif doc_type == "transfer":
+                    doc_counts["transfers_updated"] += 1
+            elif result.status == "error":
+                errors += 1
+                error_rows.append({**row, "errors": [result.message or "Update failed."]})
+            else:
+                skipped += 1
+            continue
         if create_linked_documents and not allows_register_only_receipt(tx_type_name, options):
             bank_account = None
             bank_account_id = row.get("bank_account_id")
@@ -900,6 +1006,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             abs_amount = parse_decimal(str(row.get("amount") or ""))
             if (
                 skip_duplicates
+                and not update_existing
                 and bank_account
                 and entry_date
                 and abs_amount is not None
@@ -916,19 +1023,39 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             ):
                 skipped += 1
                 continue
-            idempotency_key = str(row.get("idempotency_key") or "")
-            if skip_duplicates and idempotency_key and is_gl_import_duplicate(idempotency_key, known_keys=gl_duplicate_keys):
-                skipped += 1
-                continue
-            result = route_gl_row(row, user, known_keys=gl_duplicate_keys)
+            result = route_gl_row(
+                row,
+                user,
+                known_keys=gl_duplicate_keys,
+                update_existing=update_existing,
+                skip_duplicates=skip_duplicates,
+            )
             if result.status == "skipped":
                 skipped += 1
+                continue
+            if result.status == "updated":
+                updated += 1
+                idempotency_key = str(row.get("idempotency_key") or "")
+                if idempotency_key and gl_duplicate_keys is not None:
+                    gl_duplicate_keys.add(idempotency_key)
+                doc_type = result.document_type or ""
+                if doc_type == "expense":
+                    doc_counts["expenses_updated"] += 1
+                elif doc_type == "journal_entry":
+                    doc_counts["journals_updated"] += 1
+                elif doc_type == "bill_payment":
+                    doc_counts["bill_payments_updated"] += 1
+                elif doc_type == "invoice_payment":
+                    doc_counts["invoice_payments_updated"] += 1
+                elif doc_type == "transfer":
+                    doc_counts["transfers_updated"] += 1
                 continue
             if result.status == "error":
                 errors += 1
                 error_rows.append({**row, "errors": [result.message or "Route failed."]})
                 continue
             created += 1
+            idempotency_key = str(row.get("idempotency_key") or "")
             if idempotency_key and gl_duplicate_keys is not None:
                 gl_duplicate_keys.add(idempotency_key)
             bank_account_id = row.get("bank_account_id")
@@ -974,8 +1101,24 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             str(abs_amount),
             memo,
             split_account.id if split_account else None,
+            entry_name=str(row.get("entry_name") or ""),
+            transaction_type=str(row.get("transaction_type") or ""),
         )
-        if skip_duplicates and (
+        if row.get("action") == "update":
+            register = BankRegisterEntry.objects.filter(
+                bank_account=bank_account,
+                entry_date=entry_date,
+                amount=abs_amount,
+                side=side,
+            ).first()
+            if register:
+                register.memo = memo[:5000]
+                register.entry_name = str(row.get("entry_name") or "")[:500]
+                register.save(update_fields=["memo", "entry_name"])
+                updated += 1
+                seen.add(fp)
+                continue
+        if skip_duplicates and not update_existing and (
             fp in seen
             or _register_row_exists(
                 bank_account,
@@ -1028,6 +1171,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
     return {
         "entity": ENTITY,
         "created": created,
+        "updated": updated,
         "skipped": skipped,
         "errors": errors,
         "error_rows": preview_slice(error_rows, 100),

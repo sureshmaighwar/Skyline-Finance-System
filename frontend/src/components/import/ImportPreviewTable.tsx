@@ -23,7 +23,12 @@ function previewStatus(row: ImportPreviewRow): { label: string; className: strin
     return { label: "Skipped", className: "bg-slate-100 text-slate-600" };
   }
   if (action === "update") {
-    return { label: "Will update", className: "bg-sky-50 text-sky-700" };
+    const summary = String(row.linked_summary || "");
+    return {
+      label: "Will update",
+      className: "bg-sky-50 text-sky-700",
+      title: summary || "Exact fingerprint match — metadata will refresh without changing balances.",
+    };
   }
   return { label: "Will create", className: "bg-emerald-50 text-emerald-700" };
 }

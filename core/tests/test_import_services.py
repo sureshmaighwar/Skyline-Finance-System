@@ -763,7 +763,6 @@ class RegisterCsvImportTests(SimpleTestCase):
         self.assertEqual(expense["target_document"], "expense")
 
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
-    @patch("core.import_services.account_history.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history._register_row_exists", return_value=True)
     @patch("core.import_services.account_history.BankRegisterEntry.objects")
     @patch("core.import_services.account_history.resolve_split_account")
@@ -776,7 +775,6 @@ class RegisterCsvImportTests(SimpleTestCase):
         mock_split,
         mock_register,
         _mock_exists,
-        _mock_dup_ah,
         _mock_dup_router,
     ) -> None:
         split = SimpleNamespace(id=99, code="61015", name="Maintainence")
@@ -1038,12 +1036,11 @@ class GlLinkedImportTests(SimpleTestCase):
         self.assertIn(key_b, keys)
 
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
-    @patch("core.import_services.account_history.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.bank_services.compute_account_balance")
     @patch("core.import_services.account_history.BankRegisterEntry.objects")
     @patch("core.import_services.account_history.resolve_split_account")
     @patch("core.import_services.account_history.resolve_bank_account")
-    def test_gl_bank_section_filter(self, mock_resolve, mock_split, mock_register, mock_balance, _mock_dup_acct, _mock_dup_router) -> None:
+    def test_gl_bank_section_filter(self, mock_resolve, mock_split, mock_register, mock_balance, _mock_dup_router) -> None:
         bank = SimpleNamespace(id=1, code="11101", name="NBE EGP", account_type="cash_and_equivalents", starting_balance=Decimal("0"))
         expense_acct = SimpleNamespace(id=2, code="61011", name="Admin", account_type="expense", starting_balance=Decimal("0"))
 
@@ -1066,11 +1063,63 @@ class GlLinkedImportTests(SimpleTestCase):
             rows,
             headers,
             mapping,
-            {"import_filename": "SkyLine Tours_General Ledger_Jan-June.csv", "bank_sections_only": True},
+            {
+                "import_filename": "SkyLine Tours_General Ledger_Jan-June.csv",
+                "bank_sections_only": True,
+                "create_linked_documents": False,
+            },
         )
         sections = {row.get("section_account") for row in preview["parsed_rows"]}
         self.assertTrue(any("11101" in str(s) for s in sections))
         self.assertFalse(any("61011" in str(s) for s in sections))
+
+    @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
+    @patch("core.import_services.account_history.bank_services.compute_account_balance")
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    def test_gl_bank_sections_only_toggle_row_counts(
+        self, mock_resolve, mock_split, mock_register, mock_balance, _mock_dup_router
+    ) -> None:
+        bank = SimpleNamespace(id=1, code="11101", name="NBE EGP", account_type="cash_and_equivalents", starting_balance=Decimal("0"))
+        expense_acct = SimpleNamespace(id=2, code="61011", name="Admin", account_type="expense", starting_balance=Decimal("0"))
+        petty = SimpleNamespace(id=3, code="11201", name="Petty Cash", account_type="cash_and_equivalents", starting_balance=Decimal("0"))
+
+        def resolve_side(label: str):
+            if "11101" in label:
+                return bank
+            if "61011" in label:
+                return expense_acct
+            if "11201" in label:
+                return petty
+            return None
+
+        mock_resolve.side_effect = resolve_side
+        mock_split.return_value = (SimpleNamespace(id=4, code="61011"), None)
+        mock_register.filter.return_value.exists.return_value = False
+        mock_balance.return_value = Decimal("46147.50")
+
+        raw = (FIXTURES / "sample_general_ledger_bank.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "SkyLine Tours_General Ledger_Jan-June.csv")
+        mapping = account_history.suggested_mapping(headers)
+        base_options = {"import_filename": "SkyLine Tours_General Ledger_Jan-June.csv", "create_linked_documents": False}
+
+        preview_bank_only = account_history.preview_rows(
+            rows, headers, mapping, {**base_options, "bank_sections_only": True}
+        )
+        preview_all_sections = account_history.preview_rows(
+            rows, headers, mapping, {**base_options, "bank_sections_only": False}
+        )
+
+        self.assertGreater(preview_all_sections["total_rows"], preview_bank_only["total_rows"])
+        self.assertGreater(preview_bank_only["summary"]["skipped_non_bank_sections"], 0)
+        self.assertEqual(preview_all_sections["summary"]["skipped_non_bank_sections"], 0)
+        self.assertGreater(preview_bank_only["summary"]["parsed_transaction_rows"], 0)
+        self.assertEqual(
+            preview_bank_only["summary"]["parsed_transaction_rows"],
+            preview_all_sections["summary"]["parsed_transaction_rows"],
+        )
+        self.assertGreaterEqual(preview_bank_only["summary"]["beginning_balance_rows"], 1)
 
     def test_load_gl_csv_qb_section_format(self) -> None:
         raw = (FIXTURES / "sample_general_ledger_qb_sections.csv").read_bytes()
@@ -1085,14 +1134,13 @@ class GlLinkedImportTests(SimpleTestCase):
         self.assertEqual(rows[0]["__section_account__"], "11101 Cash on hand EGP")
         self.assertEqual(rows[-1]["__section_account__"], "11102 Cash on hand USD")
 
-    @patch("core.import_services.account_history.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.preview_route")
     @patch("core.import_services.account_history.bank_services.compute_account_balance")
     @patch("core.import_services.account_history.BankRegisterEntry.objects")
     @patch("core.import_services.account_history.resolve_split_account")
     @patch("core.import_services.account_history.resolve_bank_account")
     def test_gl_qb_sections_no_section_header_errors(
-        self, mock_resolve, mock_split, mock_register, mock_balance, mock_preview_route, _mock_dup
+        self, mock_resolve, mock_split, mock_register, mock_balance, mock_preview_route
     ) -> None:
         bank_11101 = SimpleNamespace(
             id=1,
@@ -1787,3 +1835,230 @@ class GlRowSplitResolveTests(SimpleTestCase):
         mock_bank.filter.return_value.first.return_value = account
         resolved, _ = _resolve_row_split({"split_account_id": 12, "split_account_raw": ""})
         self.assertIs(resolved, account)
+
+
+class GlUpsertFingerprintTests(SimpleTestCase):
+    def test_payment_fingerprint_differs_by_customer_name(self) -> None:
+        from core.import_services.gl_transaction_router import build_gl_row_fingerprint
+
+        base = {
+            "bank_code": "11107",
+            "entry_date": "2025-10-01",
+            "tx_type": "Payment",
+            "number": "",
+            "amount": "1500.00",
+            "side": "debit",
+            "memo": "booking",
+            "split_account_raw": "13100 Accounts Receivable  EGP",
+        }
+        key_a = build_gl_row_fingerprint(**base, entry_name="Cash customer EGP:Unit 5")
+        key_b = build_gl_row_fingerprint(**base, entry_name="Cash customer EGP:Unit 6")
+        self.assertNotEqual(key_a, key_b)
+
+    def test_legacy_key_collides_without_name(self) -> None:
+        from core.import_services.gl_transaction_router import (
+            build_gl_row_fingerprint,
+            build_legacy_idempotency_key,
+        )
+
+        legacy = build_legacy_idempotency_key(
+            bank_code="11107",
+            entry_date="2025-10-01",
+            tx_type="Payment",
+            number="",
+            amount="1500.00",
+            side="debit",
+        )
+        full_a = build_gl_row_fingerprint(
+            bank_code="11107",
+            entry_date="2025-10-01",
+            tx_type="Payment",
+            number="",
+            amount="1500.00",
+            side="debit",
+            entry_name="Cash customer EGP:Unit 5",
+            memo="a",
+            split_account_raw="AR",
+        )
+        full_b = build_gl_row_fingerprint(
+            bank_code="11107",
+            entry_date="2025-10-01",
+            tx_type="Payment",
+            number="",
+            amount="1500.00",
+            side="debit",
+            entry_name="Cash customer EGP:Unit 6",
+            memo="b",
+            split_account_raw="AR",
+        )
+        self.assertEqual(legacy, build_legacy_idempotency_key(
+            bank_code="11107",
+            entry_date="2025-10-01",
+            tx_type="Payment",
+            number="",
+            amount="1500.00",
+            side="debit",
+        ))
+        self.assertNotEqual(full_a, full_b)
+        self.assertNotEqual(full_a, legacy)
+
+    @patch("core.import_services.gl_transaction_router.find_gl_import_match")
+    def test_preview_route_update_when_exact_match(self, mock_match) -> None:
+        from core.import_services.gl_transaction_router import GlImportMatch, preview_route
+
+        mock_match.return_value = GlImportMatch(
+            key="QB-GL-test",
+            match_kind="exact",
+            document_type="invoice_payment",
+            document_id=42,
+        )
+        meta = preview_route(
+            {
+                "transaction_type": "Payment",
+                "bank_account_code": "11107",
+                "entry_date": "2025-10-01",
+                "amount": "1500.00",
+                "side": "debit",
+                "num": "",
+                "entry_name": "Cash customer EGP:Unit 5",
+                "memo": "booking",
+            },
+            update_existing=True,
+            skip_duplicates=False,
+        )
+        self.assertEqual(meta["match_action"], "update")
+        self.assertEqual(meta["target_document"], "invoice_payment")
+
+    @patch("core.import_services.account_history.prefetch_gl_import_duplicate_keys", return_value=frozenset())
+    @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history.bank_services")
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    @patch("core.import_services.gl_transaction_router.find_gl_import_match")
+    def test_preview_two_payments_same_amount_both_create(
+        self, mock_find, mock_resolve, mock_register, mock_bank_services, mock_split, _mock_dup, _mock_prefetch
+    ) -> None:
+        mock_find.return_value = None
+        mock_split.return_value = (SimpleNamespace(id=99, code="13100"), None)
+        bank = SimpleNamespace(
+            id=7,
+            code="11107",
+            name="Units Rental Revenues",
+            starting_balance=Decimal("0"),
+            account_type="cash_and_equivalents",
+            receptionist_register=False,
+        )
+        mock_resolve.return_value = bank
+        mock_register.filter.return_value.exists.return_value = False
+        mock_bank_services.compute_account_balance.return_value = Decimal("0")
+
+        rows = [
+            {
+                "__section_account__": "11107 Units Rental Revenues",
+                "Transaction date": "2025-10-01",
+                "Transaction type": "Payment",
+                "Name": "Cash customer EGP:Unit 5",
+                "Memo/Description": "Unit 5 booking",
+                "Split": "13100 Accounts Receivable  EGP",
+                "Amount": "1500.00",
+                "Balance": "1500.00",
+            },
+            {
+                "__section_account__": "11107 Units Rental Revenues",
+                "Transaction date": "2025-10-01",
+                "Transaction type": "Payment",
+                "Name": "Cash customer EGP:Unit 6",
+                "Memo/Description": "Unit 6 booking",
+                "Split": "13100 Accounts Receivable  EGP",
+                "Amount": "1500.00",
+                "Balance": "3000.00",
+            },
+        ]
+        headers = [
+            "Transaction date",
+            "Transaction type",
+            "Name",
+            "Memo/Description",
+            "Split",
+            "Amount",
+            "Balance",
+        ]
+        mapping = account_history.suggested_mapping(headers)
+        mapping["section_account"] = "__section_account__"
+        preview = account_history.preview_rows(
+            rows,
+            headers,
+            mapping,
+            {
+                "import_filename": "SkyLine Tours_General LedgerOctober 2025.csv",
+                "update_coa_balances": False,
+                "update_existing": True,
+                "skip_duplicates": False,
+            },
+        )
+        actions = [row["action"] for row in preview["parsed_rows"]]
+        self.assertEqual(actions, ["create", "create"])
+        self.assertEqual(preview["summary"]["create"], 2)
+
+    @patch("core.import_services.account_history.prefetch_gl_import_duplicate_keys", return_value=frozenset())
+    @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history.bank_services")
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    @patch("core.import_services.gl_transaction_router.find_gl_import_match")
+    def test_beginning_balance_seeds_running_balance(
+        self, mock_find, mock_resolve, mock_register, mock_bank_services, mock_split, _mock_dup, _mock_prefetch
+    ) -> None:
+        mock_find.return_value = None
+        mock_split.return_value = (SimpleNamespace(id=99, code="13100"), None)
+        bank = SimpleNamespace(
+            id=7,
+            code="11107",
+            name="Units Rental Revenues",
+            starting_balance=Decimal("7500000"),
+            account_type="cash_and_equivalents",
+            receptionist_register=False,
+        )
+        mock_resolve.return_value = bank
+        mock_register.filter.return_value.exists.return_value = False
+        mock_bank_services.compute_account_balance.return_value = Decimal("0")
+
+        rows = [
+            {
+                "__section_account__": "11107 Units Rental Revenues",
+                "Transaction date": "",
+                "Transaction type": "Beginning Balance",
+                "Amount": "",
+                "Balance": "1398268.40",
+            },
+            {
+                "__section_account__": "11107 Units Rental Revenues",
+                "Transaction date": "2025-10-01",
+                "Transaction type": "Payment",
+                "Name": "Cash customer EGP:Unit 2",
+                "Memo/Description": "booking",
+                "Split": "13100 Accounts Receivable  EGP",
+                "Amount": "900.00",
+                "Balance": "1399168.40",
+            },
+        ]
+        headers = ["Transaction date", "Transaction type", "Name", "Memo/Description", "Split", "Amount", "Balance"]
+        mapping = account_history.suggested_mapping(headers)
+        mapping["section_account"] = "__section_account__"
+        preview = account_history.preview_rows(
+            rows,
+            headers,
+            mapping,
+            {
+                "import_filename": "SkyLine Tours_General LedgerOctober 2025.csv",
+                "update_coa_balances": False,
+            },
+        )
+        payment_row = preview["parsed_rows"][1]
+        self.assertNotIn(
+            "differs from QuickBooks balance",
+            " ".join(payment_row.get("warnings") or []),
+        )
+        self.assertEqual(payment_row.get("computed_running_balance"), "1399168.40")

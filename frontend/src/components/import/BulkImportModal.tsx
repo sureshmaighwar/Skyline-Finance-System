@@ -7,6 +7,7 @@ import * as XLSX from "xlsx";
 
 import { Button, Modal } from "../ui";
 import { ImportDropzone } from "./ImportDropzone";
+import { GlImportFunnelBanner, GlMirrorSectionsHelp } from "./GlMirrorSectionsHelp";
 import { ImportPreviewTable } from "./ImportPreviewTable";
 import {
   commitImport,
@@ -26,7 +27,7 @@ import {
 import { getApiErrorMessage } from "../../lib/apiErrors";
 
 type Step = "upload" | "map" | "preview" | "results";
-type PreviewRowFilter = "all" | "create" | "already_exists" | "errors";
+type PreviewRowFilter = "all" | "create" | "update" | "already_exists" | "errors";
 
 const TRANSACTION_IMPORT_ENTITIES: ImportEntity[] = [
   "account_history",
@@ -150,6 +151,12 @@ export function BulkImportModal({
       ...prev,
       create_linked_documents: isGl,
       strict_balance_check: isGl && prev.update_coa_balances === true,
+      ...(isGl
+        ? {
+            update_existing: true,
+            skip_duplicates: false,
+          }
+        : {}),
     }));
   }, [entity, file]);
 
@@ -283,6 +290,9 @@ export function BulkImportModal({
     if (previewRowFilter === "create") {
       return allRows.filter((row) => (row.action || "create") === "create");
     }
+    if (previewRowFilter === "update") {
+      return allRows.filter((row) => row.action === "update");
+    }
     if (previewRowFilter === "already_exists") {
       return allRows.filter((row) => row.action === "skip" && row.skip_reason === "already_exists");
     }
@@ -291,14 +301,19 @@ export function BulkImportModal({
 
   const errorRowCount = preview?.error_rows?.length ?? preview?.summary?.error ?? 0;
   const newRowCount = preview?.summary?.create ?? 0;
+  const updateRowCount = preview?.summary?.update ?? 0;
   const alreadyExistsCount = preview?.summary?.already_exists ?? 0;
+  const beginningBalanceCount = preview?.summary?.beginning_balance_rows ?? 0;
   const skipOtherCount = preview?.summary?.skip_other ?? Math.max(0, (preview?.summary?.skip ?? 0) - alreadyExistsCount);
   const glFileRowsLoaded = preview?.summary?.file_rows_loaded ?? 0;
+  const glParsedTransactionRows = preview?.summary?.parsed_transaction_rows ?? 0;
   const glSkippedNonBank = preview?.summary?.skipped_non_bank_sections ?? 0;
+  const glBankSectionsOnly = options.bank_sections_only !== false;
   const recordsOnlyMode =
     options.update_coa_balances !== true || preview?.records_only_mode === true;
   const isGlAccountHistory =
     entity === "account_history" && (preview?.is_general_ledger || isGeneralLedgerFile(file));
+  const showGlSectionHelp = isGlAccountHistory || (entity === "account_history" && isGeneralLedgerFile(file));
   const previewStale =
     step === "preview" &&
     previewOptionsSnapshot !== "" &&
@@ -343,24 +358,35 @@ export function BulkImportModal({
           </span>
         </label>
       ) : null}
-      {entity === "account_history" && (isGeneralLedgerFile(file) || isGlAccountHistory) ? (
+      {showGlSectionHelp ? (
         <>
-          <label className="flex flex-col gap-1 text-sm">
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="flex items-center gap-2">
               <input
                 type="checkbox"
-                checked={options.bank_sections_only !== false}
+                checked={glBankSectionsOnly}
                 onChange={(event) =>
                   setOptions((prev) => ({ ...prev, bank_sections_only: event.target.checked }))
                 }
               />
-              Bank/cash sections only
+              Import bank/cash register sections only (recommended)
             </span>
             <span className="text-xs text-slate-500">
-              ON = import bank/cash register sections only (~half of a full GL file). OFF = all COA sections (may
-              duplicate transactions).
+              QuickBooks lists the same payment twice in the file — bank side + expense/AP side. ON = each payment once.
             </span>
           </label>
+          <div className="sm:col-span-2">
+            <GlMirrorSectionsHelp
+              fileLineCount={rowCount}
+              fileRowsLoaded={glFileRowsLoaded}
+              parsedTransactionRows={glParsedTransactionRows}
+              willImportRows={preview?.total_rows ?? 0}
+              skippedNonBank={glSkippedNonBank}
+              bankSectionsOnly={glBankSectionsOnly}
+              createLinkedDocuments={options.create_linked_documents === true}
+              showCounts={Boolean(preview && (step === "preview" || step === "map"))}
+            />
+          </div>
           <label
             className="flex items-center gap-2 text-sm"
             title={recordsOnlyMode ? "Disabled in records-only mode" : undefined}
@@ -374,6 +400,31 @@ export function BulkImportModal({
               }
             />
             Strict balance check (QB Balance column)
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={options.update_existing !== false}
+                onChange={(event) =>
+                  setOptions((prev) => ({ ...prev, update_existing: event.target.checked }))
+                }
+              />
+              Update exact matches (upsert)
+            </span>
+            <span className="text-xs text-slate-500">
+              ON = re-import updates memo/register text when the full row fingerprint matches; otherwise creates new rows.
+            </span>
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={options.skip_duplicates === true}
+              onChange={(event) =>
+                setOptions((prev) => ({ ...prev, skip_duplicates: event.target.checked }))
+              }
+            />
+            Skip duplicates (legacy — off for GL migration)
           </label>
         </>
       ) : null}
@@ -660,47 +711,53 @@ export function BulkImportModal({
                 </p>
               </div>
             ) : null}
-            {entity === "account_history" && isGlAccountHistory && options.bank_sections_only !== false ? (
-              <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
-                <p className="font-medium">General Ledger row counts</p>
-                <p className="mt-1 text-xs text-sky-900/90">
-                  {rowCount !== null ? (
-                    <>
-                      File contains approximately {rowCount} line(s) after the header (including section labels and
-                      totals).
-                    </>
-                  ) : null}{" "}
-                  {glFileRowsLoaded > 0 ? (
-                    <>
-                      {glFileRowsLoaded} transaction row(s) parsed; {preview?.total_rows ?? 0} bank/cash register row(s)
-                      in preview
-                      {glSkippedNonBank > 0 ? ` (${glSkippedNonBank} non-bank mirror sections skipped)` : ""}.
-                    </>
-                  ) : (
-                    <>
-                      Preview shows {preview?.total_rows ?? 0} bank/cash register transaction(s). Other COA sections are
-                      skipped to avoid duplicate entries.
-                    </>
-                  )}
-                </p>
-              </div>
+            {entity === "account_history" && isGlAccountHistory ? (
+              <GlImportFunnelBanner
+                fileLineCount={rowCount}
+                fileRowsLoaded={glFileRowsLoaded}
+                parsedTransactionRows={glParsedTransactionRows}
+                willImportRows={preview?.total_rows ?? 0}
+                skippedNonBank={glSkippedNonBank}
+                bankSectionsOnly={glBankSectionsOnly}
+                createLinkedDocuments={options.create_linked_documents === true}
+              />
             ) : null}
-            <div className="grid gap-2 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-2 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
               <div className="rounded-md border border-emerald-100 bg-emerald-50/80 px-3 py-2">
                 <p className="text-[10px] font-semibold uppercase text-emerald-700">New transactions</p>
                 <p className="text-lg font-bold text-emerald-900">{summary.create ?? 0}</p>
               </div>
-              <div
-                className="rounded-md border border-amber-100 bg-amber-50/80 px-3 py-2"
-                title="Rows that match a register or linked document from a previous import."
-              >
-                <p className="text-[10px] font-semibold uppercase text-amber-800">Already exists</p>
-                <p className="text-lg font-bold text-amber-950">{summary.already_exists ?? 0}</p>
-              </div>
-              <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
-                <p className="text-[10px] font-semibold uppercase text-slate-500">Skipped (other)</p>
-                <p className="text-lg font-bold text-slate-800">{skipOtherCount}</p>
-              </div>
+              {isGlAccountHistory ? (
+                <div className="rounded-md border border-sky-100 bg-sky-50/80 px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase text-sky-800">Will update</p>
+                  <p className="text-lg font-bold text-sky-950">{summary.update ?? 0}</p>
+                </div>
+              ) : (
+                <div
+                  className="rounded-md border border-amber-100 bg-amber-50/80 px-3 py-2"
+                  title="Rows that match a register or linked document from a previous import."
+                >
+                  <p className="text-[10px] font-semibold uppercase text-amber-800">Already exists</p>
+                  <p className="text-lg font-bold text-amber-950">{summary.already_exists ?? 0}</p>
+                </div>
+              )}
+              {isGlAccountHistory ? (
+                <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">Beginning balance</p>
+                  <p className="text-lg font-bold text-slate-800">{summary.beginning_balance_rows ?? 0}</p>
+                </div>
+              ) : (
+                <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">Skipped (other)</p>
+                  <p className="text-lg font-bold text-slate-800">{skipOtherCount}</p>
+                </div>
+              )}
+              {!isGlAccountHistory ? (
+                <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase text-slate-500">Skipped (other)</p>
+                  <p className="text-lg font-bold text-slate-800">{skipOtherCount}</p>
+                </div>
+              ) : null}
               <div className="rounded-md border border-red-100 bg-red-50/80 px-3 py-2">
                 <p className="text-[10px] font-semibold uppercase text-red-700">Errors</p>
                 <p className="text-lg font-bold text-red-900">{summary.error ?? 0}</p>
@@ -787,7 +844,7 @@ export function BulkImportModal({
                 </ul>
               </div>
             ) : null}
-            {errorRowCount > 0 || newRowCount > 0 || alreadyExistsCount > 0 ? (
+            {errorRowCount > 0 || newRowCount > 0 || updateRowCount > 0 || alreadyExistsCount > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-slate-600">Preview rows:</span>
                 <Button
@@ -806,6 +863,16 @@ export function BulkImportModal({
                     onClick={() => setPreviewRowFilter("create")}
                   >
                     New only ({newRowCount})
+                  </Button>
+                ) : null}
+                {updateRowCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant={previewRowFilter === "update" ? "primary" : "secondary"}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => setPreviewRowFilter("update")}
+                  >
+                    Will update ({updateRowCount})
                   </Button>
                 ) : null}
                 {alreadyExistsCount > 0 ? (
@@ -837,6 +904,8 @@ export function BulkImportModal({
                   ? errorRowCount
                   : previewRowFilter === "create"
                     ? newRowCount
+                    : previewRowFilter === "update"
+                      ? updateRowCount
                     : previewRowFilter === "already_exists"
                       ? alreadyExistsCount
                       : preview.total_rows
@@ -872,6 +941,11 @@ export function BulkImportModal({
                 {(result.journals_created ?? 0) > 0 ? ` Journals: ${result.journals_created}.` : ""}
                 {(result.bill_payments_created ?? 0) > 0 ? ` Bill payments: ${result.bill_payments_created}.` : ""}
               </p>
+              {showGlSectionHelp && !glBankSectionsOnly ? (
+                <p className="mt-2 text-amber-900">
+                  Imported all GL sections — verify Bank Register and module pages for duplicate lines.
+                </p>
+              ) : null}
             </div>
             {result.balance_reconciliation?.length ? (
               <div className="rounded-lg border border-slate-200 p-4 text-sm text-slate-800">

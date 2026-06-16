@@ -15,10 +15,18 @@ from core.expense_services import create_expense
 from core.import_services.account_resolve import resolve_bank_account, resolve_split_account
 from core.import_services.base import normalize_header
 from core.invoice_services import create_invoice_payment, list_open_invoices
-from core.models import BankAccount, BankTransfer, BillPayment, Expense, InvoicePayment, JournalEntry, Supplier
+from core.models import BankAccount, BankRegisterEntry, BankTransfer, BillPayment, Expense, InvoicePayment, JournalEntry, Supplier
 
 BANK_ACCOUNT_TYPES = frozenset({"cash_and_equivalents", "credit_card", "bank"})
 _QB_GL_MEMO_TAG = "[QB:GL:"
+_LINKED_DOC_MODELS = (Expense, JournalEntry, BillPayment, InvoicePayment, BankTransfer)
+_REGISTER_SOURCE_BY_DOC = {
+    "expense": BankRegisterEntry.SOURCE_EXPENSE,
+    "journal_entry": BankRegisterEntry.SOURCE_JOURNAL,
+    "bill_payment": BankRegisterEntry.SOURCE_BILL_PAYMENT,
+    "invoice_payment": BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+    "transfer": BankRegisterEntry.SOURCE_TRANSFER,
+}
 
 
 @dataclass
@@ -27,6 +35,14 @@ class RouteResult:
     document_type: str | None = None
     document_id: int | None = None
     message: str | None = None
+
+
+@dataclass
+class GlImportMatch:
+    key: str
+    match_kind: str
+    document_type: str
+    document_id: int
 
 
 def is_bank_cash_account(account: BankAccount | None) -> bool:
@@ -65,7 +81,72 @@ def effective_gl_options(options: dict[str, Any]) -> dict[str, Any]:
         merged["strict_balance_check"] = True
     if merged.get("bank_sections_only") is None:
         merged["bank_sections_only"] = True
+    if merged.get("update_existing") is None:
+        merged["update_existing"] = True
+    if merged.get("skip_duplicates") is None:
+        merged["skip_duplicates"] = False
     return merged
+
+
+def build_legacy_idempotency_key(
+    *,
+    bank_code: str,
+    entry_date: str,
+    tx_type: str,
+    number: str,
+    amount: str,
+    side: str,
+) -> str:
+    """Legacy weak key (pre full-fingerprint) kept for backward-compatible lookup."""
+    raw = f"{bank_code}|{entry_date}|{tx_type}|{number}|{amount}|{side}"
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", (tx_type or "TX")[:24]).strip("-") or "TX"
+    return f"QB-GL-{bank_code}-{entry_date}-{slug}-{digest}"
+
+
+def build_gl_row_fingerprint(
+    *,
+    bank_code: str,
+    entry_date: str,
+    tx_type: str,
+    number: str,
+    amount: str,
+    side: str,
+    entry_name: str = "",
+    memo: str = "",
+    split_account_raw: str = "",
+) -> str:
+    """Full row identity for GL upsert (includes name, memo, split)."""
+    raw = "|".join(
+        [
+            bank_code,
+            entry_date,
+            tx_type,
+            number,
+            amount,
+            side,
+            (entry_name or "").strip(),
+            (memo or "").strip(),
+            (split_account_raw or "").strip(),
+        ]
+    )
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", (tx_type or "TX")[:24]).strip("-") or "TX"
+    return f"QB-GL-{bank_code}-{entry_date}-{slug}-{digest}"
+
+
+def build_gl_row_fingerprint_from_row(row: dict[str, Any]) -> str:
+    return build_gl_row_fingerprint(
+        bank_code=str(row.get("bank_account_code") or ""),
+        entry_date=str(row.get("entry_date") or ""),
+        tx_type=str(row.get("transaction_type") or ""),
+        number=str(row.get("num") or row.get("number") or ""),
+        amount=str(row.get("amount") or ""),
+        side=str(row.get("side") or ""),
+        entry_name=str(row.get("entry_name") or ""),
+        memo=str(row.get("memo") or ""),
+        split_account_raw=str(row.get("split_account_raw") or row.get("split_account") or ""),
+    )
 
 
 def build_idempotency_key(
@@ -76,11 +157,22 @@ def build_idempotency_key(
     number: str,
     amount: str,
     side: str,
+    entry_name: str = "",
+    memo: str = "",
+    split_account_raw: str = "",
 ) -> str:
-    raw = f"{bank_code}|{entry_date}|{tx_type}|{number}|{amount}|{side}"
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
-    slug = re.sub(r"[^a-zA-Z0-9]+", "-", (tx_type or "TX")[:24]).strip("-") or "TX"
-    return f"QB-GL-{bank_code}-{entry_date}-{slug}-{digest}"
+    """Build full GL fingerprint (alias used by import pipeline)."""
+    return build_gl_row_fingerprint(
+        bank_code=bank_code,
+        entry_date=entry_date,
+        tx_type=tx_type,
+        number=number,
+        amount=amount,
+        side=side,
+        entry_name=entry_name,
+        memo=memo,
+        split_account_raw=split_account_raw,
+    )
 
 
 def qb_gl_memo_marker(key: str) -> str:
@@ -96,6 +188,10 @@ def append_qb_gl_memo(memo: str, key: str) -> str:
     return combined[:5000]
 
 
+def _strip_gl_markers(text: str) -> str:
+    return _GL_MEMO_KEY_PATTERN.sub("", text or "").strip()
+
+
 _GL_MEMO_KEY_PATTERN = re.compile(r"\[QB:GL:([^\]]+)\]")
 
 
@@ -103,7 +199,7 @@ def prefetch_gl_import_duplicate_keys() -> frozenset[str]:
     """Load all QB GL idempotency keys already stored on linked documents (one pass per table)."""
     keys: set[str] = set()
     marker = _QB_GL_MEMO_TAG
-    for model in (Expense, JournalEntry, BillPayment, InvoicePayment, BankTransfer):
+    for model in _LINKED_DOC_MODELS:
         for memo in model.objects.filter(memo__icontains=marker).values_list("memo", flat=True).iterator(chunk_size=500):
             for match in _GL_MEMO_KEY_PATTERN.finditer(memo):
                 keys.add(match.group(1))
@@ -116,17 +212,124 @@ def is_gl_import_duplicate(key: str, *, known_keys: frozenset[str] | set[str] | 
     if known_keys is not None:
         return key in known_keys
     marker = qb_gl_memo_marker(key)
-    if Expense.objects.filter(memo__icontains=marker).exists():
+    for model in _LINKED_DOC_MODELS:
+        if model.objects.filter(memo__icontains=marker).exists():
+            return True
+    return False
+
+
+def _document_type_for_model(model) -> str:
+    return {
+        Expense: "expense",
+        JournalEntry: "journal_entry",
+        BillPayment: "bill_payment",
+        InvoicePayment: "invoice_payment",
+        BankTransfer: "transfer",
+    }[model]
+
+
+def _find_document_by_marker(key: str) -> tuple[str, int, str] | None:
+    marker = qb_gl_memo_marker(key)
+    for model in _LINKED_DOC_MODELS:
+        row = model.objects.filter(memo__icontains=marker).only("id", "memo").first()
+        if row:
+            return _document_type_for_model(model), row.id, row.memo or ""
+    return None
+
+
+def _row_matches_stored_memo(row: dict[str, Any], stored_memo: str) -> bool:
+    """True when CSV row text matches an existing GL-linked document (legacy key disambiguation)."""
+    row_text = " ".join(
+        part
+        for part in (
+            str(row.get("entry_name") or "").strip(),
+            str(row.get("memo") or "").strip(),
+        )
+        if part
+    ).strip()
+    stored_clean = _strip_gl_markers(stored_memo)
+    if not row_text:
         return True
-    if JournalEntry.objects.filter(memo__icontains=marker).exists():
+    if row_text.lower() in stored_clean.lower():
         return True
-    if BillPayment.objects.filter(memo__icontains=marker).exists():
-        return True
-    if InvoicePayment.objects.filter(memo__icontains=marker).exists():
-        return True
-    if BankTransfer.objects.filter(memo__icontains=marker).exists():
+    if stored_clean.lower() in row_text.lower():
         return True
     return False
+
+
+def find_gl_import_match(
+    row: dict[str, Any],
+    *,
+    known_keys: frozenset[str] | set[str] | None = None,
+) -> GlImportMatch | None:
+    """Resolve an existing linked document for upsert, using full fingerprint then legacy key."""
+    full_key = build_gl_row_fingerprint_from_row(row)
+    if is_gl_import_duplicate(full_key, known_keys=known_keys):
+        found = _find_document_by_marker(full_key)
+        if found:
+            doc_type, doc_id, _ = found
+            return GlImportMatch(key=full_key, match_kind="exact", document_type=doc_type, document_id=doc_id)
+
+    legacy_key = build_legacy_idempotency_key(
+        bank_code=str(row.get("bank_account_code") or ""),
+        entry_date=str(row.get("entry_date") or ""),
+        tx_type=str(row.get("transaction_type") or ""),
+        number=str(row.get("num") or row.get("number") or ""),
+        amount=str(row.get("amount") or ""),
+        side=str(row.get("side") or ""),
+    )
+    if legacy_key == full_key or not is_gl_import_duplicate(legacy_key, known_keys=known_keys):
+        return None
+    found = _find_document_by_marker(legacy_key)
+    if not found:
+        return None
+    doc_type, doc_id, stored_memo = found
+    if not _row_matches_stored_memo(row, stored_memo):
+        return None
+    return GlImportMatch(key=legacy_key, match_kind="legacy", document_type=doc_type, document_id=doc_id)
+
+
+def update_gl_import_metadata(row: dict[str, Any], match: GlImportMatch, user) -> RouteResult:
+    """Refresh memo/display fields on an existing linked document without reposting amounts."""
+    full_key = build_gl_row_fingerprint_from_row(row)
+    memo_text = str(row.get("memo") or "")
+    name = str(row.get("entry_name") or "")
+    display_memo = append_qb_gl_memo(memo_text or name, full_key)
+
+    model_map = {
+        "expense": Expense,
+        "journal_entry": JournalEntry,
+        "bill_payment": BillPayment,
+        "invoice_payment": InvoicePayment,
+        "transfer": BankTransfer,
+    }
+    model = model_map.get(match.document_type)
+    if not model:
+        return RouteResult(status="error", message=f"Unknown document type: {match.document_type}")
+
+    doc = model.objects.filter(pk=match.document_id).first()
+    if not doc:
+        return RouteResult(status="error", message="Matched document not found.")
+
+    doc.memo = display_memo[:5000]
+    if hasattr(doc, "updated_by"):
+        doc.updated_by = user
+    doc.save(update_fields=["memo"] + (["updated_by"] if hasattr(doc, "updated_by") else []))
+
+    source_type = _REGISTER_SOURCE_BY_DOC.get(match.document_type)
+    if source_type:
+        register = BankRegisterEntry.objects.filter(source_type=source_type, source_id=doc.id).first()
+        if register:
+            register.memo = (memo_text or name)[:5000]
+            register.entry_name = name[:500]
+            register.save(update_fields=["memo", "entry_name"])
+
+    return RouteResult(
+        status="updated",
+        document_type=match.document_type,
+        document_id=match.document_id,
+        message="Updated existing GL import metadata",
+    )
 
 
 def resolve_supplier(name: str, supplier_col: str) -> Supplier | None:
@@ -143,33 +346,55 @@ def resolve_supplier(name: str, supplier_col: str) -> Supplier | None:
     return None
 
 
-def preview_route(row: dict[str, Any], *, known_keys: frozenset[str] | set[str] | None = None) -> dict[str, Any]:
+def preview_route(
+    row: dict[str, Any],
+    *,
+    known_keys: frozenset[str] | set[str] | None = None,
+    update_existing: bool = True,
+    skip_duplicates: bool = False,
+) -> dict[str, Any]:
     tx_type = str(row.get("transaction_type") or "")
     if is_beginning_balance_type(tx_type):
         return {
             "target_document": "skip",
             "linked_summary": "Beginning Balance (validation only)",
             "idempotency_key": "",
+            "match_action": "skip",
         }
     if is_skippable_tx_type(tx_type):
-        return {"target_document": "skip", "linked_summary": "Skipped footer row", "idempotency_key": ""}
-
-    bank_code = str(row.get("bank_account_code") or "")
-    key = build_idempotency_key(
-        bank_code=bank_code,
-        entry_date=str(row.get("entry_date") or ""),
-        tx_type=tx_type,
-        number=str(row.get("num") or row.get("number") or ""),
-        amount=str(row.get("amount") or ""),
-        side=str(row.get("side") or ""),
-    )
-    if is_gl_import_duplicate(key, known_keys=known_keys):
         return {
             "target_document": "skip",
-            "linked_summary": "Already imported (idempotency)",
-            "idempotency_key": key,
+            "linked_summary": "Skipped footer row",
+            "idempotency_key": "",
+            "match_action": "skip",
         }
 
+    key = build_gl_row_fingerprint_from_row(row)
+    match = find_gl_import_match(row, known_keys=known_keys)
+    if match:
+        if update_existing:
+            route_meta = _route_target_for_type(tx_type)
+            return {
+                **route_meta,
+                "idempotency_key": key,
+                "match_action": "update",
+                "matched_document_id": match.document_id,
+                "linked_summary": f"Will update existing {match.document_type.replace('_', ' ')}",
+            }
+        if skip_duplicates:
+            return {
+                "target_document": "skip",
+                "linked_summary": "Already imported (exact match)",
+                "idempotency_key": key,
+                "match_action": "skip",
+                "skip_reason": "already_exists",
+            }
+
+    route_meta = _route_target_for_type(tx_type)
+    return {**route_meta, "idempotency_key": key, "match_action": "create"}
+
+
+def _route_target_for_type(tx_type: str) -> dict[str, str]:
     norm = normalize_header(tx_type)
     if norm == "expense":
         target, summary = "expense", "Expense → Expenses page + register"
@@ -189,8 +414,7 @@ def preview_route(row: dict[str, Any], *, known_keys: frozenset[str] | set[str] 
         target, summary = "skip", "Bill on cash — use Supplier transactions import"
     else:
         target, summary = "register_only", f"Simple register row for {tx_type}"
-
-    return {"target_document": target, "linked_summary": summary, "idempotency_key": key}
+    return {"target_document": target, "linked_summary": summary}
 
 
 LINKED_DOCUMENT_TARGETS = frozenset(
@@ -225,7 +449,9 @@ def requires_linked_document(tx_type: str, options: dict[str, Any] | None = None
             "amount": "1",
             "side": "debit",
             "num": "",
-        }
+        },
+        update_existing=False,
+        skip_duplicates=False,
     )
     return meta.get("target_document") in LINKED_DOCUMENT_TARGETS
 
@@ -241,16 +467,34 @@ def _resolve_row_split(row: dict[str, Any]) -> tuple[BankAccount | None, str | N
     return resolve_split_account(split_label)
 
 
-def route_gl_row(row: dict[str, Any], user, *, known_keys: frozenset[str] | set[str] | None = None) -> RouteResult:
-    preview_meta = preview_route(row, known_keys=known_keys)
+def route_gl_row(
+    row: dict[str, Any],
+    user,
+    *,
+    known_keys: frozenset[str] | set[str] | None = None,
+    update_existing: bool = True,
+    skip_duplicates: bool = False,
+) -> RouteResult:
+    preview_meta = preview_route(
+        row,
+        known_keys=known_keys,
+        update_existing=update_existing,
+        skip_duplicates=skip_duplicates,
+    )
     target = preview_meta["target_document"]
     key = preview_meta.get("idempotency_key") or ""
+    match_action = preview_meta.get("match_action") or "create"
 
     if target == "skip":
         return RouteResult(status="skipped", document_type=target, message=preview_meta.get("linked_summary"))
 
     if row.get("errors"):
         return RouteResult(status="error", message="; ".join(row["errors"]))
+
+    if match_action == "update":
+        match = find_gl_import_match(row, known_keys=known_keys)
+        if match:
+            return update_gl_import_metadata(row, match, user)
 
     bank_account_id = row.get("bank_account_id")
     bank_account = resolve_bank_account(str(row.get("section_account") or row.get("bank_account_code") or ""))

@@ -85,28 +85,77 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 
    ### General Ledger linked import (recommended for Skyline migration)
 
-   For full QuickBooks migration with documents on **Expenses**, **Bills**, **Journals**, **Transfers**, and **Receive Payment** pages (not register-only rows), export **Reports → General Ledger** CSV files and import via **Import account history (register)** with these preview options (default ON for GL filenames):
+   For full QuickBooks migration with documents on **Expenses**, **Bills**, **Journals**, **Transfers**, and **Receive Payment** pages (not register-only rows), export **Reports → General Ledger** CSV files and import via **Import account history (register)** with these preview options (defaults for GL filenames):
+
+   | Option | Recommended |
+   |--------|-------------|
+   | **Create linked documents** | ON |
+   | **Update Chart of Accounts balances** | OFF (records-only — balances unchanged) |
+   | **Bank/cash sections only** | ON (~half of full GL file; avoids duplicate mirror sections) |
+   | **Update exact matches (upsert)** | ON — exact full-row fingerprint → refresh metadata; otherwise **create** |
+   | **Skip duplicates** | OFF for migration (upsert replaces blind skip) |
+
+   **Seven non-overlapping files (import in this order — do not use combined exports):**
+
+   | Step | File | Period |
+   |------|------|--------|
+   | 1 | `SkyLine Tours_General Ledger_Jan-June.csv` | Jan 1 – Jun 30, **2025** |
+   | 2 | `SkyLine Tours_General Ledger_July-August-2025.csv` | Jul – Aug 2025 |
+   | 3 | `SkyLine Tours_General LedgerSeptember 2025.csv` | Sep 2025 |
+   | 4 | `SkyLine Tours_General LedgerOctober 2025.csv` | Oct 2025 |
+   | 5 | `SkyLine Tours_General LedgerNovember 2025.csv` | Nov 2025 |
+   | 6 | `SkyLine Tours_General LedgerDecember 2025.csv` | Dec 2025 |
+   | 7 | `SkyLine Tours_General Ledger_Jan-June.-2026csv.csv` | Jan 1 – Jun 15, **2026** (largest file — allow 600s API timeout) |
+
+   **Do not import** these if you follow the table above (duplicate date ranges):
+
+   - `SkyLine Tours_General Ledger_September-October-2025.csv`
+   - `SkyLine Tours_General Ledger_November-December-2025.csv`
+   - `SkyLine Tours_General Ledger_July-December.csv`
+
+   **Row counts:** A ~3,000-line GL file shows ~1,600 preview rows — that is **bank/cash sections only**, not data loss. Mirror expense/AP sections are skipped on purpose.
+
+   **Upsert fingerprint:** Each row is identified by bank + date + type + number + amount + side + **customer/name + memo + split**. Payment rows with the same date and amount but different units are **separate** transactions (fixes false “already imported” skips).
+
+   **Urdu:** Pehle COA import karo, phir upar wali 7 files chronological order mein. Har file par **Update COA balances OFF**, **Create linked documents ON**, **Update exact matches ON**. Combined wali files mat use karo.
 
    | Option | Purpose |
    |--------|---------|
-   | **Create linked documents** | Routes Expense / JE / Bill Payment / Payment / Transfer rows to document services; register lines come from those documents (`source_type` + `source_id`) |
-   | **Bank/cash sections only** | Skips AP/AR/expense-only GL sections; keeps imports under 5,000 rows per file |
-   | **Strict balance check** | Each row’s running total must match QuickBooks **Balance** column (±0.01); mismatches are preview **errors** |
+   | **Create linked documents** | Routes Expense / JE / Bill Payment / Payment / Transfer rows to document services; register lines come from those documents |
+   | **Update Chart of Accounts balances** | OFF for migration — register rows use `affects_balance=false` |
+   | **Bank/cash sections only** | Skips AP/AR/expense-only GL mirror sections |
+   | **Strict balance check** | Only when balance posting ON; uses CSV **Beginning Balance** row as running-balance seed |
+   | **Update exact matches (upsert)** | Exact fingerprint match → update memo/register text; no balance change |
 
-  **Import order (2025 → 2026)** — one file at a time; validate **0 balance errors** before the next file:
+   #### Bank/cash sections only — Urdu explainer
 
-   | Step | File | 11101 opening check |
-   |------|------|---------------------|
-   | 4a | `SkyLine Tours_General Ledger_Jan-June.csv` | Opens via JE 13; no Beginning Balance row |
-   | 4b | `SkyLine Tours_General Ledger_July-August-2025.csv` | BB **46,147.50** |
-   | 4c | `SkyLine Tours_General Ledger_September-October-2025.csv` | BB **9,792.91** |
-   | 4d | `SkyLine Tours_General Ledger_November-December-2025.csv` | BB **13,238.02** |
-  | 4e | `SkyLine Tours_General Ledger_July-December.csv` | **Skip** (duplicate of 4b–4d) |
-  | 5 | `SkyLine Tours_General Ledger_Jan-June.-2026csv.csv` (after 2025) | BB **-4,274.06** |
+   QuickBooks **General Ledger** har payment ko file mein **do dafa** likhta hai:
 
-   **Do not use** `SkyLine Tours_General Ledger_July-December.csv` if you already imported steps 4b–4d (duplicate transactions).
+   | Same event | Bank section (11101) | Mirror section (21100 AP) |
+   |------------|----------------------|---------------------------|
+   | Bill Payment Cheque 65, ZNADO, E£8,208 | Cash side | AP side (same cheque) |
 
-   **Before clean re-import on VPS (full wipe — recommended):**
+   **Row funnel (example: July–August 2025 file):**
+
+   | Step | Count | Meaning |
+   |------|-------|---------|
+   | File lines | ~3927 | Headers, section labels, totals included |
+   | Parsed transaction rows | ~3788 | Real dated rows after noise filter |
+   | Will import (bank/cash only ON) | ~2257 | Unique payments — **poori history, kuch miss nahi** |
+   | Mirror sections skipped | ~1531 | Duplicate listing in CSV — not lost data |
+
+   Import wizard checkbox: **Import bank/cash register sections only (recommended)**. Expand **Samajhne ke liye / How it works** for the Cheque 65 example and live funnel counts.
+
+   **Duplicates kahan banengi agar checkbox OFF ho?**
+
+   | # | Skyline location | When |
+   |---|------------------|------|
+   | 1 | **Bank Register** — Chart of Accounts → bank account → Register | Always — same payment do register lines |
+   | 2 | **Expenses / Bills / Bill Payments / Journals / Transfers** | When **Create linked documents** is ON — module pages par bhi double documents |
+
+   **English:** ~2257 bank/cash rows is the complete unique transaction set for migration, not “half the file missing.”
+
+   **Before clean re-import on VPS (full wipe — optional):**
 
    ```bash
    cd /var/www/stayline/skyline-finance
@@ -242,6 +291,8 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | Balance column looks wrong on page 1 | Old sort showed oldest rows first with partial running balance | Register defaults to **newest first**; Balance is computed across all rows; **Ending Balance** banner matches top row |
    | `Bank account not found: 11101 Cash on hand EGP` | Account label not matched (fixed in resolver) | Re-import COA so code `11101` exists; Account History matches `CODE NAME` labels |
 | GL upload ~2500 rows but preview ~1200 | **Bank/cash sections only** ON (default for General Ledger) | Expected: only bank/cash register sections import; expense/AP/AR mirror sections are skipped to avoid duplicates |
+| Most rows show **Skipped** but each row is different | Weak duplicate key (same date+amount Payments without customer name in key) | Fixed: full-row fingerprint + upsert; redeploy and re-preview with **Update exact matches ON**, **Skip duplicates OFF** |
+| Preview **Will update** vs **New** | Exact fingerprint already in DB from prior import | Expected with upsert-on-top migration; metadata refreshes without balance change |
 | Four errors on one row: missing date, amount, bank, type | QuickBooks GL **section header** row (e.g. `11101 Cash on hand EGP,,,`) parsed as data | Fixed: section headers are skipped; redeploy backend and re-preview |
 | Exchange Gain rows fail bank lookup | Section title is `Exchange Gain or Loss-1` but bank is in **Account full name** | Fixed: import uses `Account full name` / `__section_account__` for bank resolution |
 | Commit fails `'int' object has no attribute 'quantize'` on GL Payment import | Historical Payment rows with no open invoices → empty payment lines → `sum([])` returned int | Fixed in `compute_receive_payment_totals`; keep **Update Chart of Accounts balances OFF** for history-only import |
