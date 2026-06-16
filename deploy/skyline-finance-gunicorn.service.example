@@ -14,7 +14,7 @@ EnvironmentFile=/var/www/stayline/skyline-finance/.env
 ExecStart=/var/www/stayline/skyline-finance/.venv/bin/gunicorn \
   --bind 127.0.0.1:8003 \
   --workers 2 \
-  --timeout 120 \
+  --timeout 600 \
   finance_backend.wsgi:application
 Restart=always
 RestartSec=3

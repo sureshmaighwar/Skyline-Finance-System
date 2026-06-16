@@ -286,3 +286,7 @@ Short, sequence-based log of commands used on this codebase.
 [143] `npm test -- --run src/lib/imports.test.ts` ? countQbCsvDataRows excludes GL section headers and Total for rows.
 
 [144] `.venv\Scripts\python.exe manage.py test core.tests.test_invoices.ComputeReceivePaymentTotalsTests core.tests.test_import_services.GlLinkedImportTests.test_route_gl_payment_no_open_invoices -v 2` ? fix GL Payment commit quantize error when no open invoices.
+
+[145] `python manage.py test core.tests.test_import_services.StrictImportCheckboxTests -v 1` ? GL commit skip re-preview when options unchanged + bulk dedup helpers.
+
+[146] `cd frontend && npx tsc --noEmit` ? verify import commit 600s timeout + 504 error message compile.

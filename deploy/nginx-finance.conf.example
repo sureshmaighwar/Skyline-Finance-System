@@ -1,0 +1,49 @@
+# Example nginx site for finance.staylinebooking.com
+# Install: /etc/nginx/sites-available/finance.staylinebooking.com
+# Symlink to sites-enabled, then: sudo nginx -t && sudo systemctl reload nginx
+#
+# Large GL imports (/api/imports/commit/) need longer proxy timeouts than the default 60s.
+
+upstream skyline_finance {
+    server 127.0.0.1:8003;
+    keepalive 8;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name finance.staylinebooking.com;
+
+    # ssl_certificate / ssl_certificate_key — configure on VPS
+
+    client_max_body_size 12m;
+
+    location /static/ {
+        alias /var/www/stayline/skyline-finance/staticfiles/;
+        expires 7d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /api/imports/commit/ {
+        proxy_pass http://skyline_finance;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 600s;
+        proxy_read_timeout 600s;
+    }
+
+    location / {
+        proxy_pass http://skyline_finance;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+    }
+}
