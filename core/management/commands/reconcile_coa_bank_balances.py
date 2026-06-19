@@ -22,7 +22,7 @@ class Command(BaseCommand):
             "--coa-csv",
             type=str,
             default="",
-            help="Optional Account List.csv path — sync starting_balance before freeze.",
+            help="Optional Account List.csv path - sync starting_balance before freeze.",
         )
         parser.add_argument(
             "--confirm",
@@ -34,7 +34,7 @@ class Command(BaseCommand):
         coa_path = (options.get("coa_csv") or "").strip()
         dry_run = not options.get("confirm")
         if dry_run:
-            self.stdout.write(self.style.WARNING("DRY RUN — pass --confirm to freeze historical register rows."))
+            self.stdout.write(self.style.WARNING("DRY RUN - pass --confirm to freeze historical register rows."))
 
         with transaction.atomic():
             if coa_path:
@@ -47,7 +47,7 @@ class Command(BaseCommand):
                     f"missing={coa_result['missing_accounts']}"
                 )
                 for change in coa_result["changes"]:
-                    self.stdout.write(f"  {change['code']} {change['name']}: {change['old']} → {change['new']}")
+                    self.stdout.write(f"  {change['code']} {change['name']}: {change['old']} -> {change['new']}")
 
             preview = preview_reconcile_coa_bank_balances()
             self.stdout.write(

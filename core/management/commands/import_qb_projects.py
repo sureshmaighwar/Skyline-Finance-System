@@ -22,7 +22,7 @@ class Command(BaseCommand):
             type=str,
             default=r"C:\Users\sures\Downloads\Documents\DATA",
             dest="xlsx_dir",
-            help="Directory containing Projects1.xlsx … Projects4.xlsx (or any Projects*.xlsx).",
+            help="Directory containing Projects1.xlsx ... Projects4.xlsx (or any Projects*.xlsx).",
         )
         parser.add_argument(
             "--pattern",
@@ -104,7 +104,7 @@ class Command(BaseCommand):
         if dry_run:
             self.stdout.write(
                 self.style.WARNING(
-                    f"Dry run complete — {totals['rows']} row(s) parsed across {len(files)} file(s). "
+                    f"Dry run complete - {totals['rows']} row(s) parsed across {len(files)} file(s). "
                     "Re-run without --dry-run to apply."
                 )
             )
@@ -112,7 +112,7 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Done — created {totals['created']}, updated {totals['updated']}, "
+                f"Done - created {totals['created']}, updated {totals['updated']}, "
                 f"skipped {totals['skipped']}, errors {totals['errors']} "
                 f"from {totals['rows']} row(s)."
             )

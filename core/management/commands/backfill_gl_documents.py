@@ -147,7 +147,7 @@ class Command(BaseCommand):
         if stats.get("dry_run"):
             self.stdout.write(
                 self.style.WARNING(
-                    f"Dry run — would create {stats.get('bills_pending', 0)} bills and "
+                    f"Dry run - would create {stats.get('bills_pending', 0)} bills and "
                     f"{stats.get('bill_payments_pending', 0)} bill payments. "
                     f"Pass --confirm or --confirm-from-cache {cache_path} to apply."
                 )
@@ -177,7 +177,7 @@ class Command(BaseCommand):
                 for sample in rows[:10]:
                     self.stdout.write(
                         f"    {sample.get('date')} {sample.get('name')} "
-                        f"({sample.get('target')}) — {sample.get('message')}"
+                        f"({sample.get('target')}) - {sample.get('message')}"
                     )
         for sample in stats.get("error_samples") or []:
             self.stdout.write(self.style.ERROR(f"  {sample}"))

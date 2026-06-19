@@ -110,7 +110,7 @@ class Command(BaseCommand):
         if expense_count and open_positive.count() == 0 and coverage["qb_bills"] < 3:
             self.stdout.write(
                 self.style.WARNING(
-                    f"  {expense_count} imported expenses but only {coverage['qb_bills']} bills — "
+                    f"  {expense_count} imported expenses but only {coverage['qb_bills']} bills - "
                     "verify CSV rows are not misclassified as Expense vs Bill."
                 )
             )

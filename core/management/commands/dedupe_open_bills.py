@@ -106,7 +106,7 @@ class Command(BaseCommand):
             diag_after = supplier_open_ap_diagnostic(supplier_name=diagnose_name)
             if diag_after.get("found"):
                 self.stdout.write(
-                    f"After dedupe — {diag_after['supplier_name']}: "
+                    f"After dedupe - {diag_after['supplier_name']}: "
                     f"{diag_after['open_bill_count']} open, "
                     f"total {diag_after['open_balance_total']} {diag_after['currency']}"
                 )

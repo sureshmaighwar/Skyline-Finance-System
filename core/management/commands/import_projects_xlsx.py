@@ -15,7 +15,7 @@ class Command(BaseCommand):
             "--dir",
             type=str,
             default=r"C:\Users\sures\Downloads\Documents\DATA",
-            help="Directory containing Projects1.xlsx … Projects4.xlsx.",
+            help="Directory containing Projects1.xlsx ... Projects4.xlsx.",
         )
         parser.add_argument(
             "--pattern",

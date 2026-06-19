@@ -27,7 +27,7 @@ class Command(BaseCommand):
             "--project-ref",
             type=str,
             default="",
-            help="Optional filter — only backfill one project (e.g. 108 or Unit 108).",
+            help="Optional filter - only backfill one project (e.g. 108 or Unit 108).",
         )
         parser.add_argument(
             "--confirm",
@@ -43,7 +43,7 @@ class Command(BaseCommand):
         dry_run = not options.get("confirm")
         project_ref = (options.get("project_ref") or "").strip()
         if dry_run:
-            self.stdout.write(self.style.WARNING("DRY RUN — pass --confirm to apply project links."))
+            self.stdout.write(self.style.WARNING("DRY RUN - pass --confirm to apply project links."))
         if project_ref:
             self.stdout.write(f"Filtering to project ref/name: {project_ref}")
 
@@ -86,6 +86,6 @@ class Command(BaseCommand):
 
             if dry_run:
                 transaction.set_rollback(True)
-                self.stdout.write(self.style.WARNING("Dry run complete — pass --confirm to apply."))
+                self.stdout.write(self.style.WARNING("Dry run complete - pass --confirm to apply."))
             else:
                 self.stdout.write(self.style.SUCCESS(f"Updated {result['updated_lines']} line(s)."))

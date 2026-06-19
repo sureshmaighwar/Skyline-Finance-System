@@ -161,8 +161,8 @@ def sync_coa_starting_balances(
 
 class Command(BaseCommand):
     help = (
-        "Sync QuickBooks reference balances only: Suppliers.xls open balance → reported_open_balance; "
-        "Account List.csv total balance → starting_balance. Does not modify register/GL postings."
+        "Sync QuickBooks reference balances only: Suppliers.xls open balance -> reported_open_balance; "
+        "Account List.csv total balance -> starting_balance. Does not modify register/GL postings."
     )
 
     def add_arguments(self, parser) -> None:
@@ -192,7 +192,7 @@ class Command(BaseCommand):
 
         dry_run = not options.get("confirm")
         if dry_run:
-            self.stdout.write(self.style.WARNING("DRY RUN — pass --confirm to apply."))
+            self.stdout.write(self.style.WARNING("DRY RUN - pass --confirm to apply."))
 
         with transaction.atomic():
             if suppliers_path:
@@ -202,7 +202,7 @@ class Command(BaseCommand):
                     f"missing={result['missing_suppliers']}"
                 )
                 for change in result["changes"]:
-                    self.stdout.write(f"  {change['display_name']}: {change['old']} → {change['new']}")
+                    self.stdout.write(f"  {change['display_name']}: {change['old']} -> {change['new']}")
 
             if coa_path:
                 result = sync_coa_starting_balances(Path(coa_path), dry_run=dry_run)
@@ -211,7 +211,7 @@ class Command(BaseCommand):
                     f"missing={result['missing_accounts']}"
                 )
                 for change in result["changes"]:
-                    self.stdout.write(f"  {change['code']} {change['name']}: {change['old']} → {change['new']}")
+                    self.stdout.write(f"  {change['code']} {change['name']}: {change['old']} -> {change['new']}")
 
             if dry_run:
                 transaction.set_rollback(True)

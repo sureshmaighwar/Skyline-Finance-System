@@ -70,7 +70,7 @@ cmd_reset() {
   local confirm_flag=()
   if [ "${1:-}" = "--confirm" ]; then
     confirm_flag=(--confirm)
-    log "RESET: will delete QB migration data (suppliers, register, bills, expenses, …)"
+    log "RESET: will delete QB migration data (suppliers, register, bills, expenses, ...)"
   else
     log "Dry-run reset counts (pass --confirm to execute):"
   fi
@@ -94,7 +94,7 @@ cmd_import() {
   log "Step 3/7: import_projects_xlsx"
   run_stayline "$MANAGE" import_projects_xlsx --dir "$QB_DATA_DIR"
 
-  log "Step 4/7: GL pipeline (13 files, skip COA/suppliers — import via UI first)"
+  log "Step 4/7: GL pipeline (13 files, skip COA/suppliers - import via UI first)"
   run_stayline "$MANAGE" reset_and_reimport_gl \
     "${confirm_flag[@]}" \
     --skip-reset \
@@ -122,7 +122,7 @@ cmd_import() {
   if coa=$(coa_csv); then
     run_stayline "$MANAGE" reconcile_coa_bank_balances --confirm --coa-csv "$coa"
   else
-    log "Account List CSV not found — skipping reconcile (add SkyLine Tours_Account List.csv)"
+    log "Account List CSV not found - skipping reconcile (add SkyLine Tours_Account List.csv)"
     run_stayline "$MANAGE" reconcile_coa_bank_balances --confirm
   fi
 
@@ -156,7 +156,7 @@ if p:
     print('sources', dict(Counter(x['source'] for x in r['results'])))
 "
 
-  log "Verify complete — check Suppliers banner in SPA and hard refresh (Ctrl+Shift+R)"
+  log "Verify complete - check Suppliers banner in SPA and hard refresh (Ctrl+Shift+R)"
 }
 
 usage() {

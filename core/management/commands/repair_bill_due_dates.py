@@ -72,7 +72,7 @@ class Command(BaseCommand):
                 open_before += 1
 
         self.stdout.write(f"Bills with due_date == bill_date: {len(candidates)}")
-        self.stdout.write(f"Before — overdue positive bills: {overdue_before}, open (not overdue): {open_before}")
+        self.stdout.write(f"Before - overdue positive bills: {overdue_before}, open (not overdue): {open_before}")
 
         if not confirm:
             self.stdout.write(self.style.WARNING("Pass --confirm to apply updates."))
@@ -103,4 +103,4 @@ class Command(BaseCommand):
                 open_after += 1
 
         self.stdout.write(self.style.SUCCESS(f"Updated {updated} bill due dates."))
-        self.stdout.write(f"After — overdue positive bills: {overdue_after}, open (not overdue): {open_after}")
+        self.stdout.write(f"After - overdue positive bills: {overdue_after}, open (not overdue): {open_after}")

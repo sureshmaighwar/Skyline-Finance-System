@@ -50,7 +50,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.WARNING(
                 "\nIMPORTANT: After --confirm, immediately re-import QuickBooks "
-                "Transaction List by Supplier (Suppliers → Import transactions) with "
+                "Transaction List by Supplier (Suppliers -> Import transactions) with "
                 "Create linked documents ON. Deleting surplus credits alone removes "
                 "vendor history and breaks supplier registers."
             )

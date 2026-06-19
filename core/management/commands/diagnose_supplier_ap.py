@@ -46,7 +46,7 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.WARNING(
                     f"Bills marked PAID but balance_due != 0: {paid_with_balance} "
-                    "(breaks banner overdue/open counts — repair bill status/balance)."
+                    "(breaks banner overdue/open counts - repair bill status/balance)."
                 )
             )
 
@@ -71,7 +71,7 @@ class Command(BaseCommand):
         if qb_bill_count > 0 and positive_bills < qb_bill_count // 2:
             self.stdout.write(
                 self.style.WARNING(
-                    "Many QB-tagged bills exist but few are open — partial import or idempotency collisions "
+                    "Many QB-tagged bills exist but few are open - partial import or idempotency collisions "
                     "may have skipped rows. Re-import Transaction List once (auto-purge on commit) after "
                     "reset_qb_supplier_data --confirm."
                 )
@@ -126,7 +126,7 @@ class Command(BaseCommand):
 
         supplier_rows.sort(key=lambda row: abs(row[2]), reverse=True)
         scope_label = f"matching '{supplier_filter}'" if supplier_filter else "all active suppliers"
-        self.stdout.write(f"\nTop suppliers by |open balance| (EGP) — {scope_label}:")
+        self.stdout.write(f"\nTop suppliers by |open balance| (EGP) - {scope_label}:")
         if not supplier_rows:
             self.stdout.write("  (none with non-zero open balance)")
         for name, balance, egp in supplier_rows[:20]:
@@ -170,13 +170,13 @@ class Command(BaseCommand):
         else:
             self.stdout.write(
                 f"  Filtered supplier open balance sum (EGP): {compare_egp} "
-                "(company banner above is not filtered — compare per-supplier only)."
+                "(company banner above is not filtered - compare per-supplier only)."
             )
 
         if summary.get("import_surplus_warning"):
             self.stdout.write(
                 self.style.WARNING(
-                    "High vendor credit count with zero bills owed — likely import surplus -CR credits.\n"
+                    "High vendor credit count with zero bills owed - likely import surplus -CR credits.\n"
                     "  Preferred fix: reset + import Transaction List BEFORE GL (see DOCS/guides/BULK-IMPORT.md).\n"
                     "  If using repair_import_surplus_credits --confirm, re-import Transaction List immediately after."
                 )
@@ -191,7 +191,7 @@ class Command(BaseCommand):
         elif (positive_bills + negative_bills) < 8 and positive_bills > 0:
             self.stdout.write(
                 self.style.WARNING(
-                    "Open bill count is low vs typical QuickBooks imports — "
+                    "Open bill count is low vs typical QuickBooks imports - "
                     "run reset_qb_supplier_data --confirm then a single Transaction List import."
                 )
             )
@@ -209,7 +209,7 @@ class Command(BaseCommand):
             if qb_bill_count > 20 and open_ratio < 0.1 and not supplier_filter:
                 self.stdout.write(
                     self.style.WARNING(
-                        f"Many QB bills ({qb_bill_count}) but only {positive_bills} open — "
+                        f"Many QB bills ({qb_bill_count}) but only {positive_bills} open - "
                         f"{payment_count} import payment lines exist. "
                         "Run diagnose_supplier_import --supplier-id N for vendors with payment skips."
                     )

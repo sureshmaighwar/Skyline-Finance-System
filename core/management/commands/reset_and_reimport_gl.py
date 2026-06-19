@@ -40,7 +40,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--skip-reset",
             action="store_true",
-            help="Skip reset step (recovery after partial wipe — run COA+suppliers+GL only).",
+            help="Skip reset step (recovery after partial wipe - run COA+suppliers+GL only).",
         )
         parser.add_argument(
             "--skip-coa",
@@ -128,7 +128,7 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.WARNING(
                     "\nDry run only. Pass --confirm to reset and re-import.\n"
-                    "Pipeline: reset → COA → suppliers → projects → 13 GL files → backfill → repair → validate.\n"
+                    "Pipeline: reset -> COA -> suppliers -> projects -> 13 GL files -> backfill -> repair -> validate.\n"
                     "Recovery (already wiped): --confirm --skip-reset --skip-projects\n"
                     "Do NOT import Transaction List CSV when using GL-only migration."
                 )
