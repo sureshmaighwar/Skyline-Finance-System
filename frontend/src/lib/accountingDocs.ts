@@ -379,9 +379,9 @@ export async function exportJournalEntries(format: ExportFormat, params: Record<
 }
 
 export async function fetchCustomers() {
-  return apiData<{ id: number; name: string; projects: { id: number; name: string }[] }[]>(
-    await api.get("/api/customers/"),
-  );
+  return apiData<
+    { id: number; name: string; currency_code?: string | null; projects: { id: number; name: string }[] }[]
+  >(await api.get("/api/customers/"));
 }
 
 export async function fetchBillPaymentTerms() {

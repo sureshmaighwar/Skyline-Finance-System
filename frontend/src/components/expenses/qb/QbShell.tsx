@@ -8,11 +8,13 @@ import { useCloseOnOutsideClick } from "./useCloseOnOutsideClick";
 
 export function QbPageShell({
   title,
+  subtitle,
   actions,
   children,
   className,
 }: {
   title: string;
+  subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -21,7 +23,10 @@ export function QbPageShell({
     <QbOverlayProvider>
       <div className={cnQb("qb-expenses-root -mx-4 -mt-2 px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8", className)}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-normal text-slate-800">{title}</h1>
+          <div>
+            <h1 className="text-2xl font-normal text-slate-800">{title}</h1>
+            {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
+          </div>
           <div className="flex flex-wrap items-center gap-3">{actions}</div>
         </div>
         {children}

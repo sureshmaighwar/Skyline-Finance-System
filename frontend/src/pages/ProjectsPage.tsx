@@ -248,7 +248,7 @@ export default function ProjectsPage() {
         title="Delete project?"
         description={deleteTarget ? `Remove "${deleteTarget.name}"? Linked transactions keep their history.` : ""}
         confirmLabel="Delete"
-        onCancel={() => setDeleteTarget(null)}
+        onClose={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
         loading={deleteMutation.isPending}
       />
