@@ -692,6 +692,13 @@ class Expense(models.Model):
         related_name="expenses_as_payee",
         db_constraint=False,
     )
+    supplier = models.ForeignKey(
+        "Supplier",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expenses",
+    )
     payment_account = models.ForeignKey(
         "BankAccount",
         models.PROTECT,
@@ -767,6 +774,20 @@ class ExpenseLine(models.Model):
     )
     tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     billable = models.BooleanField(default=False)
+    customer = models.ForeignKey(
+        "Customer",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expense_lines",
+    )
+    project = models.ForeignKey(
+        "CustomerProject",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expense_lines",
+    )
     project_room = models.ForeignKey(
         Room,
         models.DO_NOTHING,
@@ -972,6 +993,8 @@ class BankRegisterEntry(models.Model):
         blank=True,
         related_name="register_entries",
     )
+    ref_number = models.CharField(max_length=50, blank=True, default="")
+    qb_extra = models.JSONField(default=dict, blank=True)
     source_type = models.CharField(max_length=20, default=SOURCE_MANUAL, choices=SOURCE_CHOICES)
     source_id = models.PositiveIntegerField(null=True, blank=True)
     affects_balance = models.BooleanField(default=True)
@@ -1050,6 +1073,7 @@ class Supplier(models.Model):
         blank=True,
         related_name="suppliers_default",
     )
+    reported_open_balance = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1114,6 +1138,15 @@ class Customer(models.Model):
 
 
 class CustomerProject(models.Model):
+    STATUS_IN_PROGRESS = "in_progress"
+    STATUS_COMPLETED = "completed"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_IN_PROGRESS, "In progress"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
     customer = models.ForeignKey(Customer, models.CASCADE, related_name="projects")
     name = models.CharField(max_length=255)
     room = models.ForeignKey(
@@ -1124,7 +1157,18 @@ class CustomerProject(models.Model):
         related_name="customer_projects",
         db_constraint=False,
     )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_IN_PROGRESS)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    external_ref = models.CharField(max_length=100, blank=True, default="")
+    budget_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    reported_income = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    reported_costs = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    reported_profit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         managed = True
@@ -1139,6 +1183,15 @@ class JournalEntry(models.Model):
     exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
     memo = models.TextField(blank=True, default="")
     is_posted = models.BooleanField(default=False)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="journal_entries_voided",
+        db_constraint=False,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     created_by = models.ForeignKey(
