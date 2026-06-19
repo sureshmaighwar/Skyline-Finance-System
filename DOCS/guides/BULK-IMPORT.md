@@ -2,6 +2,8 @@
 
 Skyline supports importing QuickBooks exports (CSV, legacy `.xls`, or `.xlsx`) through a shared wizard: **Upload → Map columns → Preview → Confirm**.
 
+**Live VPS migration** (deploy vs import, reset, hybrid UI+CLI order): see [**Live QB migration**](LIVE-QB-MIGRATION.md).
+
 ## API
 
 | Method | Path | Purpose |
@@ -25,6 +27,7 @@ Permissions: authenticated **accounting team or above**.
 | `expenses` | Expenses → **Import** | Expense-style CSV (date, payment account, category, amount) |
 | `bills` | Bills → **Import** | Bill CSV (date, vendor, account, amount) |
 | `transfers` | Transfers → **Import** | Transfer CSV (date, from/to accounts, amount) |
+| `projects` | Projects → **Import** | QuickBooks **Projects** Excel (`Projects1.xlsx` … `Projects4.xlsx`) |
 
 ## Recommended import order
 
@@ -285,7 +288,7 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | Register **Balance** column stays `$0.00` after import | Import used **Update COA balances OFF** (history-only rows) | Re-import with **Update COA balances ON**, or add new manual entries (they update balance) |
 | **Transfer requires bank split account** on import | Split column empty or not a bank/cash COA account | Map Split to the **other bank account** (e.g. `11102 Cash on hand USD`); both accounts must exist in COA |
 | Re-import shows hundreds of **New transactions** | First import was register-only; second import uses **Create linked documents ON** | Preview now marks matching register rows as **Already exists**; align checkbox with first import or reset before switching modes |
-| Transfer rows stay in **Errors** on re-import | Split column not mapped to other bank/cash account | Map Split (e.g. `11101 Cash on hand EGP`); strict mode requires valid bank-to-bank split |
+| Transfer rows stay in **Errors** on re-import | Split column not mapped to other bank/cash account | Map Split (e.g. `11101 Cash on hand EGP`); equity/asset splits auto-route to Journal Entry |
 | Could not locate header row (register CSV) | Blank `Date` header or non-QB columns | Use **Import register** on account page; register-style CSV with Transaction Type + Debit/Credit/Amount is supported |
 | All rows Bank account not found (rawdata CSV) | No Account column; imported from COA page | Open account register → **Import register**, or include account code in filename (`11107 …`) |
 | Balance column looks wrong on page 1 | Old sort showed oldest rows first with partial running balance | Register defaults to **newest first**; Balance is computed across all rows; **Ending Balance** banner matches top row |
@@ -304,9 +307,42 @@ Use this table before uploading. The import wizard detects QuickBooks export typ
 | **400** on preview with `entity=suppliers` and Transaction List CSV | Wrong import type — transaction report uploaded via supplier master import | Use **Import** → **Import transactions (QB report)**, or click **Switch to Supplier transactions** in the mismatch panel |
 | Only one **Import** button on production (no dropdown) | SPA not redeployed after supplier transaction import feature | Run `scripts/vps-deploy.sh` on VPS, then hard refresh (Ctrl+Shift+R) |
 | Banner totals wrong / malformed currency | Mixed-currency rollup or partial opening bills only | On VPS: `sudo -u stayline .venv/bin/python manage.py reset_qb_supplier_data --confirm` (see **Production (Linux VPS)** below), then **Import transactions** from Transaction List by Supplier |
+| Supplier list rows show **$0** but banner shows large EGP total | Bills linked to vendor names that do not match supplier `display_name`, or bills belong to suppliers not on current page | Reconcile via Suppliers banner footnote (sum of supplier open balances vs open bills total). Re-import bills with vendor names matching master `display_name`; bill import now fuzzy-matches suffixes like `Vendor - USD`. |
+| `GET /api/suppliers/{id}/transactions/` returns **404** after deploy | Migration `0027` not applied (`Expense.supplier_id`) or stale Django process | Run `python manage.py migrate` (through `0027` and `0028`), restart gunicorn/runserver, retry |
 | Preview warns opening balance equity account missing | No Opening balance equity chart account | Import COA first; bill still created (split may be blank until equity account exists) |
 
 **Note (English / Urdu):** Account List sirf accounts import karta hai; balances/transactions ke liye Account History **dusre step** mein import karein.
+
+## Post-reset migration playbook (empty DB, COA list only)
+
+Use this after `reset_quickbooks_migration --all --include-suppliers --include-invoices --reset-coa-balances`. **Do not reset again** — import in this order:
+
+| Step | Skyline action | File | ON | OFF |
+|------|----------------|------|----|-----|
+| 0 | Dropdown Setup → Currencies | — | All codes from Account List `Currency` (except EGP) | — |
+| 1 | Chart of Accounts → **Import accounts** | `SkyLine Tours_Account List.csv` | **Import balances**, Update existing | — |
+| 2 | Suppliers → **Import suppliers (master)** | `Suppliers.xls` | Update existing | **Import Open Balance** |
+| 3 | Suppliers → **Import transactions (QB report)** | **Transaction List by Supplier.csv** (export from QB Reports) | **Create linked documents** | — |
+| 4 | Chart of Accounts → **Import account history** | Seven canonical GL files (chronological) | Linked docs, Bank sections only, Update exact matches | **Update COA balances**, Skip duplicates |
+| 5 | Bank **11107** register → **Import register** | `11107 Units Rental Revenues - rawdata.csv` | Create linked documents | Update COA balances (optional) |
+| 6 | Validate | CLI | `validate_coa_import --strict`, `diagnose_supplier_ap` | — |
+
+**Urdu:** Reset ke baad pehle Account List (**balance ON**) → Suppliers (**opening balance OFF**) → **Transaction List (zaroori)** → GL files date order → 11107 register page se rawdata.
+
+**GL files (no duplicates):** Import only the seven non-overlapping period files (`Jan–Jun 2025`, `Jul–Aug 2025`, `Sep`, `Oct`, `Nov`, `Dec`, `Jan–Jun 2026`). Do not also import monthly overlap files for the same dates.
+
+## Register unified columns + metadata capture
+
+Bank register rows now persist QuickBooks GL columns in `ref_number` + `qb_extra` JSON at import time (unit, customer, supplier, project text, product, quantity, rate, tax, etc.). The register **Columns** menu shows a sparse grid like QuickBooks — only fields relevant to each row type are filled.
+
+| Register column | Typical source |
+|-----------------|----------------|
+| No. | GL `Number`, expense ref, bill/payment ref |
+| Supplier / Customer / Unit | GL columns + linked document |
+| Category / Split | Split account or transfer counterparty |
+| Project / Files | `qb_extra` now; full UI later without re-import |
+
+Run migration before import: `python manage.py migrate` (applies `0029_bankregisterentry_qb_metadata`).
 
 ## Chart of Accounts column map
 
@@ -378,7 +414,61 @@ Use this workflow when migrating vendor **bills, bill payments, expenses, and op
 2. Currencies configured in Dropdown Setup (USD, EGP, EUR, …).
 3. Suppliers master imported from `Suppliers.xls` — **uncheck** *Import Open Balance as opening bills* when you will import the Transaction List (avoids duplicate `QB-OPEN-BAL` bills).
 
-### Clean re-import (recommended)
+### Clean re-import from SkyLine QB exports (recommended — QB parity)
+
+**Urdu:** Pehle COA → suppliers (opening balance **band**) → **Transaction List** (supplier ki sari bills/payments/expenses) → phir GL sirf bank register ke liye.
+
+**Full reset (after code deploy):**
+
+```powershell
+cd "E:\Project's\Sky-Line-Tours\Finance-System\Finance"
+python manage.py reset_quickbooks_migration --all --include-suppliers --include-invoices --confirm
+```
+
+**QuickBooks exports required:**
+
+| # | QuickBooks menu | Save as |
+|---|-----------------|---------|
+| 1 | Lists → Chart of Accounts → Export | `SkyLine Tours_Account List.csv` |
+| 2 | Expenses → Suppliers → Export | `Suppliers.xls` |
+| 3 | Reports → **Transaction List by Supplier** → CSV | `SkyLine Tours_Transaction List by Supplier.csv` |
+| 4 | Reports → General Ledger (by period) | All `SkyLine Tours_General Ledger*.csv` |
+| 5 | (Optional) Account 11107 register | `11107 Units Rental Revenues - rawdata.csv` |
+
+**Import order (exact):**
+
+| Step | UI location | File | ON | OFF |
+|------|-------------|------|-----|-----|
+| 0 | Dropdown Setup → Currencies | — | Add EGP, USD, … | — |
+| 1 | Chart of Accounts → Import accounts | Account List.csv | Import balances, Update existing | — |
+| 2 | Suppliers → Import suppliers (master) | Suppliers.xls | Update existing | **Import Open Balance** |
+| 3 | Suppliers → **Import transactions (QB report)** | Transaction List by Supplier.csv | **Create linked documents** | Strict |
+| 4 | Chart of Accounts → Import account history | GL files (chronological) | Linked docs, Bank sections only | **Update COA balances** |
+| 5 | Bank 11107 register → Import register | 11107 rawdata.csv | Linked docs | Update COA |
+
+**GL chronological order:** JAN → FEB → MARCH → April 1-15 → April 16-30 → MAY → JUNE → Jan-June → July-August → September → October → November → December.
+
+Each GL file: Preview → **Errors only** must be 0 → Confirm import.
+
+**Transfer rows:** Equity/asset splits (e.g. `21201 Yaser Ahmed nagib`) import as **Journal Entry**, not errors. Empty Split on register import becomes register-only.
+
+**Post-import validation:**
+
+```powershell
+python manage.py validate_coa_import --csv="c:\Users\sures\Downloads\Documents\DATA\done\SkyLine Tours_Account List.csv" --strict
+python manage.py diagnose_supplier_ap
+python manage.py repair_bill_due_dates --confirm
+```
+
+**Do NOT run** `repair_import_surplus_credits --confirm` unless diagnose still shows hundreds of surplus `-CR` credits **after** steps 1–4 above. If you run repair, **immediately re-import Transaction List (step 3 only)**.
+
+**Parity checks:** Suppliers banner (overdue/open/paid), supplier list balances, vendor hub (Bill + Bill Payment + Expense + Vendor Credit per supplier, e.g. GRAND NILE USD).
+
+**Manual bill create:** category lines use **chart account only** (not expense category id).
+
+**GL Bill rows:** General Ledger `Bill` type creates Bill documents when routed from bank sections.
+
+### Clean re-import (legacy Transaction List path)
 
 Removes prior QuickBooks-imported bills, payments, and tagged expenses. **Does not delete supplier master records.**
 
@@ -425,7 +515,7 @@ Then in the SPA: **Suppliers → Import → Import transactions (QB report)** wi
 | QB type | Skyline record |
 |---------|----------------|
 | Bill | Open bill (paid down by later payments in same file) |
-| Bill Payment (Cheque) | Bill payment (FIFO apply to open bills; surplus → vendor credit) |
+| Bill Payment (Cheque) | Bill payment (FIFO apply to open bills; import skips surplus vendor credit unless enabled) |
 | Supplier Credit / Deposit | Vendor credit bill (negative open balance) |
 | Expense | Expense with memo `[Supplier: …]` |
 | Exchange Gain Or Loss | Skipped (preview warning) |
@@ -433,9 +523,63 @@ Then in the SPA: **Suppliers → Import → Import transactions (QB report)** wi
 ### After import
 
 - Hard refresh the SPA.
-- Suppliers page banner shows **Unpaid / Open bills / Paid** from real bills and payments.
+- Suppliers page **Money Bar** shows QuickBooks-aligned totals:
+  - **Unpaid / overdue** and **Open bills** = positive bill balances only (money you owe).
+  - **Vendor credits** appear separately in the banner footnote (**Unused credits**), not mixed into Open bills.
+  - **Net AP** = sum of per-supplier open balances (bills minus credits), matching each vendor header.
+- Supplier register shows **Showing N in Skyline**; if fewer rows than your QuickBooks export, see **Re-import missing supplier transactions** below.
 - Bills, Pay Bills, and Expenses pages list imported history.
 - Re-import is idempotent (`QB-…` keys skip duplicates).
+
+### Repair import surplus vendor credits (-806M / hundreds of credits)
+
+If the Suppliers banner shows **zero bills owed** but **hundreds of unused credits** and Net AP is a large negative EGP total, imported bill payments likely created **surplus vendor credits** (`QB-…-CR`) when no open bill existed.
+
+1. Diagnose:
+
+```bash
+python manage.py diagnose_supplier_ap
+```
+
+2. Remove eligible surplus credits (dry-run without `--confirm`):
+
+```bash
+python manage.py repair_import_surplus_credits --confirm
+```
+
+3. Re-import **Transaction List by Supplier** with **Create linked documents** ON (default). Bills commit before bill payments on the same date; surplus `-CR` credits are **not** created on import anymore.
+
+4. Verify: banner **Bills owed** and **Net AP** match QuickBooks; footnote row sum equals supplier list open balances (all pages).
+
+Alternative clean slate: `python manage.py reset_qb_supplier_data --confirm`, then re-import suppliers + transaction list.
+
+### Re-import missing supplier transactions
+
+If a vendor register shows far fewer rows than QuickBooks (e.g. 11 vs ~45):
+
+1. Confirm supplier **section headers** in the Transaction List CSV match the supplier **display name** in Skyline (fuzzy match strips suffixes like ` - USD`).
+2. Re-import **Transaction List by Supplier** with **Create linked documents** checked (default ON) so bill payments and expenses are created, not only bills/credits.
+3. Preview **skipped** rows — duplicates are skipped when `QB-…` bill numbers or memos already exist.
+4. For a clean slate (destructive): run `python manage.py reset_qb_supplier_data --confirm`, then re-import suppliers master + transaction list in order.
+
+Commit response includes per-supplier `supplier_stats` (`created`, `skipped`, `skipped_reasons`) to diagnose gaps.
+
+## Document → register balance behavior (posting engine)
+
+| Document | Register rows | Balance impact |
+|----------|---------------|----------------|
+| Journal entry | One row per line (+ optional FX rounding line) | Converts line amounts to each account's native currency |
+| Bill payment | Credit on payment account | Amount in payment currency |
+| Expense | Credit on payment account | Payment account currency |
+| Transfer | Credit from / debit to | Converted per account currency via FX service |
+| GL import (history) | Per checkbox `affects_balance` | OFF = history only; ON = live balance |
+
+After FX fixes, re-post cross-currency journals with dry-run first:
+
+```bash
+python manage.py repost_journal_registers
+python manage.py repost_journal_registers --apply
+```
 
 ## Options (preview confirm step)
 

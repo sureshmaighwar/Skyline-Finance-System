@@ -300,3 +300,159 @@ Short, sequence-based log of commands used on this codebase.
 [150] `$env:DJANGO_SETTINGS_MODULE="finance_backend.settings"; .venv\Scripts\python.exe -m pytest core\tests\test_import_services.py -k "preview_register_scoped_skips_gl_duplicate_prefetch or test_preview_two_payments_same_amount_both_create or test_beginning_balance_seeds_running_balance" -q` ? rerun targeted import tests under Django settings (3 passed).
 
 [151] `cd frontend && npx tsc --noEmit` ? type-check frontend after adding preview import 600s timeout.
+
+[152] `python -m pytest core/tests/test_bank_services.py core/tests/test_fx_services.py core/tests/test_accounting_docs.py -q` ? UX Phase 1 register search, FX conversion, supplier banner tests.
+
+[153] `python manage.py repost_journal_registers` ? dry-run cross-currency JE register re-post after FX fix; add `--apply` when approved.
+
+[154] `python manage.py migrate core 0027` ? add nullable `supplier_id` FK on `core_expense` for supplier-linked expenses.
+
+[155] `python -m pytest core/tests/test_accounting_docs.py core/tests/test_expense_services.py -q` ? supplier dashboard summary, supplier_id validation after UX Phase 2/3.
+
+[156] `python manage.py migrate` ? apply `0027_expense_supplier_fk` + `0028_journal_entry_void_fields`; restart Django after migrate.
+
+[157] `python -m pytest core/tests/test_accounting_docs.py -q` ? supplier FX balance rollup, banner reconciliation, bill exchange-rate EGP totals after Fix Wave.
+
+[158] `python manage.py test core.tests.test_accounting_docs -v 1` ? use this when `pytest` fails with `DJANGO_SETTINGS_MODULE` / `INSTALLED_APPS` (no root pytest.ini); migrations `0027`+`0028` applied via migrate subagent.
+
+[159] `python manage.py test core.tests.test_accounting_docs -v 1` ? supplier banner QB buckets (bills owed vs vendor credits), journal unvoid, import coverage after Supplier Banner AP fix.
+
+[160] `python manage.py diagnose_supplier_ap` / `repair_import_surplus_credits --confirm` ? find/remove import surplus `-CR` vendor credits before Transaction List re-import (Banner Fix v2).
+
+[161] `python manage.py test core.tests.test_accounting_docs -v 1` ? QB parity wave: bill FK serializer, resolve_bill_due_date, GL Bill route, banner tests.
+
+[162] `python manage.py repair_bill_due_dates --confirm` ? recompute due dates from payment terms / Net 30 after GL import (overdue vs open bills split).
+[163] `python -m pytest core/tests/test_import_services.py::TransferPreviewStrictTests -q` ? verify transfer equity split routes to journal entry (not preview error).
+[164] `python -m pytest core/tests/test_import_services.py core/tests/test_accounting_docs.py -q` ? import routing + AP tests after QB parity fixes.
+[165] `python manage.py validate_coa_import --csv="FULL_PATH\SkyLine Tours_Account List.csv" --strict` ? COA balance parity (use full path to CSV, not filename only).
+[166] `python manage.py reset_quickbooks_migration --all --include-suppliers --include-invoices --confirm` ? full wipe before QB parity re-import playbook (BULK-IMPORT.md).
+
+[167] `python manage.py migrate core 0029` ? add `ref_number` + `qb_extra` on `core_bank_register_entry` for GL metadata capture.
+
+[168] `python manage.py test core.tests.test_register_metadata core.tests.test_import_services.TransferPreviewStrictTests -v 1` ? register qb_extra + transfer routing tests after QB parity wave.
+
+[169] `cmd /c "cd /d E:\Project*\Sky-Line-Tours\Finance-System\Finance && .venv\Scripts\python.exe manage.py test core.tests.test_import_services.SupplierTransactionImportFixTests core.tests.test_import_services.SupplierTransactionImportTests -v 2"` ? supplier TL two-pass commit + category/currency fixes (8 tests OK).
+
+[170] `reset_qb_supplier_data --confirm` then SPA Import transactions with `SkyLine Tours_Transaction List by Supplier.csv` (suppliers master required); `diagnose_supplier_ap` for banner parity.
+
+[171] `python manage.py test core.tests.test_import_services.StrictImportCheckboxTests.test_commit_expense_row_creates_expense core.tests.test_import_services.SupplierTransactionImportFixTests -v 1` — supplier TL expense commit NameError fix + import tests.
+
+[172] After deploy: `reset_qb_supplier_data --confirm` → re-import Transaction List (Create linked documents ON) → `diagnose_supplier_ap --supplier Elgaafary` (expect qb_expenses ~36, qb_total ~45).
+
+[173] Supplier banner QB parity: currency-filtered bill payments, 3-segment banner UI, import reset guard — verify with `diagnose_supplier_ap` (full run, no --supplier) vs QuickBooks unpaid/paid counts.
+
+[174] Zero-skip Transaction List import: unique idempotency keys (`__source_row__` + memo), auto-purge QB AP on TL commit (`replace_qb_supplier_ap` default ON). User playbook: `python manage.py reset_qb_supplier_data --confirm` → import suppliers master if needed → single TL import (Create linked ON, COA OFF) → `python manage.py diagnose_supplier_ap` (target: skipped 0, bills_skipped_duplicate 0, payments_skipped_no_bills 0, banner ~EGP 4.65M).
+
+[175] Payment apply AP parity: chronological TL commit per supplier, import_mode currency fallback, `diagnose_supplier_import --supplier-id 570`. Re-import: `reset_qb_supplier_data --confirm` → single TL import → `diagnose_supplier_ap` + hard refresh SPA (`Ctrl+Shift+R`). Targets: `payments_skipped_no_bills` near 0, banner bills owed aligns with QB vendor list.
+
+[176] CSV parity + payment deferral: `python manage.py validate_supplier_csv_ap --csv="...\SkyLine Tours_Transaction List by Supplier.csv"` (pre-import expected AP) → `reset_qb_supplier_data --confirm` → SPA TL import (Create linked ON) → `validate_supplier_csv_ap --csv="..." --compare-db` (exit 0) → `diagnose_supplier_ap` → hard refresh SPA. Targets: `fixable_payment_skips=0`, `payments_deferred_applied` > 0 for Fairmont-style rows, up scale EGP 4,650,000 on supplier list, banner = validator `expected_bills_owed_egp`.
+
+[177] Adjacent-pair deferral fix: deferred payment applies only when `payment.source_row + 1 == bill.source_row` (no FIFO on unrelated bills). Re-import: `reset_qb_supplier_data --confirm` → `validate_supplier_csv_ap --csv="C:\Users\sures\Downloads\Documents\DATA\SkyLine Tours_Transaction List by Supplier.csv"` → SPA TL import → same command with `--compare-db` (use full path, not `...`) → search up scale (EGP 4,650,000) + banner ~4.9M EGP.
+
+[178] GL-only migration (Projects + supplier parity): `python manage.py migrate` → `reset_quickbooks_migration --confirm --all --include-suppliers --reset-coa-balances` → COA Account List → Suppliers master (opening balance OFF) → Projects xlsx import (Projects1–4) → GL files in order (Jan–Jun 2025, Jul–Aug, Sep, Oct, Nov, Dec, Apr 1–15, Apr 16–30 2026) with Create linked ON, Update COA OFF, Import AP sections ON, Skip duplicates OFF → `python manage.py validate_gl_supplier_ap --compare-db` → hard refresh SPA. Do NOT import monthly subset files (JAN/FEB/MARCH/MAY/JUNE) if using combined Jan–Jun. Pass: banner EGP unpaid = 4,650,000, up scale open = 4,650,000.
+
+[179] Post-Import AP Fix v2 (additive, no wipe): `python manage.py migrate core 0031` → `cd frontend && npm run build` → `python manage.py collectstatic --noinput` → preview missing GL docs: `python manage.py backfill_gl_documents --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` → apply: same with `--confirm` → `python manage.py repair_bill_due_dates --confirm` → validate: `python manage.py validate_gl_supplier_ap --compare-db --vendor-only --match-supplier-master --egp-banner --unpaid-xls "C:\Users\sures\Downloads\Documents\DATA\Unpaid Bills.xls" --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` → hard refresh SPA (`Ctrl+Shift+R`). Import Projects1–4.xlsx via Projects page separately. Pass: up scale DB open = EGP 4,650,000; banner matches Unpaid Bills.xls; Bills page shows all open bills; register search `up scale` ~23 rows.
+
+[180] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --csv-dir "C:\Users\sures\Downloads\Documents\DATA"" — GL backfill dry-run preview (Missing candidates / would create counts).
+
+[181] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --csv-dir C:\Users\sures\Downloads\Documents\DATA --limit 5 --confirm" — GL backfill smoke test (5 creates, transaction.atomic per row).
+
+[182] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --csv-dir C:\Users\sures\Downloads\Documents\DATA" — GL backfill full dry-run after smoke test (candidate counts).
+
+[183] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py test core.tests.test_import_services.GlBackfillPathTests -v 2" — unit tests for GL path resolver and atomic backfill confirm.
+
+[184] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py test core.tests.test_import_services.GlBackfillPathTests core.tests.test_import_services.GlBackfillSupplierResolveTests -v 2" — GL backfill 2026 monthly path resolver + up scale supplier resolve tests.
+
+[185] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --csv-dir C:\Users\sures\Downloads\Documents\DATA" — dry-run after 2026 monthly scan fix (expect 13 GL files, higher candidate count).
+
+[186] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --csv-dir C:\Users\sures\Downloads\Documents\DATA --confirm" — apply GL backfill (3-pass bills→payments→deferred retry; skip reason summary on stdout).
+
+[187] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py validate_gl_supplier_ap --compare-db --vendor-only --match-supplier-master --egp-banner --unpaid-xls C:\Users\sures\Downloads\Documents\DATA\Unpaid Bills.xls --csv-dir C:\Users\sures\Downloads\Documents\DATA" — post-backfill AP parity check (target up scale EGP 4,650,000).
+
+[188] Fix: `_MONTHLY_SUBSET_RE` month capture group (IndexError on `match.group(2)` for JAN2026/MARCH.2026csv) — re-run dry-run then `--confirm` after pull.
+
+[189] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py test core.tests.test_import_services.GlBackfillPathTests core.tests.test_import_services.GlBackfillSupplierResolveTests -v 2 --keepdb" — verify MARCH.2026csv load + closed-bill fingerprint re-import fixes.
+
+[190] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --csv-dir C:\Users\sures\Downloads\Documents\DATA --confirm" — re-apply GL backfill after closed-bill fingerprint fix (up scale open AP target ~4.65M EGP).
+
+[191] **Run GL backfill/validate outside Cursor IDE** (Windows Terminal or PowerShell) to avoid IDE OOM on 13 large GL CSVs. Dry-run writes JSONL cache (~684 candidates); full `--confirm` or `--confirm-from-cache` typically 5–15 min.
+
+[192] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --csv-dir C:\Users\sures\Downloads\Documents\DATA" — scan-only dry-run (writes `.gl_backfill_candidates.jsonl` in csv-dir; no full preview in RAM).
+
+[193] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py backfill_gl_documents --confirm-from-cache C:\Users\sures\Downloads\Documents\DATA\.gl_backfill_candidates.jsonl" — apply backfill from prior scan cache (no GL re-scan).
+
+[194] cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py test core.tests.test_import_services.GlBackfillPathTests -v 2 --keepdb" — ap_backfill_scan memory + path resolver tests.
+[195] AP parity fix v3: `python manage.py test core.tests.test_import_services.GlBackfillConfirmFromCacheTests core.tests.test_import_services.GlOpenBillDedupTests -v 2 --keepdb` — confirm-from-cache + open-bill dedup tests.
+
+[196] GL backfill apply (cache, no extra --confirm): `python manage.py backfill_gl_documents --confirm-from-cache "C:\Users\sures\Downloads\Documents\DATA\.gl_backfill_candidates.jsonl"` — applies bills/payments from prior scan JSONL.
+
+[197] Projects xlsx batch: `python manage.py import_projects_xlsx --dir "C:\Users\sures\Downloads\Documents\DATA"` — imports Projects1–4.xlsx into Customer/Project dropdowns.
+
+[198] Post-fix validate: `python manage.py validate_gl_supplier_ap --compare-db --vendor-only --egp-banner --unpaid-xls "C:\Users\sures\Downloads\Documents\DATA\Unpaid Bills.xls" --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` — banner EGP should match Unpaid Bills.xls (~4.65M for up scale).
+
+[199] GL reset dry-run: `python manage.py reset_and_reimport_gl --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` — preview delete counts + 13 resolved GL files (no writes).
+
+[200] Full GL reset + re-import: `python manage.py reset_and_reimport_gl --confirm --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` — reset → projects → 13 GL bulk import → backfill → repair due dates → validate (run in Windows Terminal; not Cursor IDE for OOM).
+
+[201] Keep existing projects after reset: `python manage.py reset_and_reimport_gl --confirm --skip-projects --csv-dir "C:\Users\sures\Downloads\Documents\DATA"`.
+
+[202] Reset wipe only: `python manage.py reset_and_reimport_gl --confirm --reset-only` — same scope as `reset_quickbooks_migration --all --reset-coa-balances`.
+
+[203] Dedup/import tests: `python manage.py test core.tests.test_import_services.SupplierTransactionDedupeDisplayTests core.tests.test_import_services.GlExpenseImportDedupTests core.tests.test_import_services.ResetAndReimportGlCommandTests core.tests.test_import_services.UpscaleBillAfterResetTests -v 2 --keepdb`.
+
+[204] GL re-import performance fix + COA/suppliers pipeline: `python manage.py test core.tests.test_import_services.CreateExpenseImportModeTests core.tests.test_import_services.ResolveProjectFromGlTests core.tests.test_import_services.ResetAndReimportGlCommandTests -v 2 --keepdb` — import_mode stub, project GL matching, skip-reset recovery.
+
+[205] URGENT AP recovery (post bad GL backfill): `cmd /c "subst X: E:\Project's\Sky-Line-Tours\Finance-System\Finance && X:\.venv\Scripts\python.exe manage.py repair_gl_backfill_payments --confirm"` → `restore_open_bills_from_unpaid_xls "C:\Users\sures\Downloads\Documents\DATA\Unpaid Bills.xls" --confirm` → validate banner vs xls.
+
+[206] GL backfill payment-date guard tests: `python manage.py test core.tests.test_import_services.ImportBillPaymentFromQbTests.test_open_bills_for_payment_excludes_future_bill_dates core.tests.test_import_services.GlBackfillPaymentRepairTests -v2 --keepdb`.
+
+[205] **Recovery after interrupted GL import** (DB already wiped, keep 162 projects): `python manage.py reset_and_reimport_gl --confirm --skip-reset --skip-projects --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` — COA balances → suppliers master → GL 13 files → backfill → repair → validate.
+
+[206] **Full clean re-import** (Windows Terminal, not IDE — avoids OOM): `python manage.py reset_and_reimport_gl --confirm --skip-projects --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` — reset → COA → suppliers → GL → backfill → repair → validate.
+
+[207] Dry-run preview new pipeline: `python manage.py reset_and_reimport_gl --csv-dir "C:\Users\sures\Downloads\Documents\DATA"` — shows COA file, suppliers file, 13 GL files, step list.
+
+[208] GL preview perf fix tests: `python manage.py test core.tests.test_import_services.GlLinkedImportTests.test_preview_route_skips_duplicate_without_marker_db_lookup -v 2 --keepdb` — duplicate skip without per-row memo DB lookup.
+
+[209] Migrate project reported balances: `python manage.py migrate core 0032_customer_project_reported_balances`.
+
+[210] Projects xlsx with Income/Cost/Profit: `python manage.py import_projects_xlsx --dir "C:\Users\sures\Downloads\Documents\DATA"` — updates `reported_income`, `reported_costs`, `reported_profit` on existing projects.
+
+[211] **Manual COA + suppliers via UI, then GL only**: `python manage.py reset_and_reimport_gl --confirm --skip-reset --skip-coa --skip-suppliers-import --skip-projects --csv-dir "C:\Users\sures\Downloads\Documents\DATA"`.
+
+[212] **Wipe transactions only** (keep COA balances + suppliers): `python manage.py reset_quickbooks_migration --confirm --all` — no `--reset-coa-balances`, no `--include-suppliers`.
+
+[213] Frontend rebuild after Projects UI: `cd frontend && npm run build && cd .. && python manage.py collectstatic --noinput`.
+
+[214] GL backfill confirm cache-path fix tests: `python manage.py test core.tests.test_import_services.GlBackfillConfirmFromCacheTests.test_confirm_without_cache_path_defaults_to_csv_dir core.tests.test_import_services.GlBackfillConfirmFromCacheTests.test_confirm_zero_candidates_skips_without_assert -v 2 --keepdb --noinput` — confirm=True without cache_path defaults to `.gl_backfill_candidates.jsonl` in csv dir.
+
+[215] **Balance display sync (no GL reset)**: `python manage.py migrate core 0033_supplier_reported_open_balance` → dry-run `python manage.py sync_reference_balances --suppliers-xls "C:\Users\sures\Downloads\Documents\DATA\Suppliers.xls" --coa-csv "C:\Users\sures\Downloads\Documents\DATA\SkyLine Tours_Account List.csv"` → apply with `--confirm`.
+
+[216] Balance/project filter tests: `python manage.py test core.tests.test_accounting_docs.SupplierDisplayOpenBalanceTests core.tests.test_bank_services.SerializeBankAccountListBalanceTests core.tests.test_project_services -v 2 --keepdb`.
+
+[217] **COA bank balance reconcile (freeze history)**: dry-run `python manage.py reconcile_coa_bank_balances` → apply `python manage.py reconcile_coa_bank_balances --confirm` (optional `--coa-csv "...\SkyLine Tours_Account List.csv"` first).
+
+[218] **Project link backfill from GL**: dry-run `python manage.py backfill_project_links --csv-dir "C:\Users\sures\Downloads\Documents\DATA" --project-ref 108` → apply `--confirm`.
+
+[219] Post-fix test suite: `python manage.py test core.tests.test_bank_services.ReconcileCoaBankBalanceTests core.tests.test_bank_services.RegisterSearchFilterTests core.tests.test_project_services -v 2 --keepdb`.
+
+[220] Full balance + project + register fix sequence: `sync_reference_balances --coa-csv ... --confirm` → `reconcile_coa_bank_balances --confirm` → `backfill_project_links --csv-dir ... --confirm` → `cd frontend && npm run build`.
+
+[221] **PowerShell one-liners** (do NOT use `^` — that is CMD only). Example:
+`python manage.py sync_reference_balances --coa-csv "C:\Users\sures\Downloads\Documents\DATA\SkyLine Tours_Account List.csv" --confirm`
+`python manage.py backfill_project_links --csv-dir "C:\Users\sures\Downloads\Documents\DATA" --project-ref 108 --confirm`
+
+[222] **Project transaction parity (Unit 108 ~450)**: `python manage.py backfill_project_links --csv-dir "C:\Users\sures\Downloads\Documents\DATA" --project-ref 108 --confirm` — rebuilds GL index cache + register tags; verify `python manage.py shell -c "from core.project_services import list_project_transactions; print(list_project_transactions(105, limit=500)['count'])"`. Tests: `python manage.py test core.tests.test_project_services -v 2 --keepdb`.
+
+
+[223] cd Finance && .venv\Scripts\python.exe C:\Users\sures\analyze_unit108_gl.py — scan 13 QB GL CSVs for Unit 108 (resolve_project_from_gl); output data/unit108_gl_analysis.json.
+
+[224] **Live deploy (code only)**: push `main` → VPS `bash /var/www/stayline/skyline-finance/scripts/vps-deploy.sh` → browser Ctrl+Shift+R on finance.staylinebooking.com.
+
+[225] **Live QB backup**: `sudo bash /var/www/stayline/skyline-finance/scripts/live-qb-migration.sh backup` — pg_dump to `/home/stayline/backups/`.
+
+[226] **Live QB reset** (partial/wrong import): `export QB_DATA_DIR=/home/stayline/qb-data` → `sudo bash scripts/live-qb-migration.sh reset --confirm`.
+
+[227] **Live QB import** (after UI: Account List + Suppliers master): `sudo bash scripts/live-qb-migration.sh import --confirm` — projects, 13 GL files, backfill, project links, reconcile, validate.
+
+[228] **Live QB verify**: `sudo bash scripts/live-qb-migration.sh verify` — validate_gl_supplier_ap + Unit 108 transaction count. Guide: `DOCS/guides/LIVE-QB-MIGRATION.md`.
