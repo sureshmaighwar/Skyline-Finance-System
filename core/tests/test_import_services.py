@@ -881,7 +881,8 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
     ) -> None:
         mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
         mock_supplier.filter.return_value.first.return_value = None
-        mock_supplier.create.return_value = SimpleNamespace(id=10, currency_id=1)
+        mock_obj = SimpleNamespace(id=10, currency_id=1)
+        mock_supplier.create.return_value = mock_obj
 
         parsed = [
             {
@@ -898,6 +899,7 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
         self.assertEqual(result["opening_bills"], 0)
         mock_bill.create.assert_not_called()
         mock_bill.filter.assert_not_called()
+        self.assertFalse(hasattr(mock_obj, "reported_open_balance"))
 
     @patch("core.import_services.suppliers.BillCategoryLine.objects")
     @patch("core.import_services.suppliers.Bill.objects")

@@ -308,11 +308,13 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             created += 1
 
         ref_balance = parse_decimal(str(row.get("reference_balance") or ""))
-        if ref_balance is not None:
+        balance_sync_only = options.get("balance_sync_only", False) is True
+        # Master-only import (import_balances=False) must not set reported_open_balance;
+        # GL owns AP. Use sync_reference_balances after GL, or import_balances=True in UI.
+        if ref_balance is not None and (import_balances or balance_sync_only):
             supplier_obj.reported_open_balance = _quantize(ref_balance)
             supplier_obj.save(update_fields=["reported_open_balance", "updated_at"])
 
-        balance_sync_only = options.get("balance_sync_only", False) is True
         if import_balances and not balance_sync_only and ref_balance is not None:
             _upsert_opening_balance_bill(supplier_obj, ref_balance, user, import_balances=True)
             opening_bills += 1

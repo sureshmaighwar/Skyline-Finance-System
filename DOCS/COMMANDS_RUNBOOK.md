@@ -456,3 +456,5 @@ Short, sequence-based log of commands used on this codebase.
 [227] **Live QB import** (after UI: Account List + Suppliers master): `sudo bash scripts/live-qb-migration.sh import --confirm` — projects, 13 GL files, backfill, project links, reconcile, validate.
 
 [228] **Live QB verify**: `sudo bash scripts/live-qb-migration.sh verify` — validate_gl_supplier_ap + Unit 108 transaction count. Guide: `DOCS/guides/LIVE-QB-MIGRATION.md`.
+
+[229] **Supplier master import fix**: GL pipeline `import_suppliers_master` no longer sets `reported_open_balance` when `import_balances=False`; partial reset clears stale reported balances. After full GL: `sync_reference_balances --suppliers-xls ... --confirm` optional for list display parity.

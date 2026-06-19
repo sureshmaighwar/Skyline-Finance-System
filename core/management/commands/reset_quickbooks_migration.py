@@ -114,6 +114,11 @@ class Command(BaseCommand):
         )
         supplier_qs = Supplier.objects.all() if delete_all and options["include_suppliers"] else Supplier.objects.none()
         coa_qs = BankAccount.objects.all() if options["reset_coa_balances"] else BankAccount.objects.none()
+        reported_balance_qs = (
+            Supplier.objects.exclude(reported_open_balance__isnull=True)
+            if delete_all and not options["include_suppliers"]
+            else Supplier.objects.none()
+        )
 
         return {
             "bills": bill_qs.count(),
@@ -124,6 +129,7 @@ class Command(BaseCommand):
             "invoices": invoice_qs.count(),
             "invoice_payments": inv_pay_qs.count(),
             "suppliers": supplier_qs.count(),
+            "reported_balances_to_clear": reported_balance_qs.count(),
             "coa_accounts_to_reset": coa_qs.count(),
         }
 
@@ -206,6 +212,11 @@ class Command(BaseCommand):
                     supplier_id__in=supplier_ids
                 ).delete()
             deleted["suppliers"], _ = Supplier.objects.all().delete()
+        elif delete_all:
+            cleared = Supplier.objects.exclude(reported_open_balance__isnull=True).update(
+                reported_open_balance=None
+            )
+            deleted["reported_balances_cleared"] = cleared
 
         if options["reset_coa_balances"]:
             updated = BankAccount.objects.update(starting_balance=Decimal("0"), balance_as_of_date=None)
