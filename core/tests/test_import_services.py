@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from core.import_services import account_history, chart_of_accounts, journal, qb_label_maps, supplier_transactions, suppliers
 from core.import_services.account_resolve import resolve_bank_account
-from core.import_services.base import load_tabular_rows, normalize_header
+from core.import_services.base import load_tabular_rows, normalize_header, resolve_tabular_extension
 from core.import_services.file_detection import (
     EXPORT_CHART_OF_ACCOUNTS,
     analyze_export_match,
@@ -979,6 +980,8 @@ class SupplierTransactionImportTests(SimpleTestCase):
         detected = detect_export_type(headers=headers, file_bytes=raw)
         self.assertEqual(detected, EXPORT_SUPPLIER_TRANSACTIONS)
 
+    @patch("core.import_services.supplier_transactions.is_bank_cash_account", return_value=True)
+    @patch("core.import_services.supplier_transactions.is_cross_import_duplicate", return_value=False)
     @patch("core.import_services.supplier_transactions.Expense.objects")
     @patch("core.import_services.supplier_transactions.BillPayment.objects")
     @patch("core.import_services.supplier_transactions.Bill.objects")
@@ -993,14 +996,24 @@ class SupplierTransactionImportTests(SimpleTestCase):
         mock_bill,
         mock_payment,
         _mock_expense,
+        _mock_cross,
+        _mock_bank_cash,
     ) -> None:
         from core.import_services.supplier_transactions import load_supplier_report_rows
 
         usd = SimpleNamespace(id=2, code="USD")
         egp = SimpleNamespace(id=1, code="EGP")
         mock_currency.filter.return_value.first.side_effect = [usd, usd, usd, egp]
-        mock_supplier.filter.return_value.first.return_value = SimpleNamespace(id=10, currency_id=2)
-        mock_bank.return_value = SimpleNamespace(id=5, code="11102")
+        mock_supplier.filter.return_value.first.return_value = SimpleNamespace(
+            id=10, currency_id=2, currency=usd, default_expense_category_id=None
+        )
+        mock_bank.return_value = SimpleNamespace(
+            id=5,
+            code="11102",
+            currency_id=2,
+            currency=usd,
+            account_type="cash_and_equivalents",
+        )
         mock_bill.filter.return_value.exists.return_value = False
         mock_payment.filter.return_value.exists.return_value = False
         _mock_expense.filter.return_value.exists.return_value = False
@@ -1019,21 +1032,64 @@ class GlLinkedImportTests(SimpleTestCase):
 
         key_a = "QB-GL-11101-2026-01-01-Expense-abc"
         key_b = "QB-GL-11101-2026-01-02-Payment-def"
+        key_closed = "QB-GL-21100-2026-04-20-Bill-closed"
         with patch("core.import_services.gl_transaction_router.Expense.objects") as mock_expense, patch(
             "core.import_services.gl_transaction_router.JournalEntry.objects"
-        ) as mock_journal, patch("core.import_services.gl_transaction_router.BillPayment.objects") as mock_bill, patch(
+        ) as mock_journal, patch("core.import_services.gl_transaction_router.Bill.objects") as mock_bill_model, patch(
+            "core.import_services.gl_transaction_router.BillPayment.objects"
+        ) as mock_bill_payment, patch(
             "core.import_services.gl_transaction_router.InvoicePayment.objects"
         ) as mock_invoice, patch("core.import_services.gl_transaction_router.BankTransfer.objects") as mock_transfer:
-            mock_expense.filter.return_value.values_list.return_value.iterator.return_value = [
-                f"Imported {qb_gl_memo_marker(key_a)}"
+            mock_bill_model.filter.return_value.values_list.return_value.iterator.return_value = [
+                (99, f"Bill {qb_gl_memo_marker(key_closed)}", Decimal("0")),
             ]
-            for mock_model in (mock_journal, mock_bill, mock_invoice, mock_transfer):
+            for mock_model in (mock_journal, mock_invoice, mock_transfer):
                 mock_model.filter.return_value.values_list.return_value.iterator.return_value = [
-                    f"Note {qb_gl_memo_marker(key_b)}"
+                    (1, f"Note {qb_gl_memo_marker(key_b)}"),
                 ]
+            mock_bill_payment.filter.return_value.values_list.return_value.iterator.return_value = [
+                (2, f"QuickBooks import: {key_b}"),
+            ]
+            mock_expense.filter.return_value.values_list.return_value.iterator.return_value = [
+                (3, f"Imported {qb_gl_memo_marker(key_a)}"),
+            ]
             keys = prefetch_gl_import_duplicate_keys()
         self.assertIn(key_a, keys)
         self.assertIn(key_b, keys)
+        self.assertNotIn(key_closed, keys)
+
+    def test_preview_route_skips_duplicate_without_marker_db_lookup(self) -> None:
+        from core.import_services.gl_transaction_router import preview_route
+
+        row = {
+            "transaction_type": "Expense",
+            "bank_account_code": "11101",
+            "entry_date": "2026-01-01",
+            "amount": "100",
+            "side": "debit",
+            "num": "",
+            "entry_name": "Vendor",
+            "memo": "Test",
+        }
+        known_key = "QB-GL-11101-2026-01-01-Expense-dup"
+        with patch(
+            "core.import_services.gl_transaction_router.build_gl_row_fingerprint_from_row",
+            return_value=known_key,
+        ), patch(
+            "core.import_services.gl_transaction_router.find_gl_import_match",
+        ) as mock_match, patch(
+            "core.import_services.gl_transaction_router._find_document_by_marker",
+        ) as mock_marker:
+            meta = preview_route(
+                row,
+                known_keys=frozenset({known_key}),
+                doc_index={known_key: ("expense", 42, f"[QB:GL:{known_key}]")},
+                update_existing=False,
+                skip_duplicates=True,
+            )
+        self.assertEqual(meta["match_action"], "skip")
+        mock_match.assert_not_called()
+        mock_marker.assert_not_called()
 
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.bank_services.compute_account_balance")
@@ -1308,6 +1364,7 @@ class GlLinkedImportTests(SimpleTestCase):
         self.assertEqual(result.status, "created")
         self.assertEqual(result.document_type, "expense")
         mock_create.assert_called_once()
+        self.assertTrue(mock_create.call_args.kwargs.get("import_mode"))
 
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.gl_transaction_router.create_invoice_payment")
@@ -1555,11 +1612,12 @@ class ImportBalancePolicyTests(SimpleTestCase):
         count = finalize_import_balance_policy(watermark=5, freeze=False)
         self.assertEqual(count, 0)
 
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap", return_value={"register_rows": 0, "bills": 0, "bill_payments": 0, "bill_payment_lines": 0, "expenses": 0})
     @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
     @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
     @patch("core.import_services.supplier_transactions.Supplier.objects")
     def test_supplier_commit_freezes_balances_by_default(
-        self, mock_supplier, mock_apply, mock_finalize
+        self, mock_supplier, mock_apply, mock_finalize, _mock_purge
     ) -> None:
         mock_apply.return_value = (100, True)
         mock_finalize.return_value = 2
@@ -1706,12 +1764,14 @@ class StrictImportCheckboxTests(SimpleTestCase):
         self.assertEqual(preview["parsed_rows"][0]["action"], "skip")
         self.assertTrue(any("linked documents" in w.lower() for w in preview["parsed_rows"][0]["warnings"]))
 
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap", return_value={"register_rows": 0, "bills": 0, "bill_payments": 0, "bill_payment_lines": 0, "expenses": 0})
+    @patch("core.import_services.supplier_transactions.apply_vendor_credits_fifo", return_value={"amount_applied": "0", "application_count": 0, "deposit_credits_closed": 0})
     @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
     @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
     @patch("core.import_services.supplier_transactions.import_bill_payment_from_qb")
     @patch("core.import_services.supplier_transactions.Supplier.objects")
     def test_supplier_commit_skips_bill_payment_when_linked_off(
-        self, mock_supplier, mock_pay, mock_apply, mock_finalize
+        self, mock_supplier, mock_pay, mock_apply, mock_finalize, _mock_credits, _mock_purge
     ) -> None:
         mock_apply.return_value = (0, True)
         mock_finalize.return_value = 0
@@ -1736,6 +1796,852 @@ class StrictImportCheckboxTests(SimpleTestCase):
         mock_pay.assert_not_called()
         self.assertEqual(result["skipped"], 1)
         self.assertEqual(result["created"], 0)
+
+    @patch("core.import_services.supplier_transactions.create_expense")
+    @patch("core.import_services.supplier_transactions.Expense.objects")
+    @patch("core.import_services.supplier_transactions._resolve_category_account")
+    @patch("core.import_services.supplier_transactions.Supplier.objects")
+    def test_commit_expense_row_creates_expense(self, mock_supplier, mock_chart, mock_expense, mock_create_expense) -> None:
+        supplier = SimpleNamespace(id=5, default_expense_category_id=None)
+        mock_supplier.filter.return_value.first.return_value = supplier
+        mock_chart.return_value = SimpleNamespace(id=99)
+        mock_expense.filter.return_value.exists.return_value = False
+
+        row = {
+            "supplier_id": 5,
+            "supplier_name": "Elgaafary Fly Travel",
+            "idempotency_key": "QB-TEST-EXP",
+            "txn_date": "2026-01-15",
+            "amount": "-11500",
+            "payment_account_id": 2,
+            "currency_id": 1,
+            "memo": "Flight tickets",
+        }
+        ok, reason = supplier_transactions._commit_expense_row(row, SimpleNamespace(id=1))
+        self.assertTrue(ok, reason)
+        self.assertEqual(reason, "")
+        mock_create_expense.assert_called_once()
+        payload = mock_create_expense.call_args[0][0]
+        self.assertEqual(payload["supplier_id"], 5)
+        self.assertIn("[QB:QB-TEST-EXP]", payload["memo"])
+
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap", return_value={"register_rows": 0, "bills": 0, "bill_payments": 0, "bill_payment_lines": 0, "expenses": 0})
+    @patch("core.import_services.supplier_transactions.apply_vendor_credits_fifo", return_value={"amount_applied": "0", "application_count": 0, "deposit_credits_closed": 0})
+    @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.create_expense")
+    @patch("core.import_services.supplier_transactions.Expense.objects")
+    @patch("core.import_services.supplier_transactions._resolve_category_account")
+    @patch("core.import_services.supplier_transactions.Supplier.objects")
+    def test_supplier_commit_creates_expense_when_linked_on(
+        self,
+        mock_supplier,
+        mock_chart,
+        mock_expense,
+        mock_create_expense,
+        mock_apply,
+        mock_finalize,
+        _mock_credits,
+        _mock_purge,
+    ) -> None:
+        mock_apply.return_value = (0, True)
+        mock_finalize.return_value = 0
+        supplier = SimpleNamespace(id=5, default_expense_category_id=None)
+        mock_supplier.filter.return_value.first.return_value = supplier
+        mock_chart.return_value = SimpleNamespace(id=99)
+        mock_expense.filter.return_value.exists.return_value = False
+
+        commit_fn = getattr(supplier_transactions.commit_rows, "__wrapped__", supplier_transactions.commit_rows)
+        result = commit_fn(
+            [
+                {
+                    "action": "create",
+                    "tx_type": "expense",
+                    "supplier_id": 5,
+                    "supplier_name": "Elgaafary Fly Travel",
+                    "txn_date": "2026-01-15",
+                    "amount": "-11500",
+                    "payment_account_id": 2,
+                    "currency_id": 1,
+                    "memo": "Flight tickets",
+                    "idempotency_key": "QB-TEST-EXP",
+                }
+            ],
+            {"create_linked_documents": True},
+            user=SimpleNamespace(id=1),
+        )
+        mock_create_expense.assert_called_once()
+        self.assertEqual(result["expenses"], 1)
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(result["errors"], 0)
+
+
+class SupplierTransactionImportFixTests(SimpleTestCase):
+    def test_normalize_amount_for_tx_type(self) -> None:
+        self.assertEqual(supplier_transactions.normalize_amount_for_tx_type("bill", Decimal("-100")), Decimal("100"))
+        self.assertEqual(
+            supplier_transactions.normalize_amount_for_tx_type("bill_payment", Decimal("-100")), Decimal("100")
+        )
+        self.assertEqual(
+            supplier_transactions.normalize_amount_for_tx_type("supplier_credit", Decimal("50")), Decimal("-50")
+        )
+
+    def test_pass_groups_separate_bill_and_payment_phases(self) -> None:
+        bill_row = {"supplier_name": "A", "txn_date": "2026-01-15", "tx_type": "bill", "number": "99"}
+        pay_row = {"supplier_name": "A", "txn_date": "2026-01-10", "tx_type": "bill_payment", "number": "1"}
+        self.assertIn("bill", supplier_transactions._PASS1_TX_TYPES)
+        self.assertIn("bill_payment", supplier_transactions._PASS2_TX_TYPES)
+        self.assertNotIn("bill_payment", supplier_transactions._PASS1_TX_TYPES)
+
+    @patch("core.import_services.supplier_transactions.resolve_split_account")
+    @patch("core.models.BankAccount.objects")
+    def test_resolve_category_account_avoids_opening_balance(self, mock_ba, mock_resolve) -> None:
+        opening = SimpleNamespace(id=1, name="Opening Balance Equity", code="30000")
+        expense = SimpleNamespace(id=2, name="Purchases", code="5100")
+        mock_resolve.side_effect = [
+            (opening, None),
+            (expense, None),
+        ]
+        supplier = SimpleNamespace(default_expense_category_id=None)
+        account = supplier_transactions._resolve_category_account(supplier)
+        self.assertEqual(account.code, "5100")
+
+    def test_resolve_row_currency_uses_supplier_for_plain_ap(self) -> None:
+        supplier = SimpleNamespace(currency_id=1, currency=SimpleNamespace(code="USD"))
+        code = supplier_transactions._resolve_row_currency_code(
+            supplier,
+            "bill",
+            "21100 Accounts Payable (A/P)",
+            None,
+        )
+        self.assertEqual(code, "USD")
+
+    @patch("core.accounting_docs_services.create_vendor_credit_bill")
+    @patch("core.accounting_docs_services.create_bill_payment")
+    @patch("core.accounting_docs_services.BillPayment.objects")
+    @patch("core.accounting_docs_services.Bill.objects")
+    def test_import_bill_payment_skips_surplus_credit_when_disabled(
+        self, mock_bill, mock_payment, mock_create_pay, mock_create_credit
+    ) -> None:
+        from core.accounting_docs_services import import_bill_payment_from_qb
+
+        supplier = SimpleNamespace(id=1)
+        mock_payment.filter.return_value.exists.return_value = False
+        open_qs = Mock()
+        open_qs.order_by.return_value.select_for_update.return_value = []
+        mock_bill.filter.return_value = open_qs
+        mock_bill.objects.filter.return_value.exists.return_value = False
+
+        result = import_bill_payment_from_qb(
+            supplier=supplier,
+            payment_date=date(2026, 1, 15),
+            signed_amount=Decimal("-500"),
+            payment_account_id=2,
+            currency_id=1,
+            bill_no="1",
+            memo="test",
+            idempotency_key="QB-TEST-PAY",
+            user=SimpleNamespace(id=1),
+            allow_surplus_vendor_credit=False,
+        )
+        self.assertFalse(result["payment_created"])
+        self.assertEqual(result["reason"], "no_open_bills")
+        mock_create_credit.assert_not_called()
+        mock_create_pay.assert_not_called()
+
+    @patch("core.accounting_docs_services.create_bill_payment")
+    @patch("core.accounting_docs_services.BillPayment.objects")
+    @patch("core.accounting_docs_services._resolve_open_bill_for_payment", return_value=None)
+    @patch("core.accounting_docs_services.Bill.objects")
+    def test_import_bill_payment_allocates_same_currency_only(
+        self, mock_bill, _mock_target, mock_payment, mock_create_pay
+    ) -> None:
+        from core.accounting_docs_services import import_bill_payment_from_qb
+
+        supplier = SimpleNamespace(id=1)
+        egp_bill = SimpleNamespace(id=5, balance_due=Decimal("200"), currency_id=1)
+        mock_payment.filter.return_value.exists.return_value = False
+        open_qs = Mock()
+        open_qs.order_by.return_value.select_for_update.return_value = [egp_bill]
+        mock_bill.filter.return_value = open_qs
+        mock_create_pay.return_value = {"id": 99}
+
+        result = import_bill_payment_from_qb(
+            supplier=supplier,
+            payment_date=date(2026, 1, 15),
+            signed_amount=Decimal("-200"),
+            payment_account_id=2,
+            currency_id=1,
+            bill_no="",
+            memo="test",
+            idempotency_key="QB-TEST-PAY-EGP",
+            user=SimpleNamespace(id=1),
+            allow_surplus_vendor_credit=False,
+        )
+        self.assertTrue(result["payment_created"])
+        mock_create_pay.assert_called_once()
+        call_lines = mock_create_pay.call_args[0][0]["lines"]
+        self.assertEqual(call_lines[0]["bill_id"], 5)
+
+
+class ZeroSkipSupplierImportTests(SimpleTestCase):
+    def test_idempotency_keys_unique_for_same_date_amount_blank_number(self) -> None:
+        txn_date = date(2026, 1, 15)
+        amount = Decimal("1000.00")
+        key_one = supplier_transactions._idempotency_key(
+            "Sample Vendor",
+            "bill",
+            "",
+            txn_date,
+            amount,
+            source_row=1,
+            memo="Bill A",
+        )
+        key_two = supplier_transactions._idempotency_key(
+            "Sample Vendor",
+            "bill",
+            "",
+            txn_date,
+            amount,
+            source_row=2,
+            memo="Bill B",
+        )
+        self.assertNotEqual(key_one, key_two)
+
+    def test_load_supplier_report_rows_assigns_source_row(self) -> None:
+        csv_text = supplier_transactions.template_csv()
+        _headers, rows = supplier_transactions.load_supplier_report_rows(csv_text.encode("utf-8"))
+        self.assertGreaterEqual(len(rows), 2)
+        self.assertEqual(rows[0]["__source_row__"], "1")
+        self.assertEqual(rows[1]["__source_row__"], "2")
+
+    @patch("core.import_services.supplier_transactions._parse_row")
+    def test_preview_requires_clean_reset_only_for_db_duplicates(self, mock_parse) -> None:
+        mock_parse.side_effect = [
+            {
+                "action": "create",
+                "tx_type": "bill_payment",
+                "transaction_type": "Bill Payment (Cheque)",
+                "warnings": ["No open bills in database yet — payment will apply after bills from this import are created."],
+                "errors": [],
+                "skip_reason": None,
+            },
+            {
+                "action": "skip",
+                "tx_type": "bill",
+                "transaction_type": "Bill",
+                "warnings": ["Already in database (duplicate idempotency key)."],
+                "errors": [],
+                "skip_reason": "already_exists",
+            },
+        ]
+        preview = supplier_transactions.preview_rows(
+            [{"row": "1"}, {"row": "2"}],
+            ["Date"],
+            {},
+            {"create_linked_documents": True},
+        )
+        health = preview["supplier_import_health"]
+        self.assertEqual(health["duplicate_row_count"], 1)
+        self.assertEqual(health["payment_at_risk_count"], 1)
+        self.assertTrue(health["requires_clean_reset"])
+        self.assertIn("will apply after bills", health["payment_at_risk_note"])
+
+    @patch("core.import_services.supplier_transactions._parse_row")
+    def test_preview_payment_at_risk_does_not_require_reset(self, mock_parse) -> None:
+        mock_parse.return_value = {
+            "action": "create",
+            "tx_type": "bill_payment",
+            "transaction_type": "Bill Payment (Cheque)",
+            "warnings": ["No open bills in database yet — payment will apply after bills from this import are created."],
+            "errors": [],
+            "skip_reason": None,
+        }
+        preview = supplier_transactions.preview_rows(
+            [{"row": "1"}],
+            ["Date"],
+            {},
+            {"create_linked_documents": True},
+        )
+        health = preview["supplier_import_health"]
+        self.assertEqual(health["duplicate_row_count"], 0)
+        self.assertFalse(health["requires_clean_reset"])
+
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap")
+    @patch("core.import_services.supplier_transactions.apply_vendor_credits_fifo", return_value={"amount_applied": "0", "application_count": 0, "deposit_credits_closed": 0})
+    @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
+    def test_commit_auto_purges_qb_ap_by_default(
+        self, mock_apply, mock_finalize, _mock_credits, mock_purge
+    ) -> None:
+        mock_apply.return_value = (0, True)
+        mock_finalize.return_value = 0
+        mock_purge.return_value = {
+            "register_rows": 1,
+            "bills": 2,
+            "bill_payments": 3,
+            "bill_payment_lines": 4,
+            "expenses": 5,
+        }
+        commit_fn = getattr(supplier_transactions.commit_rows, "__wrapped__", supplier_transactions.commit_rows)
+        result = commit_fn([], {}, user=SimpleNamespace(id=1))
+        mock_purge.assert_called_once()
+        self.assertEqual(result["commit_stats"]["purged_bills"], 2)
+        self.assertEqual(result["commit_stats"]["purged_bill_payments"], 3)
+        self.assertEqual(result["commit_stats"]["purged_expenses"], 5)
+
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap", return_value={"register_rows": 0, "bills": 0, "bill_payments": 0, "bill_payment_lines": 0, "expenses": 0})
+    @patch("core.import_services.supplier_transactions.apply_vendor_credits_fifo", return_value={"amount_applied": "0", "application_count": 0, "deposit_credits_closed": 0})
+    @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.create_bill")
+    @patch("core.import_services.supplier_transactions.Bill.objects")
+    @patch("core.import_services.supplier_transactions._resolve_category_account")
+    @patch("core.import_services.supplier_transactions.Supplier.objects")
+    def test_commit_creates_distinct_bills_for_colliding_rows(
+        self,
+        mock_supplier,
+        mock_chart,
+        mock_bill,
+        mock_create_bill,
+        mock_apply,
+        mock_finalize,
+        _mock_credits,
+        _mock_purge,
+    ) -> None:
+        mock_apply.return_value = (0, True)
+        mock_finalize.return_value = 0
+        supplier = SimpleNamespace(id=550, default_expense_category_id=None, payment_term_id=None)
+        mock_supplier.filter.return_value.first.return_value = supplier
+        mock_supplier.get.return_value = supplier
+        mock_chart.return_value = SimpleNamespace(id=99)
+        mock_bill.filter.return_value.exists.return_value = False
+        txn_date = date(2026, 1, 15)
+        amount = Decimal("1000.00")
+        rows = [
+            {
+                "action": "create",
+                "tx_type": "bill",
+                "supplier_id": 550,
+                "supplier_name": "Sample Vendor",
+                "txn_date": txn_date.isoformat(),
+                "amount": str(amount),
+                "currency_id": 1,
+                "source_row": 1,
+                "memo": "Bill A",
+                "idempotency_key": supplier_transactions._idempotency_key(
+                    "Sample Vendor", "bill", "", txn_date, amount, source_row=1, memo="Bill A"
+                ),
+            },
+            {
+                "action": "create",
+                "tx_type": "bill",
+                "supplier_id": 550,
+                "supplier_name": "Sample Vendor",
+                "txn_date": txn_date.isoformat(),
+                "amount": str(amount),
+                "currency_id": 1,
+                "source_row": 2,
+                "memo": "Bill B",
+                "idempotency_key": supplier_transactions._idempotency_key(
+                    "Sample Vendor", "bill", "", txn_date, amount, source_row=2, memo="Bill B"
+                ),
+            },
+        ]
+        commit_fn = getattr(supplier_transactions.commit_rows, "__wrapped__", supplier_transactions.commit_rows)
+        result = commit_fn(rows, {"create_linked_documents": True}, user=SimpleNamespace(id=1))
+        self.assertEqual(result["bills"], 2)
+        self.assertEqual(result["created"], 2)
+        self.assertEqual(result["commit_stats"]["bills_skipped_duplicate"], 0)
+        self.assertEqual(mock_create_bill.call_count, 2)
+
+
+class PaymentApplyImportTests(SimpleTestCase):
+    @patch("core.import_services.supplier_transactions._already_imported", return_value=False)
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap", return_value={"register_rows": 0, "bills": 0, "bill_payments": 0, "bill_payment_lines": 0, "expenses": 0})
+    @patch("core.import_services.supplier_transactions.apply_vendor_credits_fifo", return_value={"amount_applied": "0", "application_count": 0, "deposit_credits_closed": 0})
+    @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.import_bill_payment_from_qb")
+    @patch("core.import_services.supplier_transactions._commit_bill_row", return_value=1001)
+    @patch("core.import_services.supplier_transactions.Supplier.objects")
+    def test_chronological_commit_applies_payment_after_bill_in_csv_order(
+        self,
+        mock_supplier,
+        mock_bill,
+        mock_pay,
+        mock_apply,
+        mock_finalize,
+        _mock_credits,
+        _mock_purge,
+        _mock_already,
+    ) -> None:
+        mock_apply.return_value = (0, True)
+        mock_finalize.return_value = 0
+        supplier = SimpleNamespace(id=1, display_name="Vendor A")
+        mock_supplier.filter.return_value.first.return_value = supplier
+        mock_pay.return_value = {"payment_created": True}
+
+        rows = [
+            {
+                "action": "create",
+                "tx_type": "bill",
+                "supplier_id": 1,
+                "supplier_name": "Vendor A",
+                "source_row": 1,
+                "txn_date": "2026-01-10",
+                "amount": "1000",
+                "currency_id": 1,
+            },
+            {
+                "action": "create",
+                "tx_type": "bill_payment",
+                "supplier_id": 1,
+                "supplier_name": "Vendor A",
+                "source_row": 2,
+                "txn_date": "2026-01-15",
+                "amount": "-1000",
+                "currency_id": 1,
+                "payment_account_id": 2,
+                "idempotency_key": "QB-PAY-1",
+            },
+        ]
+        commit_fn = getattr(supplier_transactions.commit_rows, "__wrapped__", supplier_transactions.commit_rows)
+        result = commit_fn(rows, {"create_linked_documents": True}, user=SimpleNamespace(id=1))
+
+        self.assertEqual(result["bills"], 1)
+        self.assertEqual(result["bill_payments"], 1)
+        mock_bill.assert_called_once()
+        mock_pay.assert_called_once()
+        pay_kwargs = mock_pay.call_args.kwargs
+        self.assertTrue(pay_kwargs.get("import_mode"))
+
+    @patch("core.import_services.supplier_transactions._already_imported", return_value=False)
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap", return_value={"register_rows": 0, "bills": 0, "bill_payments": 0, "bill_payment_lines": 0, "expenses": 0})
+    @patch("core.import_services.supplier_transactions.apply_vendor_credits_fifo", return_value={"amount_applied": "0", "application_count": 0, "deposit_credits_closed": 0})
+    @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.import_bill_payment_from_qb")
+    @patch("core.import_services.supplier_transactions.Supplier.objects")
+    @patch("core.models.Currency.objects")
+    def test_unapplied_payments_tracked_when_no_open_bills(
+        self,
+        mock_currency,
+        mock_supplier,
+        mock_pay,
+        mock_apply,
+        mock_finalize,
+        _mock_credits,
+        _mock_purge,
+        _mock_already,
+    ) -> None:
+        mock_apply.return_value = (0, True)
+        mock_finalize.return_value = 0
+        supplier = SimpleNamespace(id=570, display_name="Heavy Pay Vendor")
+        mock_supplier.filter.return_value.first.return_value = supplier
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(code="USD")
+        mock_pay.return_value = {
+            "payment_created": False,
+            "reason": "no_open_bills",
+            "surplus_skipped": "749000.00",
+            "deferred": True,
+        }
+
+        commit_fn = getattr(supplier_transactions.commit_rows, "__wrapped__", supplier_transactions.commit_rows)
+        result = commit_fn(
+            [
+                {
+                    "action": "create",
+                    "tx_type": "bill_payment",
+                    "supplier_id": 570,
+                    "supplier_name": "Heavy Pay Vendor",
+                    "source_row": 99,
+                    "txn_date": "2026-01-20",
+                    "amount": "-749000",
+                    "currency_id": 2,
+                    "payment_account_id": 3,
+                    "idempotency_key": "QB-PAY-570",
+                }
+            ],
+            {"create_linked_documents": True},
+            user=SimpleNamespace(id=1),
+        )
+
+        self.assertEqual(result["commit_stats"]["payments_skipped_no_bills"], 0)
+        self.assertEqual(result["commit_stats"]["fixable_payment_skips"], 0)
+        self.assertEqual(len(result["commit_stats"]["unapplied_payments"]), 1)
+        self.assertEqual(result["commit_stats"]["unapplied_payments"][0]["amount"], "749000.00")
+        self.assertTrue(result["commit_stats"]["unapplied_payments"][0].get("orphan"))
+
+    @patch("core.import_services.account_resolve.resolve_bank_in_supplier_currency")
+    @patch("core.accounting_docs_services._open_bills_for_payment")
+    @patch("core.accounting_docs_services.create_bill_payment")
+    @patch("core.accounting_docs_services.BillPayment.objects")
+    @patch("core.accounting_docs_services.Bill.objects")
+    def test_import_payment_currency_fallback_uses_supplier_currency(
+        self,
+        mock_bill,
+        mock_payment,
+        mock_create_pay,
+        mock_open_bills,
+        mock_resolve_bank,
+    ) -> None:
+        from core.accounting_docs_services import import_bill_payment_from_qb
+
+        supplier = SimpleNamespace(id=1, currency_id=2)
+        usd_bill = SimpleNamespace(id=10, balance_due=Decimal("500"), currency_id=2)
+        mock_payment.filter.return_value.exists.return_value = False
+        mock_exists = Mock()
+        mock_exists.exists.return_value = True
+        mock_bill.filter.return_value = mock_exists
+        mock_open_bills.side_effect = [[], [usd_bill]]
+        mock_resolve_bank.return_value = SimpleNamespace(id=99)
+        mock_create_pay.return_value = {"id": 1}
+
+        result = import_bill_payment_from_qb(
+            supplier=supplier,
+            payment_date=date(2026, 1, 15),
+            signed_amount=Decimal("-500"),
+            payment_account_id=5,
+            currency_id=1,
+            bill_no="",
+            memo="test",
+            idempotency_key="QB-FX-PAY",
+            user=SimpleNamespace(id=1),
+            allow_surplus_vendor_credit=False,
+            import_mode=True,
+            payment_account_label="11101 Cash on hand EGP",
+        )
+
+        self.assertTrue(result["payment_created"])
+        self.assertTrue(result["currency_fallback_used"])
+        self.assertEqual(mock_open_bills.call_count, 2)
+        mock_create_pay.assert_called_once()
+
+    def test_open_bills_for_payment_excludes_future_bill_dates(self) -> None:
+        from datetime import date
+        from unittest.mock import MagicMock, patch
+
+        from core.accounting_docs_services import _open_bills_for_payment
+        from core.models import Bill
+
+        future_bill = MagicMock(
+            spec=Bill,
+            id=1,
+            bill_date=date(2026, 4, 20),
+            balance_due=Decimal("4650000"),
+        )
+        past_bill = MagicMock(
+            spec=Bill,
+            id=2,
+            bill_date=date(2025, 1, 15),
+            balance_due=Decimal("400000"),
+        )
+        with patch("core.accounting_docs_services.Bill.objects") as mock_bill:
+            mock_qs = MagicMock()
+            mock_qs.order_by.return_value = mock_qs
+            mock_qs.select_for_update.return_value = [future_bill, past_bill]
+            mock_bill.filter.return_value = mock_qs
+            result = _open_bills_for_payment(
+                supplier_id=970,
+                currency_id=1,
+                bill_ref="",
+                payment_date=date(2025, 2, 9),
+            )
+        self.assertEqual([bill.id for bill in result], [2])
+
+
+class GlBackfillPaymentRepairTests(TestCase):
+    def test_plan_anachronistic_gl_payment_repair(self) -> None:
+        from core.gl_backfill_repair_services import plan_anachronistic_gl_payment_repair
+
+        result = plan_anachronistic_gl_payment_repair()
+        self.assertIn("lines_to_remove", result)
+        self.assertIn("samples", result)
+
+
+class PaymentDeferralImportTests(SimpleTestCase):
+    @patch("core.import_services.supplier_transactions._already_imported", return_value=False)
+    @patch("core.import_services.qb_ap_purge.purge_qb_supplier_ap", return_value={"register_rows": 0, "bills": 0, "bill_payments": 0, "bill_payment_lines": 0, "expenses": 0})
+    @patch("core.import_services.supplier_transactions.apply_vendor_credits_fifo", return_value={"amount_applied": "0", "application_count": 0, "deposit_credits_closed": 0})
+    @patch("core.import_services.supplier_transactions.finalize_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.apply_import_balance_policy")
+    @patch("core.import_services.supplier_transactions.apply_deferred_bill_payment_from_qb")
+    @patch("core.import_services.supplier_transactions.import_bill_payment_from_qb")
+    @patch("core.import_services.supplier_transactions._commit_bill_row", return_value=1001)
+    @patch("core.import_services.supplier_transactions.Supplier.objects")
+    def test_payment_before_bill_deferred_then_applied(
+        self,
+        mock_supplier,
+        mock_bill,
+        mock_pay,
+        mock_deferred,
+        mock_apply,
+        mock_finalize,
+        _mock_credits,
+        _mock_purge,
+        _mock_already,
+    ) -> None:
+        mock_apply.return_value = (0, True)
+        mock_finalize.return_value = 0
+        supplier = SimpleNamespace(id=42, display_name="Fairmont Nile City Cairo")
+        mock_supplier.filter.return_value.first.return_value = supplier
+        mock_pay.return_value = {
+            "payment_created": False,
+            "reason": "no_open_bills",
+            "deferred": True,
+            "surplus_skipped": "76800.00",
+        }
+        mock_deferred.return_value = {"payment_created": True}
+
+        rows = [
+            {
+                "action": "create",
+                "tx_type": "bill_payment",
+                "supplier_id": 42,
+                "supplier_name": "Fairmont Nile City Cairo",
+                "source_row": 89,
+                "txn_date": "2026-01-05",
+                "amount": "-76800",
+                "currency_id": 2,
+                "payment_account_id": 3,
+                "idempotency_key": "QB-FM-PAY",
+                "number": "100",
+                "memo": "Fairmont payment",
+            },
+            {
+                "action": "create",
+                "tx_type": "bill",
+                "supplier_id": 42,
+                "supplier_name": "Fairmont Nile City Cairo",
+                "source_row": 90,
+                "txn_date": "2026-01-05",
+                "amount": "76800",
+                "currency_id": 2,
+            },
+        ]
+        commit_fn = getattr(supplier_transactions.commit_rows, "__wrapped__", supplier_transactions.commit_rows)
+        result = commit_fn(rows, {"create_linked_documents": True}, user=SimpleNamespace(id=1))
+
+        self.assertEqual(result["bills"], 1)
+        self.assertEqual(result["bill_payments"], 1)
+        self.assertEqual(result["commit_stats"]["payments_deferred_applied"], 1)
+        self.assertEqual(result["commit_stats"]["fixable_payment_skips"], 0)
+        self.assertEqual(result["commit_stats"]["payments_skipped_no_bills"], 0)
+        mock_pay.assert_called_once()
+        mock_deferred.assert_called_once()
+        self.assertEqual(mock_deferred.call_args.kwargs.get("target_bill_id"), 1001)
+        mock_bill.assert_called_once()
+
+    def test_csv_simulator_fairmont_payment_before_bill_open_zero(self) -> None:
+        from core.import_services.csv_ap_simulator import simulate_supplier_ap_from_rows
+
+        rows = [
+            {
+                "supplier_name": "Fairmont Nile City Cairo",
+                "tx_type": "bill_payment",
+                "amount": "-76800",
+                "source_row": 89,
+                "currency_code": "USD",
+                "action": "create",
+            },
+            {
+                "supplier_name": "Fairmont Nile City Cairo",
+                "tx_type": "bill",
+                "amount": "76800",
+                "source_row": 90,
+                "currency_code": "USD",
+                "action": "create",
+            },
+        ]
+        result = simulate_supplier_ap_from_rows(rows, rates_by_code={"USD": Decimal("50"), "EGP": Decimal("1")})
+        fairmont = next(v for v in result["vendors"] if "Fairmont" in v["supplier_name"])
+        self.assertEqual(fairmont["expected_open_native"], "0.00")
+        self.assertEqual(result["payments_deferred_applied"], 1)
+
+    def test_csv_simulator_upscale_open_bills_only(self) -> None:
+        from core.import_services.csv_ap_simulator import simulate_supplier_ap_from_rows
+
+        rows = [
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "930000",
+                "source_row": 492,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "930000",
+                "source_row": 493,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "930000",
+                "source_row": 494,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "930000",
+                "source_row": 495,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "930000",
+                "source_row": 496,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+        ]
+        result = simulate_supplier_ap_from_rows(rows, rates_by_code={"EGP": Decimal("1")})
+        upscale = next(v for v in result["vendors"] if v["supplier_name"] == "up scale")
+        self.assertEqual(upscale["expected_open_native"], "4650000.00")
+        self.assertEqual(upscale["unapplied_orphan_count"], 0)
+
+    def test_csv_simulator_orphan_payments_flush_at_supplier_end(self) -> None:
+        from core.import_services.csv_ap_simulator import simulate_supplier_ap_from_rows
+
+        rows = [
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill_payment",
+                "amount": "-100000",
+                "source_row": 1,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill_payment",
+                "amount": "-200000",
+                "source_row": 2,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+        ]
+        result = simulate_supplier_ap_from_rows(rows, rates_by_code={"EGP": Decimal("1")})
+        upscale = next(v for v in result["vendors"] if v["supplier_name"] == "up scale")
+        self.assertEqual(upscale["expected_open_native"], "0.00")
+        self.assertEqual(upscale["unapplied_orphan_count"], 2)
+
+    def test_csv_simulator_upscale_deferred_payments_do_not_wipe_closing_bills(self) -> None:
+        from core.import_services.csv_ap_simulator import simulate_supplier_ap_from_rows
+
+        rows = [
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill_payment",
+                "amount": "-600000",
+                "source_row": 489,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill_payment",
+                "amount": "-200000",
+                "source_row": 490,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "2400000",
+                "source_row": 492,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "500000",
+                "source_row": 493,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "750000",
+                "source_row": 494,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "500000",
+                "source_row": 495,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+            {
+                "supplier_name": "up scale",
+                "tx_type": "bill",
+                "amount": "500000",
+                "source_row": 496,
+                "currency_code": "EGP",
+                "action": "create",
+            },
+        ]
+        result = simulate_supplier_ap_from_rows(rows, rates_by_code={"EGP": Decimal("1")})
+        upscale = next(v for v in result["vendors"] if v["supplier_name"] == "up scale")
+        self.assertEqual(upscale["expected_open_native"], "4650000.00")
+        self.assertEqual(upscale["unapplied_orphan_count"], 2)
+        self.assertEqual(result["payments_deferred_applied"], 0)
+
+    def test_csv_simulator_four_season_partial_open_balance(self) -> None:
+        from core.import_services.csv_ap_simulator import simulate_supplier_ap_from_rows
+
+        rows = [
+            {
+                "supplier_name": "FOUR SEASOIN USD",
+                "tx_type": "bill",
+                "amount": "27124.20",
+                "source_row": 1,
+                "currency_code": "USD",
+                "action": "create",
+            },
+            {
+                "supplier_name": "FOUR SEASOIN USD",
+                "tx_type": "bill_payment",
+                "amount": "-27000",
+                "source_row": 2,
+                "currency_code": "USD",
+                "action": "create",
+            },
+            {
+                "supplier_name": "FOUR SEASOIN USD",
+                "tx_type": "bill",
+                "amount": "2009.20",
+                "source_row": 3,
+                "currency_code": "USD",
+                "action": "create",
+            },
+            {
+                "supplier_name": "FOUR SEASOIN USD",
+                "tx_type": "bill_payment",
+                "amount": "-2000",
+                "source_row": 4,
+                "currency_code": "USD",
+                "action": "create",
+            },
+        ]
+        result = simulate_supplier_ap_from_rows(rows, rates_by_code={"USD": Decimal("52"), "EGP": Decimal("1")})
+        vendor = next(v for v in result["vendors"] if v["supplier_name"] == "FOUR SEASOIN USD")
+        self.assertEqual(vendor["expected_open_native"], "133.40")
 
 
 class TransferPreviewStrictTests(SimpleTestCase):
@@ -1776,16 +2682,17 @@ class TransferPreviewStrictTests(SimpleTestCase):
             {"bank_account_id": 7, "create_linked_documents": True},
         )
         parsed = preview["parsed_rows"][0]
-        self.assertEqual(parsed["action"], "error")
-        self.assertTrue(any("Split column" in e for e in parsed["errors"]))
+        self.assertEqual(parsed["action"], "create")
+        self.assertEqual(parsed["target_document"], "register_only")
 
+    @patch("core.import_services.gl_transaction_router.find_gl_import_match", return_value=None)
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.BankRegisterEntry.objects")
     @patch("core.import_services.account_history.resolve_split_account")
     @patch("core.import_services.account_history.resolve_bank_account")
     @patch("core.import_services.account_history._default_bank_account")
-    def test_transfer_preview_error_when_split_not_bank(
-        self, mock_default, mock_resolve, mock_split, mock_register, _mock_dup
+    def test_transfer_preview_journal_when_split_not_bank(
+        self, mock_default, mock_resolve, mock_split, mock_register, _mock_dup, _mock_match
     ) -> None:
         bank = SimpleNamespace(
             id=7,
@@ -1819,11 +2726,12 @@ class TransferPreviewStrictTests(SimpleTestCase):
             rows,
             headers,
             mapping,
-            {"bank_account_id": 7, "create_linked_documents": True},
+            {"create_linked_documents": True, "bank_account_id": 7, "skip_duplicates": False},
         )
         parsed = preview["parsed_rows"][0]
-        self.assertEqual(parsed["action"], "error")
-        self.assertTrue(any("bank/cash account" in e for e in parsed["errors"]))
+        self.assertEqual(parsed["action"], "create")
+        self.assertEqual(parsed["target_document"], "journal_entry")
+        self.assertTrue(any("Journal Entry" in parsed.get("linked_summary", "") for _ in [1]))
 
 
 class GlRowSplitResolveTests(SimpleTestCase):
@@ -2130,3 +3038,958 @@ class GlUpsertFingerprintTests(SimpleTestCase):
             " ".join(payment_row.get("warnings") or []),
         )
         self.assertEqual(payment_row.get("computed_running_balance"), "1399168.40")
+
+
+class GlBackfillPathTests(SimpleTestCase):
+    def test_resolve_includes_2026_monthly_with_jan_june2025_combined(self) -> None:
+        from core.import_services.gl_backfill import resolve_gl_csv_paths
+
+        csv_dir = FIXTURES / "gl_backfill_paths"
+        csv_dir.mkdir(parents=True, exist_ok=True)
+        combined = csv_dir / "SkyLine Tours_General Ledger_Jan-June2025.csv"
+        monthly_2026 = csv_dir / "SkyLine Tours_General LedgerJAN2026.csv"
+        monthly_2025 = csv_dir / "SkyLine Tours_General LedgerJAN2025.csv"
+        march_typo = csv_dir / "SkyLine Tours_General LedgerMARCH.2026csv"
+        july = csv_dir / "SkyLine Tours_General Ledger_July-August-2025.csv"
+        for path in (combined, monthly_2026, monthly_2025, march_typo, july):
+            path.write_text("Date,Type\n", encoding="utf-8")
+        try:
+            paths = resolve_gl_csv_paths(csv_dir)
+            names = [path.name for path in paths]
+            self.assertIn(combined.name, names)
+            self.assertIn(july.name, names)
+            self.assertIn(monthly_2026.name, names)
+            self.assertIn(march_typo.name, names)
+            self.assertNotIn(monthly_2025.name, names)
+        finally:
+            for path in (combined, monthly_2026, monthly_2025, march_typo, july):
+                path.unlink(missing_ok=True)
+
+    def test_monthly_file_year_month_parses_march_typo_extension(self) -> None:
+        from core.import_services.gl_backfill import _monthly_file_year_month
+
+        period = _monthly_file_year_month("SkyLine Tours_General LedgerMARCH.2026csv")
+        self.assertEqual(period, (2026, 3))
+
+    def test_resolve_tabular_extension_accepts_typo_csv_names(self) -> None:
+        self.assertEqual(resolve_tabular_extension("SkyLine Tours_General LedgerMARCH.2026csv"), "csv")
+        self.assertEqual(resolve_tabular_extension("SkyLine Tours_General LedgerMARCH2026.csv"), "csv")
+
+    def test_load_tabular_rows_accepts_march_typo_csv_filename(self) -> None:
+        raw = (FIXTURES / "sample_general_ledger_qb_sections.csv").read_bytes()
+        headers, rows = load_tabular_rows(
+            raw,
+            "SkyLine Tours_General LedgerMARCH.2026csv",
+            entity="account_history",
+        )
+        self.assertTrue(any("Transaction date" in (header or "") for header in headers))
+        self.assertGreater(len(rows), 0)
+
+    def test_backfill_sort_key_orders_bills_before_payments(self) -> None:
+        from core.import_services.gl_backfill import _backfill_sort_key
+
+        rows = [
+            {"entry_date": "2025-01-01", "_target": "bill_payment", "num": "1"},
+            {"entry_date": "2025-01-01", "_target": "bill", "num": "2"},
+        ]
+        rows.sort(key=_backfill_sort_key)
+        self.assertEqual(rows[0]["_target"], "bill")
+        self.assertEqual(rows[1]["_target"], "bill_payment")
+
+    @patch("core.import_services.gl_backfill.transaction.atomic")
+    @patch("core.import_services.gl_backfill.route_gl_row")
+    @patch("core.import_services.gl_backfill._scan_gl_ap_candidates")
+    @patch("core.import_services.gl_backfill.prefetch_gl_import_keys_by_type")
+    def test_confirm_wraps_route_in_atomic(self, mock_keys, mock_scan, mock_route, mock_atomic) -> None:
+        from contextlib import contextmanager
+
+        from core.import_services.gl_backfill import backfill_gl_ap_documents
+        from core.import_services.gl_transaction_router import RouteResult
+
+        @contextmanager
+        def _fake_atomic():
+            yield
+
+        mock_atomic.side_effect = _fake_atomic
+        mock_keys.return_value = {"bill": frozenset(), "bill_payment": frozenset()}
+        mock_scan.return_value = (
+            [
+                {
+                    "idempotency_key": "k1",
+                    "_target": "bill_payment",
+                    "entry_date": "2025-01-01",
+                    "entry_name": "Vendor",
+                }
+            ],
+            SimpleNamespace(total=1, bills=0, bill_payments=1),
+            None,
+        )
+        mock_route.return_value = RouteResult(status="created", document_type="bill_payment", document_id=1)
+
+        stats = backfill_gl_ap_documents([Path("dummy.csv")], SimpleNamespace(id=1), confirm=True)
+        mock_atomic.assert_called()
+        self.assertEqual(stats["bill_payments_created"], 1)
+
+
+class GlBackfillSupplierResolveTests(TestCase):
+    def test_ap_backfill_scan_skips_full_preview_list(self) -> None:
+        """ap_backfill_scan should not build duplicate full-file preview rows."""
+        raw = (FIXTURES / "sample_general_ledger_qb_sections.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "General Ledger.csv", entity="account_history")
+        mapping = account_history.suggested_mapping(headers)
+        options = {
+            "create_linked_documents": True,
+            "import_ap_sections": True,
+            "bank_sections_only": True,
+            "skip_duplicates": False,
+            "update_existing": False,
+            "update_coa_balances": False,
+            "is_general_ledger": True,
+            "ap_backfill_scan": True,
+            "gl_known_keys": frozenset(),
+        }
+        preview = account_history.preview_rows(rows, headers, mapping, options)
+        self.assertTrue(preview.get("ap_backfill_scan"))
+        parsed = preview.get("parsed_rows") or []
+        self.assertLess(len(parsed), len(rows))
+        for row in parsed:
+            self.assertIn(row.get("target_document"), {"bill", "bill_payment"})
+
+    @patch("core.import_services.gl_backfill.gc.collect")
+    @patch("core.import_services.gl_backfill.preview_rows")
+    @patch("core.import_services.gl_backfill.load_tabular_rows")
+    def test_scan_frees_preview_per_file(self, mock_load, mock_preview, mock_gc) -> None:
+        import tempfile
+
+        from core.import_services.gl_backfill import _scan_gl_ap_candidates
+
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "a.csv"
+            csv_path.write_bytes(b"Date\n")
+            mock_load.return_value = (["Date"], [{"Date": "1/1/2025"}])
+            mock_preview.return_value = {
+                "ap_backfill_scan": True,
+                "parsed_rows": [
+                    {
+                        "target_document": "bill",
+                        "action": "create",
+                        "errors": [],
+                        "entry_date": "2025-01-01",
+                        "idempotency_key": "k1",
+                    }
+                ],
+            }
+            paths = [csv_path, csv_path]
+            _, tally, _ = _scan_gl_ap_candidates(paths, {"bill": frozenset(), "bill_payment": frozenset()})
+            self.assertEqual(mock_preview.call_count, 2)
+            self.assertGreaterEqual(mock_gc.call_count, 2)
+            self.assertEqual(tally.total, 2)
+
+    def test_resolve_supplier_up_scale_matches_upscale(self) -> None:
+        from core.import_services.gl_transaction_router import _alphanumeric_fold, resolve_supplier
+        from core.models import Currency, Supplier
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={
+                "name": "Egyptian Pound",
+                "conversion_rate_to_egp": "1",
+                "is_fixed": True,
+            },
+        )
+        supplier, _ = Supplier.objects.get_or_create(
+            display_name="upscale",
+            defaults={"company_name": "upscale", "currency": currency, "is_active": True},
+        )
+        found = resolve_supplier("up scale", "")
+        self.assertIsNotNone(found)
+        self.assertEqual(_alphanumeric_fold(found.display_name), "upscale")
+
+    def test_closed_bill_fingerprint_allows_new_gl_bill(self) -> None:
+        from core.import_services.gl_transaction_router import route_gl_row
+        from core.models import Currency, Supplier
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={
+                "name": "Egyptian Pound",
+                "conversion_rate_to_egp": "1",
+                "is_fixed": True,
+            },
+        )
+        supplier, _ = Supplier.objects.get_or_create(
+            display_name="upscale-gl-backfill-test",
+            defaults={"company_name": "upscale-gl-backfill-test", "currency": currency, "is_active": True},
+        )
+        user = SimpleNamespace(id=1)
+        fingerprint = "QB-GL-21100-2026-04-20-Bill-deadbeef"
+        closed_bill = SimpleNamespace(
+            id=99,
+            supplier_id=supplier.id,
+            bill_no="GL-OLD",
+            balance_due=Decimal("0"),
+            memo=f"[QB:GL:{fingerprint}]",
+            save=Mock(),
+        )
+        row = {
+            "transaction_type": "Bill",
+            "bank_account_code": "21100",
+            "bank_account_id": None,
+            "section_account": "21100 Accounts Payable EGP",
+            "entry_date": "2026-04-20",
+            "amount": "4650000",
+            "side": "credit",
+            "num": "",
+            "entry_name": "upscale-gl-backfill-test",
+            "memo": "Monthly accrual",
+            "supplier": "",
+            "idempotency_key": fingerprint,
+            "_target": "bill",
+        }
+        ap_account = SimpleNamespace(id=99, code="21100", name="AP EGP", account_type="accounts_payable", currency_id=currency.id)
+        expense_account = SimpleNamespace(id=100, code="61011", name="Admin", account_type="expense")
+        with patch(
+            "core.import_services.gl_transaction_router.find_matching_open_bill",
+            return_value=None,
+        ), patch("core.import_services.gl_transaction_router.Bill.objects") as mock_bill, patch(
+            "core.import_services.gl_transaction_router._allocate_gl_bill_no",
+            side_effect=["GL-OLD", "GL-OLD-R"],
+        ), patch(
+            "core.import_services.gl_transaction_router.resolve_bank_account",
+            return_value=ap_account,
+        ), patch(
+            "core.import_services.gl_transaction_router.resolve_split_account",
+            return_value=(expense_account, None),
+        ), patch("core.import_services.gl_transaction_router.create_bill", return_value={"id": 42}) as mock_create:
+            mock_bill.filter.return_value.first.return_value = closed_bill
+            result = route_gl_row(row, user, update_existing=False, skip_duplicates=False)
+        self.assertEqual(result.status, "created")
+        mock_create.assert_called_once()
+
+
+class GlBackfillConfirmFromCacheTests(TestCase):
+    @patch("core.import_services.gl_backfill._confirm_candidates")
+    @patch("core.import_services.gl_backfill.prefetch_open_bill_identity_keys")
+    @patch("core.import_services.gl_backfill.prefetch_gl_import_keys_by_type")
+    def test_confirm_from_cache_applies_without_confirm_flag(
+        self, mock_keys, mock_identities, mock_confirm
+    ) -> None:
+        import json
+        import tempfile
+
+        from core.import_services.gl_backfill import backfill_gl_ap_documents
+
+        mock_keys.return_value = {"bill": frozenset(), "bill_payment": frozenset()}
+        mock_identities.return_value = frozenset()
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / ".gl_backfill_candidates.jsonl"
+            cache_path.write_text(
+                json.dumps(
+                    {
+                        "idempotency_key": "k-bill",
+                        "_target": "bill",
+                        "entry_date": "2025-01-01",
+                        "entry_name": "Vendor",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            stats = backfill_gl_ap_documents(
+                [],
+                SimpleNamespace(id=1),
+                confirm=False,
+                confirm_from_cache=cache_path,
+            )
+        self.assertFalse(stats.get("dry_run"))
+        mock_confirm.assert_called_once()
+
+    @patch("core.import_services.gl_backfill._confirm_candidates")
+    @patch("core.import_services.gl_backfill._scan_gl_ap_candidates")
+    @patch("core.import_services.gl_backfill.prefetch_open_bill_identity_keys")
+    @patch("core.import_services.gl_backfill.prefetch_gl_import_keys_by_type")
+    def test_confirm_without_cache_path_defaults_to_csv_dir(
+        self, mock_keys, mock_identities, mock_scan, mock_confirm
+    ) -> None:
+        import tempfile
+
+        from core.import_services.gl_backfill import backfill_gl_ap_documents, default_cache_path
+
+        mock_keys.return_value = {"bill": frozenset(), "bill_payment": frozenset()}
+        mock_identities.return_value = frozenset()
+        expected_cache = None
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "SkyLine Tours_General Ledger JAN2026.csv"
+            csv_path.write_text("dummy", encoding="utf-8")
+            expected_cache = default_cache_path(Path(tmp))
+
+            def _fake_scan(paths, keys_by_type, **kwargs):
+                self.assertEqual(kwargs.get("cache_path"), expected_cache)
+                self.assertFalse(kwargs.get("retain_in_memory"))
+                return None, SimpleNamespace(total=2, bills=1, bill_payments=1), expected_cache
+
+            mock_scan.side_effect = _fake_scan
+            stats = backfill_gl_ap_documents([csv_path], SimpleNamespace(id=1), confirm=True)
+
+        self.assertFalse(stats.get("dry_run"))
+        self.assertEqual(stats["candidates"], 2)
+        self.assertEqual(str(stats["cache_path"]), str(expected_cache))
+        mock_confirm.assert_called_once()
+
+    @patch("core.import_services.gl_backfill._confirm_candidates")
+    @patch("core.import_services.gl_backfill._scan_gl_ap_candidates")
+    @patch("core.import_services.gl_backfill.prefetch_open_bill_identity_keys")
+    @patch("core.import_services.gl_backfill.prefetch_gl_import_keys_by_type")
+    def test_confirm_zero_candidates_skips_without_assert(
+        self, mock_keys, mock_identities, mock_scan, mock_confirm
+    ) -> None:
+        from core.import_services.gl_backfill import backfill_gl_ap_documents
+
+        mock_keys.return_value = {"bill": frozenset(), "bill_payment": frozenset()}
+        mock_identities.return_value = frozenset()
+        mock_scan.return_value = (None, SimpleNamespace(total=0, bills=0, bill_payments=0), None)
+
+        stats = backfill_gl_ap_documents([Path("dummy.csv")], SimpleNamespace(id=1), confirm=True)
+
+        self.assertFalse(stats.get("dry_run"))
+        self.assertEqual(stats["candidates"], 0)
+        mock_confirm.assert_not_called()
+
+    @patch("core.import_services.gl_backfill.transaction.atomic")
+    @patch("core.import_services.gl_backfill.route_gl_row")
+    @patch("core.import_services.gl_backfill.prefetch_open_bill_identity_keys")
+    @patch("core.import_services.gl_backfill.prefetch_gl_import_keys_by_type")
+    def test_open_bill_identity_prevents_duplicate_create(
+        self, mock_keys, mock_identities, mock_route, mock_atomic
+    ) -> None:
+        from contextlib import contextmanager
+
+        from core.import_services.gl_backfill import backfill_gl_ap_documents
+        from core.import_services.gl_transaction_router import RouteResult
+
+        @contextmanager
+        def _fake_atomic():
+            yield
+
+        mock_atomic.side_effect = _fake_atomic
+        mock_keys.return_value = {"bill": frozenset(), "bill_payment": frozenset()}
+        mock_identities.return_value = frozenset()
+        mock_route.return_value = RouteResult(
+            status="created",
+            document_type="bill",
+            document_id=1,
+            message="Linked GL fingerprint to existing open bill",
+        )
+
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / "candidates.jsonl"
+            cache_path.write_text(
+                json.dumps(
+                    {
+                        "idempotency_key": "new-key",
+                        "_target": "bill",
+                        "entry_date": "2026-04-20",
+                        "entry_name": "up scale",
+                        "amount": "4650000",
+                        "transaction_type": "Bill",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            stats = backfill_gl_ap_documents(
+                [],
+                SimpleNamespace(id=1),
+                confirm_from_cache=cache_path,
+            )
+        self.assertEqual(stats["bills_created"], 1)
+        mock_route.assert_called_once()
+
+
+class GlOpenBillDedupTests(TestCase):
+    def test_find_matching_open_bill_links_same_supplier_date_amount(self) -> None:
+        from datetime import date
+
+        from core.import_services.gl_transaction_router import find_matching_open_bill, link_gl_fingerprint_to_bill
+        from core.models import Bill, Currency, Supplier
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        supplier = Supplier.objects.create(
+            display_name="dedup-test-vendor",
+            company_name="dedup-test-vendor",
+            currency=currency,
+            is_active=True,
+        )
+        bill = Bill.objects.create(
+            supplier=supplier,
+            currency=currency,
+            bill_date=date(2026, 4, 20),
+            due_date=date(2026, 5, 20),
+            bill_no="DEDUP-1",
+            total=Decimal("4650000"),
+            balance_due=Decimal("4650000"),
+            status=Bill.STATUS_OPEN,
+            memo="Imported bill",
+        )
+        match = find_matching_open_bill(
+            supplier_id=supplier.id,
+            bill_date=date(2026, 4, 20),
+            amount=Decimal("4650000"),
+            fingerprint_key="QB-GL-test",
+        )
+        self.assertEqual(match.id, bill.id)
+        link_gl_fingerprint_to_bill(match, "QB-GL-test")
+        bill.refresh_from_db()
+        self.assertIn("[QB:GL:QB-GL-test]", bill.memo)
+
+    def test_candidate_scan_skips_when_open_bill_identity_exists(self) -> None:
+        from core.import_services.gl_backfill import _candidate_from_preview_row
+        from core.import_services.gl_transaction_router import open_bill_identity_key
+        from core.models import Bill, Currency, Supplier
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        supplier = Supplier.objects.create(
+            display_name="scan-dedup-vendor",
+            company_name="scan-dedup-vendor",
+            currency=currency,
+            is_active=True,
+        )
+        bill_date = date(2026, 4, 20)
+        amount = Decimal("1000")
+        Bill.objects.create(
+            supplier=supplier,
+            currency=currency,
+            bill_date=bill_date,
+            due_date=bill_date,
+            bill_no="SCAN-1",
+            total=amount,
+            balance_due=amount,
+            status=Bill.STATUS_OPEN,
+        )
+        identity = open_bill_identity_key(supplier_id=supplier.id, bill_date=bill_date, amount=amount)
+        preview_row = {
+            "target_document": "bill",
+            "action": "create",
+            "errors": [],
+            "entry_date": bill_date.isoformat(),
+            "entry_name": "scan-dedup-vendor",
+            "amount": str(amount),
+            "transaction_type": "Bill",
+        }
+        candidate = _candidate_from_preview_row(
+            preview_row,
+            Path("test.csv"),
+            {"bill": frozenset(), "bill_payment": frozenset()},
+            open_bill_identities=frozenset({identity}),
+        )
+        self.assertIsNone(candidate)
+
+
+class SupplierTransactionDedupeDisplayTests(SimpleTestCase):
+    def test_dedupe_collapses_duplicate_expenses_same_date_amount(self) -> None:
+        from core.accounting_docs_services import _dedupe_supplier_transaction_rows
+
+        rows = [
+            {
+                "date": "2025-11-01",
+                "type": "Expense",
+                "amount": "33230",
+                "memo": "[QB:GL:fp-cash]",
+                "_sort_id": 3185,
+            },
+            {
+                "date": "2025-11-01",
+                "type": "Expense",
+                "amount": "33230",
+                "memo": "[QB:GL:fp-flight]",
+                "_sort_id": 3192,
+            },
+        ]
+        deduped = _dedupe_supplier_transaction_rows(rows)
+        self.assertEqual(len(deduped), 1)
+        self.assertEqual(deduped[0]["_sort_id"], 3192)
+
+    def test_dedupe_drops_expense_when_bill_same_date_amount(self) -> None:
+        from core.accounting_docs_services import _dedupe_supplier_transaction_rows
+
+        rows = [
+            {
+                "date": "2025-11-01",
+                "type": "Bill",
+                "amount": "33230",
+                "memo": "[QB:GL:fp-bill]",
+                "_sort_id": 100,
+            },
+            {
+                "date": "2025-11-01",
+                "type": "Expense",
+                "amount": "33230",
+                "memo": "",
+                "_sort_id": 200,
+            },
+        ]
+        deduped = _dedupe_supplier_transaction_rows(rows)
+        self.assertEqual(len(deduped), 1)
+        self.assertEqual(deduped[0]["type"], "Bill")
+
+
+class GlExpenseImportDedupTests(TestCase):
+    def test_route_gl_expense_skips_when_matching_bill_exists(self) -> None:
+        from core.import_services.gl_transaction_router import route_gl_row
+        from core.models import Bill, Currency, Supplier
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        supplier = Supplier.objects.create(
+            display_name="elgaafary-dedup-test",
+            company_name="elgaafary-dedup-test",
+            currency=currency,
+            is_active=True,
+        )
+        Bill.objects.create(
+            supplier=supplier,
+            currency=currency,
+            bill_date=date(2025, 11, 1),
+            due_date=date(2025, 12, 1),
+            bill_no="B-33230",
+            total=Decimal("33230"),
+            balance_due=Decimal("33230"),
+            status=Bill.STATUS_OPEN,
+            memo="AP bill",
+        )
+        cash = SimpleNamespace(id=1, code="11101", currency_id=currency.id)
+        split = SimpleNamespace(id=2, code="61011")
+        row = {
+            "transaction_type": "Expense",
+            "bank_account_code": "11101",
+            "bank_account_id": cash.id,
+            "section_account": "11101 Cash",
+            "entry_date": "2025-11-01",
+            "amount": "33230",
+            "side": "credit",
+            "num": "",
+            "entry_name": "elgaafary-dedup-test",
+            "memo": "cash payment",
+            "supplier": "",
+            "idempotency_key": "QB-GL-exp-dedup",
+        }
+        with patch(
+            "core.import_services.gl_transaction_router.resolve_bank_account",
+            return_value=cash,
+        ), patch(
+            "core.import_services.gl_transaction_router._resolve_row_split",
+            return_value=(split, None),
+        ), patch("core.import_services.gl_transaction_router.create_expense") as mock_create:
+            result = route_gl_row(row, SimpleNamespace(id=1), update_existing=False, skip_duplicates=False)
+        self.assertEqual(result.status, "skipped")
+        self.assertIn("AP bill", result.message or "")
+        mock_create.assert_not_called()
+
+
+class ResetAndReimportGlCommandTests(TestCase):
+    def test_dry_run_without_confirm(self) -> None:
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("reset_and_reimport_gl", stdout=out)
+        output = out.getvalue()
+        self.assertIn("Dry run only", output)
+        self.assertIn("register_entries", output)
+
+    @patch("core.import_services.gl_reimport.execute_qb_reset")
+    def test_reset_only_with_confirm(self, mock_reset) -> None:
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("reset_and_reimport_gl", confirm=True, reset_only=True, stdout=out)
+        mock_reset.assert_called_once()
+        self.assertIn("Reset complete", out.getvalue())
+
+    @patch("core.import_services.gl_reimport.import_gl_files", return_value={"created": 0})
+    @patch("core.import_services.gl_reimport.import_suppliers_master", return_value={"created": 1})
+    @patch("core.import_services.gl_reimport.import_chart_of_accounts", return_value={"updated": 5})
+    @patch("core.import_services.gl_reimport.execute_qb_reset")
+    def test_skip_reset_recovery_path(self, mock_reset, _mock_coa, _mock_sup, _mock_gl) -> None:
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command(
+            "reset_and_reimport_gl",
+            confirm=True,
+            skip_reset=True,
+            skip_projects=True,
+            skip_backfill=True,
+            skip_repair=True,
+            skip_validate=True,
+            skip_gl=True,
+            stdout=out,
+        )
+        mock_reset.assert_not_called()
+        _mock_coa.assert_called_once()
+        _mock_sup.assert_called_once()
+        self.assertIn("Re-import pipeline complete", out.getvalue())
+
+    def test_dry_run_lists_coa_and_suppliers_steps(self) -> None:
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("reset_and_reimport_gl", stdout=out)
+        output = out.getvalue()
+        self.assertIn("--skip-reset", output)
+        self.assertIn("COA", output)
+
+
+class ResolveProjectFromGlTests(TestCase):
+    def test_matches_unit_number_in_name_column(self) -> None:
+        from core.models import Currency, Customer, CustomerProject
+        from core.project_services import resolve_project_from_gl
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        customer = Customer.objects.create(name="Skyline Guest", currency=currency)
+        project = CustomerProject.objects.create(
+            customer=customer,
+            name="Unit 108",
+            external_ref="108",
+            status=CustomerProject.STATUS_IN_PROGRESS,
+        )
+        matched = resolve_project_from_gl(name="Unit 108 maintenance", memo="")
+        self.assertEqual(matched.id, project.id)
+
+    def test_matches_external_ref_from_memo(self) -> None:
+        from core.models import Currency, Customer, CustomerProject
+        from core.project_services import resolve_project_from_gl
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        customer = Customer.objects.create(name="Owner B", currency=currency)
+        project = CustomerProject.objects.create(
+            customer=customer,
+            name="Fill 108",
+            external_ref="108",
+            status=CustomerProject.STATUS_IN_PROGRESS,
+        )
+        matched = resolve_project_from_gl(name="", memo="Fill #108 plumbing")
+        self.assertEqual(matched.id, project.id)
+
+
+class CreateExpenseImportModeTests(TestCase):
+    def test_import_mode_returns_minimal_payload(self) -> None:
+        from core.expense_services import create_expense
+        from core.models import BankAccount, Currency, UsersProfile
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        account = BankAccount.objects.create(
+            code="11199",
+            name="Test Cash",
+            account_type="cash_and_equivalents",
+            currency=currency,
+            starting_balance=Decimal("0"),
+        )
+        split = BankAccount.objects.create(
+            code="61999",
+            name="Test Expense",
+            account_type="expenses",
+            currency=currency,
+            starting_balance=Decimal("0"),
+        )
+        profile = UsersProfile.objects.select_related("user").filter(role__iexact="admin").first()
+        user = profile.user if profile else None
+        if not user:
+            from django.contrib.auth import get_user_model
+
+            User = get_user_model()
+            user = User.objects.filter(is_active=True).first()
+        result = create_expense(
+            {
+                "payment_account_id": account.id,
+                "payment_date": "2025-06-01",
+                "currency_id": currency.id,
+                "memo": "import test",
+                "lines": [{"chart_account_id": split.id, "amount": "10.00", "description": "test"}],
+            },
+            user,
+            import_mode=True,
+        )
+        self.assertEqual(set(result.keys()), {"id", "ref_no", "total", "payment_date"})
+        self.assertNotIn("lines", result)
+
+
+class UpscaleBillAfterResetTests(TestCase):
+    def test_backfill_creates_upscale_open_bill(self) -> None:
+        from core.import_services.gl_backfill import backfill_gl_ap_documents
+        from core.import_services.gl_transaction_router import RouteResult
+        from core.models import Currency, Supplier
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        Supplier.objects.create(
+            display_name="upscale-reset-test",
+            company_name="upscale-reset-test",
+            currency=currency,
+            is_active=True,
+        )
+
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / "candidates.jsonl"
+            cache_path.write_text(
+                json.dumps(
+                    {
+                        "idempotency_key": "QB-GL-upscale-reset",
+                        "_target": "bill",
+                        "entry_date": "2026-04-20",
+                        "entry_name": "upscale-reset-test",
+                        "amount": "4650000",
+                        "transaction_type": "Bill",
+                        "bank_account_code": "21100",
+                        "side": "credit",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with patch(
+                "core.import_services.gl_backfill.route_gl_row",
+                return_value=RouteResult(status="created", document_type="bill", document_id=99),
+            ) as mock_route:
+                stats = backfill_gl_ap_documents(
+                    [],
+                    SimpleNamespace(id=1),
+                    confirm_from_cache=cache_path,
+                )
+            mock_route.assert_called_once()
+        self.assertEqual(stats["bills_created"], 1)
+        self.assertFalse(stats.get("dry_run"))
+
+
+class ValidateGlSupplierApCommandTests(TestCase):
+    """Exit-code behavior for validate_gl_supplier_ap management command."""
+
+    def _run_validate(self, **kwargs):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("validate_gl_supplier_ap", stdout=out, **kwargs)
+        return out.getvalue()
+
+    @patch("core.management.commands.validate_gl_supplier_ap.calc_supplier_open_balance")
+    @patch("core.management.commands.validate_gl_supplier_ap.Supplier")
+    @patch("core.management.commands.validate_gl_supplier_ap.suppliers_dashboard_summary")
+    @patch("core.management.commands.validate_gl_supplier_ap._load_unpaid_xls_summary")
+    @patch("core.management.commands.validate_gl_supplier_ap.simulate_gl_ap_from_files")
+    @patch("core.management.commands.validate_gl_supplier_ap.resolve_gl_csv_paths")
+    def test_passes_when_unpaid_xls_banner_matches_despite_simulator_drift(
+        self,
+        mock_resolve_paths,
+        mock_simulate,
+        mock_xls_summary,
+        mock_banner,
+        mock_supplier_cls,
+        mock_calc_balance,
+    ) -> None:
+        import tempfile
+
+        from django.core.management import call_command
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xls_path = Path(tmp) / "Unpaid Bills.xls"
+            xls_path.write_bytes(b"dummy")
+            mock_resolve_paths.return_value = [Path(tmp) / "gl.csv"]
+            mock_simulate.return_value = {
+                "expected_bills_owed_egp_native": Decimal("4571040.00"),
+                "vendors": [
+                    {
+                        "supplier_name": "up scale",
+                        "expected_open_native": "4650000.00",
+                        "currency_code": "EGP",
+                        "expected_open_egp": "4650000.00",
+                    },
+                    {
+                        "supplier_name": "usd-vendor",
+                        "expected_open_native": "100.00",
+                        "currency_code": "USD",
+                        "expected_open_egp": "5000.00",
+                    },
+                ],
+            }
+            mock_xls_summary.return_value = {"count": 23, "egp_total": Decimal("4650000.00")}
+            mock_banner.return_value = {
+                "unpaid": {"combined_egp_total": "4650000.00"},
+            }
+            supplier = SimpleNamespace(id=1, currency_id=1, currency=SimpleNamespace(code="EGP"))
+            mock_supplier_cls.objects.filter.return_value.first.return_value = supplier
+            mock_calc_balance.return_value = Decimal("4650000.00")
+
+            out = StringIO()
+            call_command(
+                "validate_gl_supplier_ap",
+                compare_db=True,
+                vendor_only=True,
+                egp_banner=True,
+                unpaid_xls=str(xls_path),
+                csv_dir=tmp,
+                stdout=out,
+            )
+            output = out.getvalue()
+
+        self.assertIn("PASS (Unpaid Bills.xls banner)", output)
+        self.assertIn("WARN (GL simulator drift)", output)
+        self.assertIn("4650000.00", output)
+
+    @patch("core.management.commands.validate_gl_supplier_ap.calc_supplier_open_balance")
+    @patch("core.management.commands.validate_gl_supplier_ap.Supplier")
+    @patch("core.management.commands.validate_gl_supplier_ap.suppliers_dashboard_summary")
+    @patch("core.management.commands.validate_gl_supplier_ap._load_unpaid_xls_summary")
+    @patch("core.management.commands.validate_gl_supplier_ap.simulate_gl_ap_from_files")
+    @patch("core.management.commands.validate_gl_supplier_ap.resolve_gl_csv_paths")
+    def test_strict_simulator_fails_on_per_vendor_drift(
+        self,
+        mock_resolve_paths,
+        mock_simulate,
+        mock_xls_summary,
+        mock_banner,
+        mock_supplier_cls,
+        mock_calc_balance,
+    ) -> None:
+        import tempfile
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xls_path = Path(tmp) / "Unpaid Bills.xls"
+            xls_path.write_bytes(b"dummy")
+            mock_resolve_paths.return_value = [Path(tmp) / "gl.csv"]
+            mock_simulate.return_value = {
+                "expected_bills_owed_egp_native": Decimal("4571040.00"),
+                "vendors": [
+                    {
+                        "supplier_name": "usd-vendor",
+                        "expected_open_native": "100.00",
+                        "currency_code": "USD",
+                        "expected_open_egp": "5000.00",
+                    },
+                ],
+            }
+            mock_xls_summary.return_value = {"count": 1, "egp_total": Decimal("4650000.00")}
+            mock_banner.return_value = {
+                "unpaid": {"combined_egp_total": "4650000.00"},
+            }
+            supplier = SimpleNamespace(id=2, currency_id=1, currency=SimpleNamespace(code="USD"))
+            mock_supplier_cls.objects.filter.return_value.first.return_value = supplier
+            mock_calc_balance.return_value = Decimal("0.00")
+
+            out = StringIO()
+            with self.assertRaises(CommandError):
+                call_command(
+                    "validate_gl_supplier_ap",
+                    compare_db=True,
+                    vendor_only=True,
+                    egp_banner=True,
+                    strict_simulator=True,
+                    unpaid_xls=str(xls_path),
+                    csv_dir=tmp,
+                    stdout=out,
+                )
+
+    @patch("core.management.commands.validate_gl_supplier_ap.suppliers_dashboard_summary")
+    @patch("core.management.commands.validate_gl_supplier_ap._load_unpaid_xls_summary")
+    @patch("core.management.commands.validate_gl_supplier_ap.simulate_gl_ap_from_files")
+    @patch("core.management.commands.validate_gl_supplier_ap.resolve_gl_csv_paths")
+    def test_fails_when_unpaid_xls_banner_mismatch(
+        self,
+        mock_resolve_paths,
+        mock_simulate,
+        mock_xls_summary,
+        mock_banner,
+    ) -> None:
+        import tempfile
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xls_path = Path(tmp) / "Unpaid Bills.xls"
+            xls_path.write_bytes(b"dummy")
+            mock_resolve_paths.return_value = [Path(tmp) / "gl.csv"]
+            mock_simulate.return_value = {
+                "expected_bills_owed_egp_native": Decimal("100.00"),
+                "vendors": [],
+            }
+            mock_xls_summary.return_value = {"count": 1, "egp_total": Decimal("4650000.00")}
+            mock_banner.return_value = {
+                "unpaid": {"combined_egp_total": "100.00"},
+            }
+
+            out = StringIO()
+            with self.assertRaises(CommandError):
+                call_command(
+                    "validate_gl_supplier_ap",
+                    compare_db=True,
+                    egp_banner=True,
+                    unpaid_xls=str(xls_path),
+                    csv_dir=tmp,
+                    stdout=out,
+                )
+
+
+class ReportedProjectBalanceTests(TestCase):
+    def test_reported_summary_overrides_live_zeros(self) -> None:
+        from core.models import Currency, Customer, CustomerProject
+        from core.project_services import serialize_project
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        customer = Customer.objects.create(name="Cash customer EGP", currency=currency, is_active=True)
+        project = CustomerProject.objects.create(
+            customer=customer,
+            name="Unit 108",
+            external_ref="108",
+            reported_income=Decimal("5000"),
+            reported_costs=Decimal("3000"),
+            reported_profit=Decimal("2000"),
+        )
+        data = serialize_project(project, include_summary=True)
+        self.assertEqual(data["income"], "5000.00")
+        self.assertEqual(data["costs"], "3000.00")
+        self.assertEqual(data["profit"], "2000.00")
+        self.assertEqual(data["summary_source"], "quickbooks_import")
+        self.assertEqual(data["live_income"], "0.00")

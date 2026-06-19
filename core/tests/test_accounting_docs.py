@@ -9,12 +9,19 @@ from unittest.mock import Mock, patch
 from django.test import SimpleTestCase
 
 from core.accounting_docs_services import (
+    _aggregate_bills_by_currency_egp,
+    _bill_balance_in_currency,
     build_supplier_mailing_address,
+    calc_supplier_overdue_balance,
     compute_bill_totals,
+    resolve_bill_due_date,
     suppliers_dashboard_summary,
     validate_je_balanced,
 )
+from core.accounting_docs_serializers import BillCategoryLineWriteSerializer
+from core.import_services.gl_transaction_router import _route_target_for_type
 from core.models import Bill
+from datetime import date, timedelta
 
 
 class ValidateJeBalancedTests(SimpleTestCase):
@@ -77,41 +84,187 @@ class SupplierMailingAddressTests(SimpleTestCase):
         self.assertIn("Egypt", address)
 
 
+class SupplierDisplayOpenBalanceTests(SimpleTestCase):
+    def test_prefers_reported_open_balance(self) -> None:
+        from core.accounting_docs_services import supplier_display_open_balance
+
+        supplier = SimpleNamespace(
+            id=1,
+            reported_open_balance=Decimal("4650000.00"),
+            currency_id=1,
+            currency=SimpleNamespace(code="EGP"),
+        )
+        with patch("core.accounting_docs_services.calc_supplier_open_balance") as mock_calc:
+            balance = supplier_display_open_balance(supplier)
+        mock_calc.assert_not_called()
+        self.assertEqual(balance, Decimal("4650000.00"))
+
+    def test_falls_back_to_open_bills(self) -> None:
+        from core.accounting_docs_services import supplier_display_open_balance
+
+        supplier = SimpleNamespace(id=2, reported_open_balance=None)
+        with patch("core.accounting_docs_services.calc_supplier_open_balance", return_value=Decimal("1500.00")):
+            balance = supplier_display_open_balance(supplier)
+        self.assertEqual(balance, Decimal("1500.00"))
+
+    def test_serialize_supplier_includes_balance_source(self) -> None:
+        from core.accounting_docs_services import serialize_supplier
+
+        supplier = SimpleNamespace(
+            id=3,
+            currency_id=1,
+            currency=SimpleNamespace(code="EGP"),
+            currency_locked=False,
+            title="",
+            first_name="",
+            middle_name="",
+            last_name="",
+            suffix="",
+            display_name="Acme",
+            company_name="",
+            email="",
+            phone="",
+            mobile="",
+            fax="",
+            other="",
+            website="",
+            email_cc="",
+            email_bcc="",
+            street_address_1="",
+            street_address_2="",
+            city="",
+            province="",
+            postal_code="",
+            country="",
+            notes="",
+            business_id_no="",
+            cost_rate_per_hr=None,
+            billing_rate_per_hr=None,
+            payment_term_id=None,
+            account_no="",
+            default_expense_category_id=None,
+            is_active=True,
+            updated_at=None,
+            updated_by=None,
+            reported_open_balance=Decimal("2500.00"),
+        )
+        with patch("core.accounting_docs_services.build_supplier_mailing_address", return_value=""):
+            data = serialize_supplier(supplier)
+        self.assertEqual(data["open_balance"], "2500.00")
+        self.assertEqual(data["open_balance_source"], "quickbooks_import")
+
+
+class BillBalanceConversionTests(SimpleTestCase):
+    @patch("core.accounting_docs_services._currency_rates_map")
+    def test_converts_usd_bill_to_egp_supplier(self, mock_rates) -> None:
+        mock_rates.return_value = {"USD": Decimal("50"), "EGP": Decimal("1")}
+        bill = SimpleNamespace(
+            currency_id=1,
+            currency=SimpleNamespace(code="USD"),
+            exchange_rate=Decimal("50"),
+        )
+        converted = _bill_balance_in_currency(Decimal("100.00"), bill, "EGP", rates_by_code=mock_rates.return_value)
+        self.assertEqual(converted, Decimal("5000.00"))
+
+
+class AggregateBillsByCurrencyEgpTests(SimpleTestCase):
+    @patch("core.accounting_docs_services._currency_rates_map")
+    def test_uses_bill_exchange_rate_for_egp_total(self, mock_rates) -> None:
+        mock_rates.return_value = {"USD": Decimal("40"), "EGP": Decimal("1")}
+        bill = SimpleNamespace(
+            currency_id=1,
+            currency=SimpleNamespace(code="USD"),
+            exchange_rate=Decimal("50"),
+            balance_due=Decimal("100.00"),
+        )
+        qs = Mock()
+        qs.select_related.return_value = [bill]
+        result = _aggregate_bills_by_currency_egp(qs)
+        self.assertEqual(result["by_currency"]["USD"], "100.00")
+        self.assertEqual(result["egp_total"], "5000.00")
+        self.assertEqual(result["count"], 1)
+
+
 class SuppliersDashboardSummaryTests(SimpleTestCase):
-    @patch("core.accounting_docs_services.Currency.objects")
-    @patch("core.accounting_docs_services.BillPayment.objects")
-    @patch("core.accounting_docs_services._aggregate_money_by_currency")
-    @patch("core.accounting_docs_services.Bill.objects")
-    def test_suppliers_dashboard_summary(self, mock_bill, mock_agg, mock_payment, mock_currency) -> None:
-        overdue_qs = Mock()
-        open_bills_qs = Mock()
-        open_base = Mock()
-        open_base.filter.return_value = overdue_qs
-        open_base.exclude.return_value.exclude.return_value = open_bills_qs
-
-        all_open = Mock()
-        all_open.filter.return_value = open_base
-        all_open.select_related.return_value = []
-        all_open.count.return_value = 3
-        mock_bill.filter.return_value.exclude.return_value = all_open
-
-        mock_agg.side_effect = [
-            {"by_currency": {"USD": "100.00"}, "count": 1, "egp_total": "5000.00"},
-            {"by_currency": {"EGP": "250.00"}, "count": 2, "egp_total": "250.00"},
-        ]
-
-        egp = SimpleNamespace(code="EGP", conversion_rate_to_egp=Decimal("1"))
-        mock_currency.filter.return_value.first.return_value = egp
-        mock_payment.filter.return_value.select_related.return_value = [
-            SimpleNamespace(currency_id=1, currency=egp, total_amount=Decimal("75.00")),
-        ]
+    @patch("core.accounting_docs_services._currency_rates_map")
+    @patch("core.accounting_docs_services._rollup_supplier_ap_summary")
+    @patch("core.accounting_docs_services._aggregate_payment_lines_to_egp")
+    def test_suppliers_dashboard_summary(
+        self,
+        mock_paid,
+        mock_rollup,
+        mock_rates,
+    ) -> None:
+        mock_rates.return_value = {"EGP": Decimal("1"), "USD": Decimal("50")}
+        mock_rollup.return_value = {
+            "overdue": {"by_currency": {"EGP": "500.00"}, "count": 3, "egp_total": "500.00"},
+            "open_bills": {"by_currency": {"USD": "100.00"}, "count": 1, "egp_total": "5000.00"},
+            "vendor_credits": {"by_currency": {"EGP": "-250.00"}, "count": 2, "egp_total": "-250.00"},
+            "bills_owed_egp": Decimal("5500.00"),
+            "net_ap_egp": Decimal("5250.00"),
+            "vendor_credits_egp": "-250.00",
+        }
+        mock_paid.return_value = {"by_currency": {"EGP": "75.00"}, "count": 1, "egp_total": "75.00"}
 
         result = suppliers_dashboard_summary()
 
-        self.assertIn("open_balance_total", result)
-        self.assertEqual(result["unbilled"]["count"], 0)
-        self.assertEqual(result["unpaid"]["overdue"]["count"], 1)
-        self.assertEqual(result["unpaid"]["open_bills"]["count"], 2)
-        self.assertEqual(result["paid_last_30"]["count"], 1)
-        mock_agg.assert_any_call(overdue_qs)
-        mock_agg.assert_any_call(open_bills_qs)
+        self.assertEqual(result["display_currency"], "EGP")
+        self.assertEqual(result["reconciliation"]["supplier_open_balances_egp"], "5250.00")
+        self.assertEqual(result["reconciliation"]["bills_owed_egp"], "5500.00")
+        self.assertEqual(result["reconciliation"]["vendor_credits_egp"], "-250.00")
+        self.assertEqual(result["vendor_credits"]["count"], 2)
+        self.assertFalse(result["import_surplus_warning"])
+        self.assertEqual(result["unpaid"]["overdue"]["count"], 3)
+        self.assertEqual(result["unpaid"]["open_bills"]["count"], 1)
+
+    @patch("core.accounting_docs_services._currency_rates_map")
+    @patch("core.accounting_docs_services._aggregate_payment_lines_to_egp")
+    @patch("core.accounting_docs_services._rollup_supplier_ap_summary")
+    def test_import_surplus_warning_when_many_credits_no_bills_owed(
+        self, mock_rollup, mock_paid, mock_rates
+    ) -> None:
+        mock_rates.return_value = {"EGP": Decimal("1")}
+        mock_rollup.return_value = {
+            "overdue": {"by_currency": {}, "count": 0, "egp_total": "0.00"},
+            "open_bills": {"by_currency": {}, "count": 0, "egp_total": "0.00"},
+            "vendor_credits": {"by_currency": {"EGP": "-100.00"}, "count": 60, "egp_total": "-100.00"},
+            "bills_owed_egp": Decimal("0"),
+            "net_ap_egp": Decimal("-100.00"),
+            "vendor_credits_egp": "-100.00",
+        }
+        mock_paid.return_value = {"by_currency": {}, "count": 0, "egp_total": "0.00"}
+        result = suppliers_dashboard_summary()
+        self.assertTrue(result["import_surplus_warning"])
+
+
+class ResolveBillDueDateTests(SimpleTestCase):
+    def test_net_30_when_no_term(self) -> None:
+        supplier = SimpleNamespace(payment_term_id=None)
+        bill_date = date(2025, 1, 15)
+        due = resolve_bill_due_date(bill_date, supplier)
+        self.assertEqual(due, bill_date + timedelta(days=30))
+
+    def test_explicit_due_date_wins(self) -> None:
+        supplier = SimpleNamespace(payment_term_id=None)
+        explicit = date(2025, 6, 1)
+        due = resolve_bill_due_date(date(2025, 1, 1), supplier, explicit_due=explicit)
+        self.assertEqual(due, explicit)
+
+
+class BillCategoryLineSerializerTests(SimpleTestCase):
+    def test_chart_account_clears_category_id(self) -> None:
+        with patch("core.models.BankAccount.objects.filter") as mock_filter:
+            mock_filter.return_value.exists.return_value = True
+            ser = BillCategoryLineWriteSerializer(
+                data={"chart_account_id": 128, "category_id": 128, "amount": "100.00"}
+            )
+            self.assertTrue(ser.is_valid(), ser.errors)
+            self.assertIsNone(ser.validated_data.get("category_id"))
+            self.assertEqual(ser.validated_data["chart_account_id"], 128)
+
+
+class GlBillRouteTests(SimpleTestCase):
+    def test_bill_type_routes_to_bill_document(self) -> None:
+        meta = _route_target_for_type("Bill")
+        self.assertEqual(meta["target_document"], "bill")
+        self.assertIn("Bills page", meta["linked_summary"])

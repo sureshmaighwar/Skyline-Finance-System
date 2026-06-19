@@ -47,7 +47,7 @@ class ComputeExpenseTotalsTests(SimpleTestCase):
 
 
 class ExpenseCreateUpdateSerializerTests(SimpleTestCase):
-    def test_requires_payee(self):
+    def test_requires_payee_or_supplier(self):
         ser = ExpenseCreateUpdateSerializer(
             data={
                 "payment_account_id": 1,
@@ -58,6 +58,18 @@ class ExpenseCreateUpdateSerializerTests(SimpleTestCase):
         )
         self.assertFalse(ser.is_valid())
         self.assertIn("payee_room_id", ser.errors)
+
+    def test_accepts_supplier_without_payee(self):
+        ser = ExpenseCreateUpdateSerializer(
+            data={
+                "supplier_id": 1,
+                "payment_account_id": 1,
+                "payment_date": "2026-01-01",
+                "currency_id": 1,
+                "lines": [{"category_id": 1, "amount": "100.00"}],
+            }
+        )
+        self.assertTrue(ser.is_valid(), ser.errors)
 
     def test_requires_category(self):
         ser = ExpenseCreateUpdateSerializer(

@@ -7,9 +7,10 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT, TRANSACTION_KIND_EXPENSE, TRANSACTION_KIND_PAYMENT
+from core.models import BankAccount
 
 from core.bank_services import (
     REGISTER_DEFAULT_ORDERING,
@@ -17,14 +18,35 @@ from core.bank_services import (
     _build_receptionist_memo,
     _compute_balance_map_chronological,
     _register_entry_actions,
+    _register_entry_search_q,
     _register_category_fields,
     _resolve_register_ordering,
     _sort_light_items,
     create_register_entry,
     default_side_for_kind,
     delete_register_entry,
+    serialize_bank_account_list,
     serialize_register_entry,
 )
+
+
+class RegisterSearchFilterTests(TestCase):
+    databases = {"default"}
+
+    def test_register_entry_search_q_includes_entry_name(self) -> None:
+        q = _register_entry_search_q("Cash customer EGP Unit")
+        self.assertIn("entry_name__icontains", str(q))
+
+    def test_register_entry_search_q_includes_unit_label(self) -> None:
+        q = _register_entry_search_q("unit")
+        self.assertIn("unit_label__icontains", str(q))
+
+    def test_register_row_matches_search_checks_all_fields(self) -> None:
+        from core.bank_services import _register_row_matches_search
+
+        row = {"memo": "payment", "unit_label": "Unit8", "name": ""}
+        self.assertTrue(_register_row_matches_search(row, "unit"))
+        self.assertFalse(_register_row_matches_search(row, "missing"))
 
 
 class DefaultSideForKindTests(SimpleTestCase):
@@ -256,3 +278,91 @@ class RegisterEntryActionsTests(SimpleTestCase):
         delete_register_entry(account, 10, SimpleNamespace(id=1))
 
         entry.delete.assert_called_once()
+
+
+class SerializeBankAccountListBalanceTests(SimpleTestCase):
+    def test_quickbooks_balance_is_starting_only(self) -> None:
+        row = SimpleNamespace(
+            id=1,
+            code="11101",
+            name="NBE EGP",
+            description="",
+            account_type="cash_and_equivalents",
+            detail_type="checking",
+            parent_id=None,
+            parent=None,
+            is_subaccount=False,
+            currency_id=1,
+            currency=SimpleNamespace(code="EGP"),
+            starting_balance=Decimal("102497.44"),
+            balance_as_of_date=None,
+            receptionist_register=False,
+            is_active=True,
+            updated_at=None,
+            updated_by=None,
+        )
+        payload = serialize_bank_account_list(row, manual_delta=Decimal("-840409.00"))
+        self.assertEqual(payload["quickbooks_balance"], "102497.44")
+        self.assertEqual(payload["bank_balance"], "-737911.56")
+        self.assertEqual(payload["starting_balance"], "102497.44")
+
+
+class ReconcileCoaBankBalanceTests(TestCase):
+    def setUp(self) -> None:
+        from core.models import BankRegisterEntry, BankTransactionType, Currency
+
+        self.currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        self.account = BankAccount.objects.create(
+            code="11999",
+            name="Reconcile Test Cash",
+            account_type="cash_and_equivalents",
+            currency=self.currency,
+            starting_balance=Decimal("1000.00"),
+        )
+        self.tx_type, _ = BankTransactionType.objects.get_or_create(
+            name="Expense",
+            defaults={"kind": "expense", "is_active": True},
+        )
+        BankRegisterEntry.objects.create(
+            bank_account=self.account,
+            transaction_type=self.tx_type,
+            entry_date=date(2025, 6, 1),
+            side=SIDE_DEBIT,
+            amount=Decimal("250.00"),
+            memo="Historical",
+            affects_balance=True,
+        )
+
+    def test_freeze_makes_bank_balance_match_quickbooks(self) -> None:
+        from core.coa_reconcile_services import reconcile_coa_bank_balances
+
+        before = serialize_bank_account_list(self.account, manual_delta=Decimal("250.00"))
+        self.assertEqual(before["quickbooks_balance"], "1000.00")
+        self.assertEqual(before["bank_balance"], "1250.00")
+
+        reconcile_coa_bank_balances(dry_run=False)
+
+        after = serialize_bank_account_list(self.account, manual_delta=Decimal("0"))
+        self.assertEqual(after["quickbooks_balance"], "1000.00")
+        self.assertEqual(after["bank_balance"], "1000.00")
+
+    def test_new_live_entry_moves_bank_balance_only(self) -> None:
+        from core.coa_reconcile_services import reconcile_coa_bank_balances
+        from core.models import BankRegisterEntry
+
+        reconcile_coa_bank_balances(dry_run=False)
+        BankRegisterEntry.objects.create(
+            bank_account=self.account,
+            transaction_type=self.tx_type,
+            entry_date=date(2026, 6, 19),
+            side=SIDE_DEBIT,
+            amount=Decimal("50.00"),
+            memo="New live entry",
+            affects_balance=True,
+        )
+        payload = serialize_bank_account_list(self.account, manual_delta=Decimal("50.00"))
+        self.assertEqual(payload["quickbooks_balance"], "1000.00")
+        self.assertEqual(payload["bank_balance"], "1050.00")
