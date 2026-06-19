@@ -213,6 +213,8 @@ def serialize_expense_list_row(expense: Expense) -> dict[str, Any]:
         "type": "Expense",
         "payee_room_id": expense.payee_room_id,
         "payee_label": _room_label(expense.payee_room),
+        "supplier_id": expense.supplier_id,
+        "supplier_label": expense.supplier.display_name if expense.supplier_id and expense.supplier else "",
         "category_summary": _category_summary(lines),
         "category_id": lines[0].category_id if len(lines) == 1 else None,
         "subtotal": str(expense.subtotal),
@@ -227,7 +229,7 @@ def serialize_expense_list_row(expense: Expense) -> dict[str, Any]:
 
 def serialize_expense_detail(expense: Expense) -> dict[str, Any]:
     lines = []
-    for ln in expense.lines.select_related("category", "chart_account", "tax_rate", "project_room").all():
+    for ln in expense.lines.select_related("category", "chart_account", "tax_rate", "project_room", "customer", "project").all():
         lines.append(
             {
                 "id": ln.id,
@@ -243,6 +245,8 @@ def serialize_expense_detail(expense: Expense) -> dict[str, Any]:
                 "tax_rate_id": ln.tax_rate_id,
                 "tax_amount": str(ln.tax_amount),
                 "billable": ln.billable,
+                "customer_id": ln.customer_id,
+                "project_id": ln.project_id,
                 "project_room_id": ln.project_room_id,
                 "project_room_label": _room_label(ln.project_room),
                 "sort_order": ln.sort_order,
@@ -263,6 +267,8 @@ def serialize_expense_detail(expense: Expense) -> dict[str, Any]:
         "ref_no": expense.ref_no,
         "payee_room_id": expense.payee_room_id,
         "payee_label": _room_label(expense.payee_room),
+        "supplier_id": expense.supplier_id,
+        "supplier_label": expense.supplier.display_name if expense.supplier_id and expense.supplier else "",
         "payment_account_id": expense.payment_account_id,
         "payment_account_label": f"{expense.payment_account.code} {expense.payment_account.name}",
         "payment_date": expense.payment_date.isoformat(),
@@ -288,6 +294,7 @@ def list_expenses(*, filters: dict[str, Any], page: int, limit: int) -> dict[str
         "currency",
         "payment_account",
         "payment_method",
+        "supplier",
     ).prefetch_related("lines__category")
     qs = _apply_expense_filters(qs, filters)
     total = qs.count()
@@ -304,6 +311,7 @@ def get_expense_detail(expense_id: int) -> dict[str, Any]:
             "currency",
             "payment_account",
             "payment_method",
+            "supplier",
         )
         .prefetch_related("lines__category", "lines__tax_rate", "lines__project_room", "attachments")
         .get(pk=expense_id)
@@ -332,13 +340,28 @@ def _sync_lines(expense: Expense, lines_payload: list[dict[str, Any]], tax_mode:
             tax_rate=tax_rate,
             tax_amount=tax_amount,
             billable=bool(row.get("billable")),
+            customer_id=row.get("customer_id") or None,
+            project_id=row.get("project_id") or None,
             project_room_id=row.get("project_room_id") or None,
             sort_order=row.get("sort_order", index),
         )
 
 
+def _serialize_expense_import_stub(expense: Expense) -> dict[str, Any]:
+    """Minimal expense payload for bulk import (avoids heavy select_related detail)."""
+    payment_date = expense.payment_date
+    if hasattr(payment_date, "isoformat"):
+        payment_date = payment_date.isoformat()
+    return {
+        "id": expense.id,
+        "ref_no": expense.ref_no,
+        "total": str(expense.total),
+        "payment_date": str(payment_date),
+    }
+
+
 @transaction.atomic
-def create_expense(payload: dict[str, Any], user) -> dict[str, Any]:
+def create_expense(payload: dict[str, Any], user, *, import_mode: bool = False) -> dict[str, Any]:
     from core.models import BankAccount
 
     if not BankAccount.objects.filter(pk=payload["payment_account_id"]).exists():
@@ -349,6 +372,7 @@ def create_expense(payload: dict[str, Any], user) -> dict[str, Any]:
     expense = Expense.objects.create(
         ref_no=payload.get("ref_no") or _next_ref_no(),
         payee_room_id=payload.get("payee_room_id") or None,
+        supplier_id=payload.get("supplier_id") or None,
         payment_account_id=payload["payment_account_id"],
         payment_date=payload["payment_date"],
         payment_method_id=payload.get("payment_method_id") or None,
@@ -373,6 +397,8 @@ def create_expense(payload: dict[str, Any], user) -> dict[str, Any]:
         resource_id=str(expense.id),
         detail=f"ref_no={expense.ref_no} total={expense.total}",
     )
+    if import_mode or payload.get("import_mode"):
+        return _serialize_expense_import_stub(expense)
     return get_expense_detail(expense.id)
 
 
@@ -388,6 +414,8 @@ def update_expense(expense_id: int, payload: dict[str, Any], user) -> dict[str, 
     if payload.get("ref_no") is not None:
         expense.ref_no = payload["ref_no"]
     expense.payee_room_id = payload.get("payee_room_id", expense.payee_room_id)
+    if "supplier_id" in payload:
+        expense.supplier_id = payload.get("supplier_id") or None
     expense.payment_account_id = payload.get("payment_account_id", expense.payment_account_id)
     expense.payment_date = payload.get("payment_date", expense.payment_date)
     expense.payment_method_id = payload.get("payment_method_id", expense.payment_method_id)
@@ -464,22 +492,20 @@ def update_listing_category(expense_id: int, category_id: int | None, user) -> d
     )
 
 
-def export_expenses_csv(filters: dict[str, Any]) -> str:
-    qs = Expense.objects.select_related("payee_room", "currency").prefetch_related("lines__category")
+def _expenses_export_rows(filters: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    headers = ["Date", "Type", "No.", "Payee", "Supplier", "Category", "Subtotal", "Tax", "Total", "Currency", "Total EGP"]
+    qs = Expense.objects.select_related("payee_room", "currency", "supplier").prefetch_related("lines__category")
     qs = _apply_expense_filters(qs, filters)
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(
-        ["Date", "Type", "No.", "Payee", "Category", "Subtotal", "Tax", "Total", "Currency", "Total EGP"]
-    )
+    rows: list[list[Any]] = []
     for expense in qs[:5000]:
         lines = list(expense.lines.all())
-        writer.writerow(
+        rows.append(
             [
                 expense.payment_date.isoformat(),
                 "Expense",
                 expense.ref_no,
                 _room_label(expense.payee_room),
+                expense.supplier.display_name if expense.supplier_id and expense.supplier else "",
                 _category_summary(lines),
                 expense.subtotal,
                 expense.tax_total,
@@ -488,7 +514,28 @@ def export_expenses_csv(filters: dict[str, Any]) -> str:
                 expense.total_egp,
             ]
         )
-    return buffer.getvalue()
+    return headers, rows
+
+
+def export_expenses_csv(filters: dict[str, Any]) -> str:
+    from core.export_services import build_csv_text
+
+    headers, rows = _expenses_export_rows(filters)
+    return build_csv_text(headers, rows)
+
+
+def export_expenses_xlsx(filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_xlsx_bytes
+
+    headers, rows = _expenses_export_rows(filters)
+    return build_xlsx_bytes(headers, rows)
+
+
+def export_expenses_pdf(filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_tabular_pdf_bytes
+
+    headers, rows = _expenses_export_rows(filters)
+    return build_tabular_pdf_bytes(title="Expenses", headers=headers, rows=rows)
 
 
 def save_attachment(expense_id: int, uploaded_file, user) -> dict[str, Any]:

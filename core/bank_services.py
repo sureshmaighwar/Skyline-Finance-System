@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import time
 from datetime import date, datetime
 from decimal import Decimal
@@ -34,6 +35,7 @@ from core.models import (
     SubTransaction,
     TransactionsLog,
 )
+from core.register_metadata import build_register_enrichment_map
 
 TWO = Decimal("0.01")
 _RECEPTIONIST_TOTAL_CACHE: dict[str, tuple[float, Decimal]] = {}
@@ -67,12 +69,13 @@ def serialize_bank_account(
     balance: Decimal | None = None,
     include_balance: bool = True,
 ) -> dict[str, Any]:
+    starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
     if include_balance:
         if balance is None:
             balance = compute_account_balance(row)
-        balance_str = str(balance.quantize(TWO))
+        register_balance_str = str(balance.quantize(TWO))
     else:
-        balance_str = "0"
+        register_balance_str = "0"
     return {
         "id": row.id,
         "code": row.code,
@@ -87,12 +90,12 @@ def serialize_bank_account(
         "is_subaccount": row.is_subaccount,
         "currency_id": row.currency_id,
         "currency_code": row.currency.code if row.currency_id else None,
-        "starting_balance": str(row.starting_balance.quantize(TWO)),
+        "starting_balance": str(starting),
         "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
         "receptionist_register": row.receptionist_register,
         "is_active": row.is_active,
-        "quickbooks_balance": balance_str,
-        "bank_balance": balance_str,
+        "quickbooks_balance": str(starting),
+        "bank_balance": register_balance_str,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         "updated_by_name": _user_label(row.updated_by),
     }
@@ -125,25 +128,52 @@ def _register_entry_actions(row: BankRegisterEntry) -> dict[str, Any]:
     source_id = getattr(row, "source_id", None)
     can_edit = False
     can_delete = False
+    delete_action: str | None = None
     source_edit_path: str | None = None
 
     if source_type == BankRegisterEntry.SOURCE_MANUAL:
         can_edit = True
         can_delete = True
+        delete_action = "delete"
     elif source_type == BankRegisterEntry.SOURCE_EXPENSE and source_id:
         can_edit = True
         can_delete = True
+        delete_action = "delete"
         source_edit_path = f"/dashboard/accounting-team/expenses/{source_id}"
+    elif source_type == BankRegisterEntry.SOURCE_JOURNAL and source_id:
+        from core.models import JournalEntry
+
+        je = JournalEntry.objects.filter(pk=source_id).only("is_posted", "voided_at").first()
+        source_edit_path = f"/dashboard/accounting-team/journal-entries/{source_id}"
+        if je and not je.voided_at:
+            can_edit = True
+            if je.is_posted:
+                can_delete = True
+                delete_action = "void"
+            else:
+                can_delete = True
+                delete_action = "delete"
+    elif source_type == BankRegisterEntry.SOURCE_TRANSFER and source_id:
+        source_edit_path = f"/dashboard/accounting-team/transfers/{source_id}"
+    elif source_type == BankRegisterEntry.SOURCE_BILL_PAYMENT and source_id:
+        source_edit_path = "/dashboard/accounting-team/pay-bills"
+    elif source_type == BankRegisterEntry.SOURCE_INVOICE_PAYMENT and source_id:
+        source_edit_path = f"/dashboard/accounting-team/receive-payment/{source_id}"
 
     return {
         "source_id": source_id,
         "can_edit": can_edit,
         "can_delete": can_delete,
+        "delete_action": delete_action,
         "source_edit_path": source_edit_path,
     }
 
 
-def serialize_register_entry(row: BankRegisterEntry) -> dict[str, Any]:
+def serialize_register_entry(
+    row: BankRegisterEntry,
+    *,
+    enrichment: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     debit = str(row.amount.quantize(TWO)) if row.side == SIDE_DEBIT else ""
     credit = str(row.amount.quantize(TWO)) if row.side == SIDE_CREDIT else ""
     unit_label = getattr(row, "unit_label", None) or None
@@ -165,6 +195,12 @@ def serialize_register_entry(row: BankRegisterEntry) -> dict[str, Any]:
     source_type = getattr(row, "source_type", BankRegisterEntry.SOURCE_MANUAL) or BankRegisterEntry.SOURCE_MANUAL
     source_key = "manual" if source_type == BankRegisterEntry.SOURCE_MANUAL else source_type
     actions = _register_entry_actions(row)
+    extra = enrichment or {}
+    transfer_label = extra.get("transfer_account_label") or ""
+    display_category = category_label
+    if transfer_label and source_type == BankRegisterEntry.SOURCE_TRANSFER:
+        display_category = transfer_label
+    ref_no = extra.get("ref_no") or getattr(row, "ref_number", "") or ""
     return {
         "id": row.id,
         "source": source_key,
@@ -176,13 +212,31 @@ def serialize_register_entry(row: BankRegisterEntry) -> dict[str, Any]:
         "transaction_type_id": row.transaction_type_id,
         "name": entry_name,
         "unit_room_id": row.unit_room_id,
-        "unit_label": unit_label or "",
+        "unit_label": extra.get("unit_display") or unit_label or "",
         "memo": row.memo,
         "category_id": category_id,
         "chart_account_id": getattr(row, "chart_account_id", None),
-        "category_label": category_label,
+        "category_label": display_category,
         "product_service_id": row.product_service_id,
-        "product_service_label": row.product_service.name if row.product_service_id and row.product_service else "",
+        "product_service_label": extra.get("product_display") or (
+            row.product_service.name if row.product_service_id and row.product_service else ""
+        ),
+        "ref_no": ref_no,
+        "supplier_label": extra.get("supplier_label") or "",
+        "customer_label": extra.get("customer_label") or "",
+        "project_label": extra.get("project_label") or "",
+        "quantity": extra.get("quantity") or "",
+        "rate": extra.get("rate") or "",
+        "sales_rep": extra.get("sales_rep") or "",
+        "service_date": extra.get("service_date") or "",
+        "tax_code": extra.get("tax_code") or "",
+        "tax_amount": extra.get("tax_amount") or "",
+        "transfer_account_label": transfer_label,
+        "bill_nos": extra.get("bill_nos") or "",
+        "invoice_no": extra.get("invoice_no") or "",
+        "attachment_count": int(extra.get("attachment_count") or 0),
+        "linked_doc_label": extra.get("linked_doc_label") or "",
+        "linked_doc_path": extra.get("linked_doc_path") or actions.get("source_edit_path"),
         "side": row.side,
         "debit": debit,
         "credit": credit,
@@ -303,7 +357,7 @@ def serialize_bank_account_list(
 ) -> dict[str, Any]:
     del receptionist_total
     starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
-    balance = (starting + manual_delta).quantize(TWO)
+    register_balance = (starting + manual_delta).quantize(TWO)
     return {
         "id": row.id,
         "code": row.code,
@@ -322,8 +376,8 @@ def serialize_bank_account_list(
         "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
         "receptionist_register": row.receptionist_register,
         "is_active": row.is_active,
-        "quickbooks_balance": str(balance),
-        "bank_balance": str(balance),
+        "quickbooks_balance": str(starting),
+        "bank_balance": str(register_balance),
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         "updated_by_name": _user_label(row.updated_by),
     }
@@ -754,6 +808,84 @@ def _manual_balance_delta_before(
     return (deb - cred).quantize(TWO)
 
 
+def _normalize_register_search(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def _register_row_matches_search(row: dict[str, Any], search: str) -> bool:
+    """Case-insensitive partial match across all string fields shown in the register grid."""
+    term = (search or "").strip().lower()
+    if not term:
+        return True
+    compact = _normalize_register_search(term)
+    for value in row.values():
+        if value is None:
+            continue
+        if isinstance(value, (int, float, bool)):
+            text = str(value)
+        elif isinstance(value, str):
+            text = value
+        else:
+            continue
+        lowered = text.lower()
+        if term in lowered:
+            return True
+        if compact and compact in _normalize_register_search(text):
+            return True
+    return False
+
+
+def _register_entry_search_q(search: str) -> Q:
+    """Build OR filter for register row text search (DB layer)."""
+    from core.import_services.gl_transaction_router import resolve_supplier
+    from core.models import BillPayment, Expense
+
+    q = (
+        Q(memo__icontains=search)
+        | Q(entry_name__icontains=search)
+        | Q(unit_label__icontains=search)
+        | Q(ref_number__icontains=search)
+        | Q(transaction_type__name__icontains=search)
+        | Q(chart_account__name__icontains=search)
+        | Q(chart_account__code__icontains=search)
+        | Q(category__name__icontains=search)
+        | Q(category__code__icontains=search)
+        | Q(unit_room__room_name__icontains=search)
+        | Q(unit_room__room_number__icontains=search)
+        | Q(product_service__name__icontains=search)
+        | Q(qb_extra__icontains=search)
+    )
+    compact = search.replace(" ", "")
+    if compact and compact != search:
+        q |= Q(memo__icontains=compact) | Q(entry_name__icontains=compact)
+
+    supplier = resolve_supplier(search, search)
+    if supplier:
+        expense_ids = Expense.objects.filter(supplier_id=supplier.id).values_list("id", flat=True)
+        if expense_ids:
+            q |= Q(source_type=BankRegisterEntry.SOURCE_EXPENSE, source_id__in=expense_ids)
+        payment_ids = (
+            BillPayment.objects.filter(lines__bill__supplier_id=supplier.id)
+            .values_list("id", flat=True)
+            .distinct()
+        )
+        if payment_ids:
+            q |= Q(source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT, source_id__in=payment_ids)
+        q |= Q(memo__icontains=supplier.display_name) | Q(entry_name__icontains=supplier.display_name)
+    else:
+        expense_ids = Expense.objects.filter(supplier__display_name__icontains=search).values_list("id", flat=True)
+        if expense_ids:
+            q |= Q(source_type=BankRegisterEntry.SOURCE_EXPENSE, source_id__in=expense_ids)
+        payment_ids = (
+            BillPayment.objects.filter(lines__bill__supplier__display_name__icontains=search)
+            .values_list("id", flat=True)
+            .distinct()
+        )
+        if payment_ids:
+            q |= Q(source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT, source_id__in=payment_ids)
+    return q
+
+
 def build_account_register(
     account: BankAccount,
     *,
@@ -776,7 +908,11 @@ def build_account_register(
             parsed_to = date.fromisoformat(str(date_to))
         except ValueError:
             pass
-    if account.receptionist_register and not parsed_from and not parsed_to:
+    search = (filters.get("search") or "").strip()
+    if search:
+        parsed_from = None
+        parsed_to = None
+    elif account.receptionist_register and not parsed_from and not parsed_to:
         parsed_to = date.today()
         parsed_from = parsed_to.replace(year=parsed_to.year - 1)
 
@@ -789,9 +925,8 @@ def build_account_register(
         manual_qs = manual_qs.filter(entry_date__gte=parsed_from)
     if parsed_to:
         manual_qs = manual_qs.filter(entry_date__lte=parsed_to)
-    search = (filters.get("search") or "").strip()
     if search:
-        manual_qs = manual_qs.filter(Q(memo__icontains=search) | Q(transaction_type__name__icontains=search))
+        manual_qs = manual_qs.filter(_register_entry_search_q(search))
 
     ordering = _resolve_register_ordering(filters)
 
@@ -807,7 +942,14 @@ def build_account_register(
             page_entries = display_entries[start : start + limit]
         else:
             page_entries = display_entries
-        merged = [_attach_register_balance(serialize_register_entry(r), balance_map) for r in page_entries]
+        enrichment_map = build_register_enrichment_map(page_entries)
+        merged = [
+            _attach_register_balance(
+                serialize_register_entry(r, enrichment=enrichment_map.get(r.id)),
+                balance_map,
+            )
+            for r in page_entries
+        ]
         has_frozen = BankRegisterEntry.objects.filter(bank_account=account, affects_balance=False).exists()
         return {
             "starting_balance": str(opening),
@@ -834,26 +976,22 @@ def build_account_register(
         for r in manual_entries
     ]
     if search:
-        q = search.lower()
         manual_by_id = {r.id: r for r in manual_entries}
+        enrichment_map = build_register_enrichment_map(manual_entries)
         manual_light = [
             item
             for item in manual_light
-            if (
-                lambda row: (
-                    q in (serialize_register_entry(row).get("memo") or "").lower()
-                    or q in (serialize_register_entry(row).get("name") or "").lower()
-                    or q in (serialize_register_entry(row).get("transaction_type") or "").lower()
-                )
-            )(manual_by_id[item["entry_id"]])
+            if _register_row_matches_search(
+                serialize_register_entry(
+                    manual_by_id[item["entry_id"]],
+                    enrichment=enrichment_map.get(item["entry_id"]),
+                ),
+                search,
+            )
         ]
         rec_light = []
-        for row in _receptionist_register_rows(date_from=parsed_from, date_to=parsed_to):
-            if (
-                q in (row.get("memo") or "").lower()
-                or q in (row.get("name") or "").lower()
-                or q in (row.get("transaction_type") or "").lower()
-            ):
+        for row in _receptionist_register_rows(date_from=None, date_to=None):
+            if _register_row_matches_search(row, search):
                 txn_id = int(str(row["id"]).replace("r-", ""))
                 rec_light.append(
                     {
@@ -918,9 +1056,19 @@ def build_account_register(
         page_light = display_light
 
     page_rows: list[dict[str, Any]] = []
+    page_manual_entries = [manual_by_id[item["entry_id"]] for item in page_light if item["kind"] == "manual"]
+    enrichment_map = build_register_enrichment_map(page_manual_entries)
     for item in page_light:
         if item["kind"] == "manual":
-            page_rows.append(_attach_register_balance(serialize_register_entry(manual_by_id[item["entry_id"]]), balance_map))
+            page_rows.append(
+                _attach_register_balance(
+                    serialize_register_entry(
+                        manual_by_id[item["entry_id"]],
+                        enrichment=enrichment_map.get(item["entry_id"]),
+                    ),
+                    balance_map,
+                )
+            )
         else:
             row = rec_map_all.get(item["txn_id"])
             if row:
@@ -1152,6 +1300,22 @@ def delete_register_entry(account: BankAccount, entry_id: int, user=None) -> Non
         from core import expense_services
 
         expense_services.delete_expense(row.source_id, user)
+        return
+    if row.source_type == BankRegisterEntry.SOURCE_JOURNAL and row.source_id:
+        if user is None:
+            raise ValueError("User required to delete journal-linked register entry.")
+        from core import accounting_docs_services as docs
+        from core.models import JournalEntry
+
+        je = JournalEntry.objects.filter(pk=row.source_id).only("is_posted", "voided_at").first()
+        if not je:
+            raise ValueError("Journal entry not found.")
+        if je.voided_at:
+            raise ValueError("Voided journal entries cannot be deleted from the register.")
+        if je.is_posted:
+            docs.void_journal_entry(row.source_id, user)
+            return
+        docs.delete_journal_entry(row.source_id)
         return
     raise ValueError("Cannot delete system-posted register entries.")
 

@@ -84,6 +84,8 @@ export default function JournalEntryFormPage() {
       "1",
   );
 
+  const lineTotals = useMemo(() => sumJournalLines(lines), [lines]);
+
   const taxSummary = useMemo(
     () => computeJournalTaxSummary(lines, taxMode, taxRatesById, conversionRateToEgp, currencyCode),
     [lines, taxMode, taxRatesById, conversionRateToEgp, currencyCode],
@@ -92,6 +94,12 @@ export default function JournalEntryFormPage() {
   useEffect(() => {
     if (isNew && nextNoQuery.data) setJournalNo(String(nextNoQuery.data.journal_no));
   }, [isNew, nextNoQuery.data]);
+
+  useEffect(() => {
+    if (!isNew || currencyId || !currenciesQuery.data?.length) return;
+    const egp = currenciesQuery.data.find((c) => c.code === "EGP");
+    if (egp) setCurrencyId(String(egp.id));
+  }, [isNew, currencyId, currenciesQuery.data]);
 
   useEffect(() => {
     const d = detailQuery.data;
@@ -119,6 +127,10 @@ export default function JournalEntryFormPage() {
       toast.error("Journal number is required.");
       return false;
     }
+    if (!currencyId) {
+      toast.error("Currency is required.");
+      return false;
+    }
     const totals = sumJournalLines(lines);
     if (totals.debit !== totals.credit || totals.debit <= 0) {
       toast.error("Journal must be balanced with debits equal to credits.");
@@ -144,6 +156,7 @@ export default function JournalEntryFormPage() {
       credit: ln.credit || "0",
       description: ln.description,
       customer_id: ln.customer_id,
+      project_id: ln.project_id ?? null,
       tax_rate_id: taxMode === "out_of_scope" ? null : ln.tax_rate_id,
     })),
   });
@@ -244,8 +257,26 @@ export default function JournalEntryFormPage() {
           <QbDocumentTaxSummary
             {...taxSummary}
             currencyCode={currencyCode}
-            balanceLabel="Implied total (with tax)"
+            balanceLabel={`Debit total (${currencyCode})`}
           />
+          <div className="mt-2 rounded border border-[var(--qb-border)] bg-white px-4 py-3 text-sm">
+            <div className="flex flex-wrap justify-end gap-x-8 gap-y-1">
+              <span>
+                Debits: <strong>{lineTotals.debit.toFixed(2)}</strong>
+              </span>
+              <span>
+                Credits: <strong>{lineTotals.credit.toFixed(2)}</strong>
+              </span>
+              <span className={lineTotals.debit === lineTotals.credit ? "text-emerald-700" : "text-rose-600"}>
+                {lineTotals.debit === lineTotals.credit ? "Balanced" : `Out of balance by ${Math.abs(lineTotals.debit - lineTotals.credit).toFixed(2)}`}
+              </span>
+              {currencyCode !== "EGP" ? (
+                <span className="text-slate-600">
+                  Total EGP: <strong>{(lineTotals.debit * conversionRateToEgp).toFixed(2)}</strong>
+                </span>
+              ) : null}
+            </div>
+          </div>
           <div className="mt-4">
             <label className="mb-1 block text-xs font-medium text-slate-600">Memo</label>
             <textarea value={memo} onChange={(e) => setMemo(e.target.value)} dir="auto" rows={2} disabled={readOnly} className="w-full rounded border px-3 py-2 text-sm" />

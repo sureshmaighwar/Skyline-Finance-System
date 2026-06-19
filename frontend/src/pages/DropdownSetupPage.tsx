@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useState } from "react";
 
 import { DashboardLayout } from "../components/dashboard-layout";
@@ -11,7 +12,7 @@ import { cn } from "../lib/utils";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
 
-type TabId = "transaction-type" | "product-service" | "tax-rates" | "payment-methods" | "payment-terms" | "currencies";
+type TabId = "transaction-type" | "product-service" | "tax-rates" | "payment-methods" | "payment-terms" | "currencies" | "customers-projects";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "transaction-type", label: "Transaction Type" },
@@ -20,6 +21,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "payment-methods", label: "Payment Methods" },
   { id: "payment-terms", label: "Payment Terms" },
   { id: "currencies", label: "Currencies" },
+  { id: "customers-projects", label: "Customers & Projects" },
 ];
 
 export default function DropdownSetupPage() {
@@ -141,6 +143,16 @@ export default function DropdownSetupPage() {
             />
           ) : null}
           {tab === "currencies" ? <CurrencyManagementPanel /> : null}
+          {tab === "customers-projects" ? (
+            <div className="space-y-4 p-4">
+              <p className="text-sm text-slate-600">
+                Manage customers and projects from the Projects workspace. Import project master data from QuickBooks Projects Excel exports.
+              </p>
+              <Link to="/dashboard/accounting-team/projects" className="qb-link text-sm font-semibold">
+                Open Projects →
+              </Link>
+            </div>
+          ) : null}
         </QbCard>
       </QbPageShell>
     </DashboardLayout>

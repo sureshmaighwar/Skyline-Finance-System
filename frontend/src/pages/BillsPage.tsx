@@ -1,22 +1,40 @@
 import { useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
+import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
-import { fetchBills } from "../lib/accountingDocs";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { ExportMenuButton } from "../components/export/ExportMenuButton";
+import { deleteBill, exportBills, fetchBills, type BillListRow } from "../lib/accountingDocs";
 import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import { last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
 
+function canDeleteBill(row: BillListRow): boolean {
+  if (row.status === "paid") return false;
+  if (row.status === "partial") return false;
+  if (row.status === "open") return true;
+  return Number.parseFloat(row.balance_due) < 0;
+}
+
+function deleteBlockedReason(row: BillListRow): string {
+  if (row.status === "paid") return "Paid bills cannot be deleted.";
+  if (row.status === "partial") return "Pay bills or void workflow required for partial bills.";
+  return "This bill cannot be deleted.";
+}
+
 export default function BillsPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const defaultRange = last12MonthsRange();
 
   const [search, setSearch] = useState("");
@@ -24,11 +42,13 @@ export default function BillsPage() {
   const [dateTo, setDateTo] = useState(defaultRange.to);
   const [page, setPage] = useState(1);
   const [ordering, setOrdering] = useState("-bill_date");
+  const [statusFilter, setStatusFilter] = useState<"" | "unpaid" | "paid">("");
+  const [deleteTarget, setDeleteTarget] = useState<BillListRow | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
 
   const listQuery = useQuery({
-    queryKey: ["bills", debouncedSearch, dateFrom, dateTo, page, ordering],
+    queryKey: ["bills", debouncedSearch, dateFrom, dateTo, page, ordering, statusFilter],
     queryFn: () =>
       fetchBills({
         search: debouncedSearch,
@@ -37,8 +57,20 @@ export default function BillsPage() {
         page,
         limit: 20,
         ordering,
+        status: statusFilter || undefined,
       }),
     placeholderData: keepPreviousData,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteBill,
+    onSuccess: () => {
+      toast.success("Bill deleted.");
+      setDeleteTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["bills"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Delete failed.")),
   });
 
   const rows = listQuery.data?.results ?? [];
@@ -66,9 +98,32 @@ export default function BillsPage() {
           </>
         }
       >
+        <div className="mb-3 flex flex-wrap gap-2">
+          {(
+            [
+              ["", "All"],
+              ["unpaid", "Unpaid"],
+              ["paid", "Paid"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value || "all"}
+              type="button"
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                statusFilter === value ? "bg-sky-600 text-white" : "border border-slate-200 bg-white text-slate-700"
+              }`}
+              onClick={() => {
+                setStatusFilter(value);
+                setPage(1);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <QbCard className="overflow-hidden">
           <QbDocumentListShell
-            colSpan={7}
+            colSpan={8}
             isLoading={listQuery.isLoading && !listQuery.data}
             isError={listQuery.isError}
             isEmpty={!listQuery.isLoading && rows.length === 0}
@@ -95,6 +150,9 @@ export default function BillsPage() {
                 />
                 <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="rounded-lg border px-3 py-2 text-sm" />
                 <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="rounded-lg border px-3 py-2 text-sm" />
+                <ExportMenuButton
+                  onExport={(format) => exportBills(format, { search: debouncedSearch, date_from: dateFrom, date_to: dateTo })}
+                />
               </>
             }
             header={
@@ -107,12 +165,15 @@ export default function BillsPage() {
                   <th className="px-4 py-3 text-left font-semibold">Status</th>
                   <QbSortableHeader label="Total" sortKey="total" activeSortKey={activeSortKey} sortDir={sortDir} onSort={toggleSort} align="right" />
                   <QbSortableHeader label="Balance" sortKey="balance_due" activeSortKey={activeSortKey} sortDir={sortDir} onSort={toggleSort} align="right" />
+                  <th className="px-4 py-3 text-left font-semibold">Actions</th>
                 </tr>
               </thead>
             }
             rows={
               <>
-                {rows.map((row) => (
+                {rows.map((row) => {
+                  const deletable = canDeleteBill(row);
+                  return (
                   <tr key={row.id} className="cursor-pointer border-b hover:bg-sky-50/60" onClick={() => navigate(`/dashboard/accounting-team/bills/${row.id}`)}>
                     <td className="px-4 py-3 font-medium">{row.bill_no || row.id}</td>
                     <td className="px-4 py-3">{row.supplier_name}</td>
@@ -121,13 +182,36 @@ export default function BillsPage() {
                     <td className="px-4 py-3 capitalize">{row.status}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{row.total}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{row.balance_due}</td>
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      {deletable ? (
+                        <button
+                          type="button"
+                          className="text-rose-600 text-xs font-semibold"
+                          onClick={() => setDeleteTarget(row)}
+                        >
+                          Delete
+                        </button>
+                      ) : (
+                        <span className="cursor-not-allowed text-xs text-slate-400" title={deleteBlockedReason(row)}>
+                          Delete
+                        </span>
+                      )}
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </>
             }
           />
         </QbCard>
       </QbPageShell>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={deleteTarget ? `Delete bill ${deleteTarget.bill_no || deleteTarget.id}?` : "Delete bill?"}
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
     </DashboardLayout>
   );
 }

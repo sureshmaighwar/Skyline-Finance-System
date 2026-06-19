@@ -128,6 +128,7 @@ export function QbSearchableSelect({
   isError,
   emptyMessage,
   onSearchChange,
+  panelMinWidth = 360,
 }: {
   label?: string;
   placeholder?: string;
@@ -142,6 +143,7 @@ export function QbSearchableSelect({
   isError?: boolean;
   emptyMessage?: string;
   onSearchChange?: (query: string) => void;
+  panelMinWidth?: number;
 }) {
   const { open, setOpen } = useQbOverlayControl();
   const [search, setSearch] = useState("");
@@ -166,6 +168,11 @@ export function QbSearchableSelect({
     return pool;
   }, [options, search]);
 
+  const triggerTitle = selected
+    ? [selected.label, selected.subLabel].filter(Boolean).join(" · ")
+    : placeholder || "Select…";
+  const showTypeToSearchHint = !search.trim() && options.length > 50;
+
   return (
     <div className="relative min-w-0">
       {label ? <label className="mb-1 block text-xs font-medium text-slate-600">{label}</label> : null}
@@ -180,13 +187,18 @@ export function QbSearchableSelect({
           error && "border-rose-500 ring-2 ring-rose-100",
           disabled && "cursor-not-allowed opacity-60",
         )}
+        title={triggerTitle}
       >
         <span className={cn("truncate", !selected && "text-slate-400")}>
-          {isLoading ? "Loading…" : selected?.label || placeholder || "Select…"}
+          {isLoading
+            ? "Loading…"
+            : selected
+              ? [selected.label, selected.subLabel].filter(Boolean).join(" · ") || selected.label
+              : placeholder || "Select…"}
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
       </button>
-      <QbDropdownPortal open={open} triggerRef={triggerRef} className="max-h-64 overflow-auto">
+      <QbDropdownPortal open={open} triggerRef={triggerRef} minWidth={panelMinWidth} className="max-h-64 overflow-auto">
         <div ref={panelRef}>
           <div className="border-b border-slate-100 p-2">
             <input
@@ -206,6 +218,9 @@ export function QbSearchableSelect({
               {addNewLabel.replace("+ ", "")}
             </button>
           ) : null}
+          {showTypeToSearchHint ? (
+            <p className="border-b border-slate-100 px-3 py-1.5 text-xs text-slate-500">Type to search… ({options.length} accounts)</p>
+          ) : null}
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-slate-400">Loading options…</p>
           ) : isError ? (
@@ -218,15 +233,15 @@ export function QbSearchableSelect({
                 <button
                   key={opt.value}
                   type="button"
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
+                  className="flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm hover:bg-slate-50"
                   onClick={() => {
                     onChange(opt.value);
                     setOpen(false);
                     setSearch("");
                   }}
                 >
-                  <span className="truncate">{opt.label}</span>
-                  {opt.subLabel ? <span className="shrink-0 text-xs text-slate-400">{opt.subLabel}</span> : null}
+                  <span className="font-semibold text-slate-900">{opt.label}</span>
+                  {opt.subLabel ? <span className="text-xs text-slate-500">{opt.subLabel}</span> : null}
                 </button>
               ))
             : null}
@@ -349,6 +364,7 @@ export function QbFilterBar({
   onFilterClick,
   filterCount,
   onExport,
+  exportSlot,
   onPrint,
   onColumnsClick,
   transactionType,
@@ -360,7 +376,8 @@ export function QbFilterBar({
   onDateClick: () => void;
   onFilterClick: () => void;
   filterCount: number;
-  onExport: () => void;
+  onExport?: () => void;
+  exportSlot?: ReactNode;
   onPrint: () => void;
   onColumnsClick: () => void;
   transactionType: string;
@@ -390,9 +407,13 @@ export function QbFilterBar({
         placeholder="Search payee, ref, memo…"
         className="qb-input ml-auto min-w-[200px] flex-1 rounded border border-[var(--qb-border)] px-3 py-1.5 text-sm sm:max-w-xs"
       />
-      <button type="button" onClick={onExport} className="rounded p-2 hover:bg-slate-100" title="Export">
-        📤
-      </button>
+      {exportSlot ?? (
+        onExport ? (
+          <button type="button" onClick={onExport} className="rounded p-2 hover:bg-slate-100" title="Export">
+            📤
+          </button>
+        ) : null
+      )}
       <button type="button" onClick={onPrint} className="rounded p-2 hover:bg-slate-100" title="Print">
         🖨
       </button>

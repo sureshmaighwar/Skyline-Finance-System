@@ -14,6 +14,7 @@ from rest_framework.viewsets import ViewSet
 
 from core import expense_services
 from core.audit_helpers import audit_financial_export
+from core.export_services import csv_response, pdf_response, xlsx_response
 from core.expense_serializers import (
     ExpenseBulkDeleteSerializer,
     ExpenseCategoryWriteSerializer,
@@ -160,9 +161,27 @@ class ExpenseExportCsvView(APIView):
     def get(self, request: Request) -> Response:
         csv_text = expense_services.export_expenses_csv(_parse_filters(request))
         audit_financial_export(request, "expenses.csv")
-        response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="expenses-{date.today().isoformat()}.csv"'
-        return response
+        return csv_response(csv_text, filename=f"expenses-{date.today().isoformat()}.csv")
+
+
+class ExpenseExportXlsxView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> Response:
+        xlsx_bytes = expense_services.export_expenses_xlsx(_parse_filters(request))
+        audit_financial_export(request, "expenses.xlsx")
+        return xlsx_response(xlsx_bytes, filename=f"expenses-{date.today().isoformat()}.xlsx")
+
+
+class ExpenseExportPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> Response:
+        pdf_bytes = expense_services.export_expenses_pdf(_parse_filters(request))
+        audit_financial_export(request, "expenses.pdf")
+        return pdf_response(pdf_bytes, filename=f"expenses-{date.today().isoformat()}.pdf")
 
 
 class ExpenseAttachmentUploadView(APIView):

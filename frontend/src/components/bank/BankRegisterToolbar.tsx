@@ -2,11 +2,25 @@ import { useEffect, useMemo, useState } from "react";
 import { Columns3, Download, Printer, Upload } from "lucide-react";
 
 export type RegisterColumnId =
+  | "ref_no"
+  | "supplier"
+  | "customer"
+  | "unit"
   | "recorded_at"
   | "name"
   | "memo"
   | "category"
   | "product"
+  | "project"
+  | "quantity"
+  | "rate"
+  | "sales_rep"
+  | "service_date"
+  | "tax_code"
+  | "tax_amount"
+  | "bill_nos"
+  | "invoice_no"
+  | "attachments"
   | "source"
   | "debit"
   | "credit"
@@ -14,11 +28,25 @@ export type RegisterColumnId =
   | "balance";
 
 const ALL_COLUMNS: { id: RegisterColumnId; label: string; default: boolean }[] = [
+  { id: "ref_no", label: "No.", default: true },
+  { id: "supplier", label: "Supplier", default: true },
+  { id: "customer", label: "Customer", default: false },
+  { id: "unit", label: "Unit", default: true },
   { id: "recorded_at", label: "Recorded At", default: true },
   { id: "name", label: "Name", default: true },
   { id: "memo", label: "Memo", default: true },
-  { id: "category", label: "Category", default: true },
+  { id: "category", label: "Category / Split", default: true },
   { id: "product", label: "Product/Service", default: true },
+  { id: "project", label: "Project", default: false },
+  { id: "quantity", label: "Quantity", default: false },
+  { id: "rate", label: "Rate", default: false },
+  { id: "sales_rep", label: "Sales Rep", default: false },
+  { id: "service_date", label: "Service Date", default: false },
+  { id: "tax_code", label: "Tax Code", default: false },
+  { id: "tax_amount", label: "Tax Amount", default: false },
+  { id: "bill_nos", label: "Bill No.", default: false },
+  { id: "invoice_no", label: "Invoice No.", default: false },
+  { id: "attachments", label: "Files", default: false },
   { id: "source", label: "Source", default: true },
   { id: "debit", label: "Debit", default: true },
   { id: "credit", label: "Credit", default: true },
@@ -26,7 +54,7 @@ const ALL_COLUMNS: { id: RegisterColumnId; label: string; default: boolean }[] =
   { id: "balance", label: "Balance", default: true },
 ];
 
-const STORAGE_KEY = "skyline_bank_register_columns";
+const STORAGE_KEY = "skyline_bank_register_columns_v2";
 
 function loadVisibleColumns(): Set<RegisterColumnId> {
   try {
@@ -95,7 +123,7 @@ export function BankRegisterToolbar({
       <input
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
-        placeholder="Search register…"
+        placeholder="Search memo, name, unit, supplier, number…"
         className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
       />
       <input
@@ -122,7 +150,7 @@ export function BankRegisterToolbar({
           Columns
         </button>
         {columnsOpen ? (
-          <div className="absolute right-0 top-full z-20 mt-1 min-w-[200px] rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+          <div className="absolute right-0 top-full z-20 mt-1 max-h-[360px] min-w-[220px] overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
             {columnLabels.map((col) => (
               <label key={col.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-slate-50">
                 <input type="checkbox" checked={visible.has(col.id)} onChange={() => toggleColumn(col.id)} />

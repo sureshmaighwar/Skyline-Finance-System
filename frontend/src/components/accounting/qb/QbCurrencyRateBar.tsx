@@ -56,7 +56,7 @@ export function QbCurrencyRateBar({
             type="number"
             step="0.0001"
             min="0"
-            value={exchangeRate}
+            value={exchangeRate ?? ""}
             onChange={(e) => onExchangeRateChange(e.target.value)}
             disabled={disabled}
             className="qb-input w-full min-w-0 border-0 p-0 text-right tabular-nums focus:ring-0"

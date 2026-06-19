@@ -1,6 +1,7 @@
 import { type ExpenseDetail, type ExpenseLine } from "../../lib/expenses";
 import { QbChartAccountSelect } from "../bank/QbChartAccountSelect";
 import { QbTaxModeSelect } from "../accounting/qb/QbTaxModeSelect";
+import { formatNameSelection, parseNameSelection, QbNameSelect } from "../accounting/qb/QbNameSelect";
 import {
   QbAmountInput,
   QbLineActions,
@@ -73,7 +74,7 @@ export function ExpenseLineGrid({
               <th className="min-w-[72px] px-2 py-2 text-center" title="Recover this cost from a guest/project later">
                 Billable
               </th>
-              <th className="min-w-[200px] px-2 py-2 text-left">Memo</th>
+              <th className="min-w-[200px] px-2 py-2 text-left">Customer / Project</th>
               <th className="min-w-[72px] px-2 py-2" />
             </tr>
           </thead>
@@ -124,12 +125,15 @@ export function ExpenseLineGrid({
                   />
                 </td>
                 <td className="px-2 py-2">
-                  <input
-                    value={line.line_memo ?? ""}
-                    onChange={(e) => onUpdateLine(index, { line_memo: e.target.value })}
-                    dir="auto"
-                    className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5"
-                    placeholder="Line memo…"
+                  <QbNameSelect
+                    value={formatNameSelection(line.customer_id, line.project_id)}
+                    onChange={(v) => {
+                      const parsed = parseNameSelection(v);
+                      onUpdateLine(index, {
+                        customer_id: parsed.customer_id,
+                        project_id: parsed.project_id,
+                      });
+                    }}
                   />
                 </td>
                 <td className="px-2 py-2 pt-2">
@@ -182,20 +186,22 @@ export function ExpenseLineGrid({
                   placeholder={taxDisabled ? "N/A" : undefined}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-3">
                 <label className="flex items-center gap-2 text-sm text-slate-700">
                   <input type="checkbox" checked={line.billable} onChange={(e) => onUpdateLine(index, { billable: e.target.checked })} />
                   Billable
                 </label>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600">Memo</label>
-                  <input
-                    value={line.line_memo ?? ""}
-                    onChange={(e) => onUpdateLine(index, { line_memo: e.target.value })}
-                    dir="auto"
-                    className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5 text-sm"
-                  />
-                </div>
+                <QbNameSelect
+                  label="Customer / Project"
+                  value={formatNameSelection(line.customer_id, line.project_id)}
+                  onChange={(v) => {
+                    const parsed = parseNameSelection(v);
+                    onUpdateLine(index, {
+                      customer_id: parsed.customer_id,
+                      project_id: parsed.project_id,
+                    });
+                  }}
+                />
               </div>
               <div className="flex justify-end border-t border-slate-200 pt-2">
                 <QbLineActions onCopy={() => onCopyLine(index)} onDelete={() => onRemoveLine(index)} />

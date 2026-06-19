@@ -567,26 +567,43 @@ def delete_invoice(invoice_id: int, user=None) -> None:
 
 
 def export_invoices_csv(*, filters: dict[str, Any]) -> str:
-    rows = list_invoices(filters=filters, page=1, limit=10000)["results"]
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(
-        ["Invoice No", "Customer", "Date", "Due Date", "Status", "Total", "Balance Due", "Currency"]
-    )
-    for row in rows:
-        writer.writerow(
-            [
-                row["invoice_no"],
-                row["customer_label"],
-                row["invoice_date"],
-                row["due_date"] or "",
-                row["status"],
-                row["total"],
-                row["balance_due"],
-                row["currency_code"] or "",
-            ]
-        )
-    return buffer.getvalue()
+    from core.export_services import build_csv_text
+
+    headers, rows = _invoices_export_rows(filters=filters)
+    return build_csv_text(headers, rows)
+
+
+def export_invoices_xlsx(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_xlsx_bytes
+
+    headers, rows = _invoices_export_rows(filters=filters)
+    return build_xlsx_bytes(headers, rows)
+
+
+def export_invoices_pdf(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_tabular_pdf_bytes
+
+    headers, rows = _invoices_export_rows(filters=filters)
+    return build_tabular_pdf_bytes(title="Invoices", headers=headers, rows=rows)
+
+
+def _invoices_export_rows(*, filters: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    rows_data = list_invoices(filters=filters, page=1, limit=10000)["results"]
+    headers = ["Invoice No", "Customer", "Date", "Due Date", "Status", "Total", "Balance Due", "Currency"]
+    rows = [
+        [
+            row["invoice_no"],
+            row["customer_label"],
+            row["invoice_date"],
+            row["due_date"] or "",
+            row["status"],
+            row["total"],
+            row["balance_due"],
+            row["currency_code"] or "",
+        ]
+        for row in rows_data
+    ]
+    return headers, rows
 
 
 def list_open_invoices(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, Any]:

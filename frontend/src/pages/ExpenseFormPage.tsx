@@ -16,6 +16,7 @@ import {
 } from "../lib/expenses";
 import { buildTaxRatesById } from "../lib/taxTotals";
 import { QbDocumentTaxSummary } from "../components/accounting/qb/QbDocumentTaxSummary";
+import { QbSupplierSelect } from "../components/accounting/qb/QbSupplierSelect";
 import { QbChartAccountSelect } from "../components/bank/QbChartAccountSelect";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { ExpenseLineGrid } from "../components/expenses/ExpenseLineGrid";
@@ -43,6 +44,7 @@ export default function ExpenseFormPage() {
   const queryClient = useQueryClient();
 
   const [payeeRoomId, setPayeeRoomId] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [paymentAccountId, setPaymentAccountId] = useState("");
   const [paymentDate, setPaymentDate] = useState(deskTodayIso());
   const [paymentMethodId, setPaymentMethodId] = useState("");
@@ -97,6 +99,7 @@ export default function ExpenseFormPage() {
 
   const applyExpenseData = (d: ExpenseDetail, asDuplicate = false) => {
     setPayeeRoomId(d.payee_room_id ? String(d.payee_room_id) : "");
+    setSupplierId(d.supplier_id ? String(d.supplier_id) : "");
     setPaymentAccountId(String(d.payment_account_id));
     setPaymentDate(asDuplicate ? deskTodayIso() : d.payment_date);
     setPaymentMethodId(d.payment_method_id ? String(d.payment_method_id) : "");
@@ -129,6 +132,12 @@ export default function ExpenseFormPage() {
     setHydratedFrom(`dup-${duplicateFromId}`);
     toast.message("Expense duplicated — review and save.");
   }, [duplicateQuery.data, isNew, duplicateFromId, hydratedFrom]);
+
+  useEffect(() => {
+    if (!isNew) return;
+    const prefillSupplier = searchParams.get("supplier_id");
+    if (prefillSupplier && !supplierId) setSupplierId(prefillSupplier);
+  }, [isNew, searchParams, supplierId]);
 
   useEffect(() => {
     if (isNew && chartAccounts.rows.length && !paymentAccountId && !duplicateFromId) {
@@ -169,9 +178,9 @@ export default function ExpenseFormPage() {
     const errors: { payee?: boolean; paymentAccount?: boolean; categoryLines?: number[] } = {};
     let message = "";
 
-    if (!payeeRoomId) {
+    if (!payeeRoomId && !supplierId) {
       errors.payee = true;
-      message = "Payee is required.";
+      message = "Payee or supplier is required.";
     } else if (!paymentAccountId) {
       errors.paymentAccount = true;
       message = "Payment account is required.";
@@ -193,6 +202,7 @@ export default function ExpenseFormPage() {
   const buildPayload = () => ({
     ref_no: refNo ? Number(refNo) : undefined,
     payee_room_id: payeeRoomId ? Number(payeeRoomId) : null,
+    supplier_id: supplierId ? Number(supplierId) : null,
     payment_account_id: Number(paymentAccountId),
     payment_date: paymentDate,
     payment_method_id: paymentMethodId ? Number(paymentMethodId) : null,
@@ -207,7 +217,9 @@ export default function ExpenseFormPage() {
       tax_rate_id: taxMode === "out_of_scope" ? null : ln.tax_rate_id,
       billable: ln.billable,
       line_memo: ln.line_memo ?? "",
-      project_room_id: null,
+      customer_id: ln.customer_id ?? null,
+      project_id: ln.project_id ?? null,
+      project_room_id: ln.project_room_id ?? null,
       sort_order: index,
       ...(ln.id && !isNew ? { id: ln.id } : {}),
     })),
@@ -215,6 +227,7 @@ export default function ExpenseFormPage() {
 
   const resetFormForNew = () => {
     setPayeeRoomId("");
+    setSupplierId("");
     setPaymentMethodId("");
     setRefNo("");
     setMemo("");
@@ -335,7 +348,7 @@ export default function ExpenseFormPage() {
             <h3 className="mb-4 text-sm font-semibold text-slate-800">Payment details</h3>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <QbSearchableSelect
-              label="Payee *"
+              label="Payee"
               placeholder="Who did you pay?"
               value={payeeRoomId}
               options={roomOptions}
@@ -346,6 +359,16 @@ export default function ExpenseFormPage() {
               }}
               error={fieldErrors.payee}
             />
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Supplier</label>
+              <QbSupplierSelect
+                value={supplierId}
+                onChange={(v) => {
+                  setSupplierId(v);
+                  if (v) setFieldErrors((prev) => ({ ...prev, payee: false }));
+                }}
+              />
+            </div>
             <QbChartAccountSelect
               label="Payment account *"
               value={paymentAccountId}

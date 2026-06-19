@@ -75,3 +75,18 @@ def resolve_split_account(label: str) -> tuple[BankAccount | None, str | None]:
         return by_name, f"Split matched loosely: {text} → {by_name.name}"
 
     return None, f"Split account not found: {text}"
+
+
+def resolve_bank_in_supplier_currency(currency_id: int, label: str = "") -> BankAccount | None:
+    """Resolve an active bank/cash account in the given currency for AP import payments."""
+    from core.import_services.gl_transaction_router import is_bank_cash_account
+
+    if label:
+        account = resolve_bank_account(label)
+        if account and account.currency_id == currency_id and is_bank_cash_account(account):
+            return account
+
+    for row in BankAccount.objects.filter(currency_id=currency_id, is_active=True).order_by("code"):
+        if is_bank_cash_account(row):
+            return row
+    return None

@@ -24,7 +24,12 @@ export function QbNameSelect({ label = "Name", value, onChange, disabled, placeh
     for (const c of query.data ?? []) {
       rows.push({ value: `c:${c.id}`, label: c.name, subLabel: "Customer" });
       for (const p of c.projects ?? []) {
-        rows.push({ value: `p:${p.id}`, label: p.name, subLabel: `Project of ${c.name}` });
+        const ref = (p as { external_ref?: string }).external_ref;
+        rows.push({
+          value: `p:${p.id}`,
+          label: p.name,
+          subLabel: ref ? `Project · ${c.name} · ${ref}` : `Project of ${c.name}`,
+        });
       }
     }
     return rows;
@@ -47,4 +52,13 @@ export function parseNameSelection(value: string): { customer_id: number | null;
   if (value.startsWith("c:")) return { customer_id: Number(value.slice(2)), project_id: null };
   if (value.startsWith("p:")) return { customer_id: null, project_id: Number(value.slice(2)) };
   return { customer_id: null, project_id: null };
+}
+
+export function formatNameSelection(
+  customerId: number | null | undefined,
+  projectId: number | null | undefined,
+): string {
+  if (projectId) return `p:${projectId}`;
+  if (customerId) return `c:${customerId}`;
+  return "";
 }

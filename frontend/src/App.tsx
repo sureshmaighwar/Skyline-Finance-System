@@ -30,6 +30,9 @@ const JournalEntryFormPage = lazy(() => import("./pages/JournalEntryFormPage"));
 const TransfersPage = lazy(() => import("./pages/TransfersPage"));
 const TransferFormPage = lazy(() => import("./pages/TransferFormPage"));
 const SuppliersPage = lazy(() => import("./pages/SuppliersPage"));
+const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
+const ProjectDetailPage = lazy(() => import("./pages/ProjectDetailPage"));
+const SupplierTransactionsPage = lazy(() => import("./pages/SupplierTransactionsPage"));
 const SupplierFormPage = lazy(() => import("./pages/SupplierFormPage"));
 const BillsPage = lazy(() => import("./pages/BillsPage"));
 const BillFormPage = lazy(() => import("./pages/BillFormPage"));
@@ -303,11 +306,41 @@ export default function App() {
         }
       />
       <Route
+        path="/dashboard/accounting-team/projects"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ProjectsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/projects/:id"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ProjectDetailPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/dashboard/accounting-team/suppliers/new"
         element={
           <RequireAuth>
             <RequireRole role="accounting_team">
               <SupplierFormPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/suppliers/:id/transactions"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <SupplierTransactionsPage />
             </RequireRole>
           </RequireAuth>
         }

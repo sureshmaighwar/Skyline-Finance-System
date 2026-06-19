@@ -20,6 +20,8 @@ PREVIEW_CACHE_PREFIX = "import_preview:"
 IDEMPOTENCY_CACHE_PREFIX = "import_commit:"
 
 _DATE_LIKE_RE = re.compile(r"^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$")
+# QuickBooks GL exports occasionally omit the dot before csv (e.g. MARCH.2026csv).
+_TABULAR_CSV_EXT_RE = re.compile(r"(?:\.csv|\.?\d{4}csv)$", re.IGNORECASE)
 
 # Normalized header tokens used to locate the column header row in tabular imports.
 TABULAR_HEADER_MARKERS: tuple[str, ...] = (
@@ -92,6 +94,22 @@ def fuzzy_find_header(headers: list[str], candidates: tuple[str, ...]) -> str | 
     return None
 
 
+def resolve_tabular_extension(filename: str) -> str:
+    """Resolve file extension; tolerate QuickBooks typos like MARCH.2026csv."""
+    lower = (filename or "").strip().lower()
+    if _TABULAR_CSV_EXT_RE.search(lower):
+        return "csv"
+    if lower.endswith("csv"):
+        return "csv"
+    if "." in lower:
+        ext = lower.rsplit(".", 1)[-1]
+        if ext in {"xls", "xlsx"}:
+            return ext
+        if ext.endswith("csv"):
+            return "csv"
+    return "csv"
+
+
 def read_upload_bytes(uploaded) -> tuple[bytes, str]:
     """Read uploaded file with size guard; return bytes and lower filename."""
     name = (getattr(uploaded, "name", "") or "upload.csv").strip()
@@ -115,7 +133,11 @@ def load_tabular_rows(
         from core.import_services.supplier_transactions import load_supplier_report_rows
 
         return load_supplier_report_rows(file_bytes)
-    ext = filename.rsplit(".", 1)[-1] if "." in filename else "csv"
+    if entity == "projects":
+        from core.import_services.projects import load_projects_rows
+
+        return load_projects_rows(file_bytes)
+    ext = resolve_tabular_extension(filename)
     if ext == "csv":
         return _load_csv_rows(file_bytes, entity=entity)
     if ext == "xls":

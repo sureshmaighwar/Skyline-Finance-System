@@ -1,5 +1,6 @@
 import type { BillCategoryLine } from "../../../lib/accountingDocs";
 import { QbChartAccountSelect } from "../../bank/QbChartAccountSelect";
+import { formatNameSelection, parseNameSelection, QbNameSelect } from "./QbNameSelect";
 import { QbTaxModeSelect } from "./QbTaxModeSelect";
 import { QbEditableLineTable } from "./QbEditableLineTable";
 import { QbTaxSelect } from "./QbTaxSelect";
@@ -48,10 +49,15 @@ export function BillCategoryLineGrid({
       {lines.map((line, index) => (
         <tr key={index} className="border-b border-slate-100 align-top">
           <td className="px-2 py-2 pt-3">{index + 1}</td>
-          <td className="px-2 py-2">
+          <td className="min-w-[220px] px-2 py-2">
             <QbChartAccountSelect
               value={line.chart_account_id ? String(line.chart_account_id) : line.category_id ? String(line.category_id) : ""}
-              onChange={(v) => onUpdateLine(index, { chart_account_id: v ? Number(v) : null, category_id: v ? Number(v) : null })}
+              onChange={(v) =>
+                onUpdateLine(index, {
+                  chart_account_id: v ? Number(v) : null,
+                  category_id: null,
+                })
+              }
             />
           </td>
           <td className="px-2 py-2">
@@ -76,12 +82,15 @@ export function BillCategoryLineGrid({
             <input type="checkbox" checked={line.billable} onChange={(e) => onUpdateLine(index, { billable: e.target.checked })} />
           </td>
           <td className="px-2 py-2">
-            <input
-              value={line.line_memo ?? ""}
-              onChange={(e) => onUpdateLine(index, { line_memo: e.target.value })}
-              dir="auto"
-              placeholder="Memo"
-              className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5 text-sm"
+            <QbNameSelect
+              value={formatNameSelection(line.customer_id, line.project_id)}
+              onChange={(v) => {
+                const parsed = parseNameSelection(v);
+                onUpdateLine(index, {
+                  customer_id: parsed.customer_id,
+                  project_id: parsed.project_id,
+                });
+              }}
             />
           </td>
           <td className="px-2 py-2 pt-2">

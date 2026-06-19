@@ -9,6 +9,7 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { deleteTransfer, fetchTransfers, type TransferListRow } from "../lib/accountingDocs";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
@@ -25,6 +26,7 @@ export default function TransfersPage() {
   const [dateTo, setDateTo] = useState(defaultRange.to);
   const [page, setPage] = useState(1);
   const [ordering, setOrdering] = useState("-transfer_date");
+  const [deleteTarget, setDeleteTarget] = useState<TransferListRow | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
 
@@ -46,6 +48,7 @@ export default function TransfersPage() {
     mutationFn: deleteTransfer,
     onSuccess: () => {
       toast.success("Transfer deleted.");
+      setDeleteTarget(null);
       void queryClient.invalidateQueries({ queryKey: ["transfers"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Delete failed."),
@@ -131,7 +134,7 @@ export default function TransfersPage() {
                       <button type="button" className="mr-2 text-sky-600 text-xs font-semibold" onClick={() => navigate(`/dashboard/accounting-team/transfers/${row.id}`)}>
                         Edit
                       </button>
-                      <button type="button" className="text-rose-600 text-xs font-semibold" onClick={() => window.confirm("Delete transfer?") && deleteMutation.mutate(row.id)}>
+                      <button type="button" className="text-rose-600 text-xs font-semibold" onClick={() => setDeleteTarget(row)}>
                         Delete
                       </button>
                     </td>
@@ -142,6 +145,14 @@ export default function TransfersPage() {
           />
         </QbCard>
       </QbPageShell>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete transfer?"
+        description={deleteTarget ? `${deleteTarget.from_account_label} → ${deleteTarget.to_account_label} · ${deleteTarget.amount}` : undefined}
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
     </DashboardLayout>
   );
 }

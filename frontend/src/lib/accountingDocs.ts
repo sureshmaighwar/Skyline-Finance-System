@@ -1,7 +1,7 @@
 import api from "../api";
 import { apiData } from "../envelope";
-import { deskTodayIso } from "./expenses";
-import { downloadBlob } from "./utils";
+import { downloadListExport } from "./exports";
+import type { ExportFormat } from "../components/export/ExportMenuButton";
 
 export type Paginated<T> = {
   count: number;
@@ -19,6 +19,8 @@ export type JournalEntryListRow = {
   exchange_rate: string;
   memo: string;
   is_posted: boolean;
+  is_voided?: boolean;
+  voided_at?: string | null;
   total_debit: string;
   total_credit: string;
 };
@@ -32,6 +34,7 @@ export type JournalEntryLine = {
   credit: string;
   description: string;
   customer_id: number | null;
+  project_id?: number | null;
   customer_label?: string;
   tax_rate_id: number | null;
   tax_rate_label?: string;
@@ -94,13 +97,64 @@ export type SuppliersSummaryBucket = {
 };
 
 export type SuppliersSummary = {
+  display_currency?: string;
   open_balance_total?: SuppliersSummaryBucket;
+  vendor_credits?: SuppliersSummaryBucket;
+  import_surplus_warning?: boolean;
+  reconciliation?: {
+    supplier_open_balances_egp: string;
+    bills_owed_egp?: string;
+    vendor_credits_egp?: string;
+  };
   unbilled: SuppliersSummaryBucket;
   unpaid: {
     overdue: SuppliersSummaryBucket;
     open_bills: SuppliersSummaryBucket;
+    combined_egp_total?: string;
+    combined_count?: number;
   };
   paid_last_30: SuppliersSummaryBucket;
+  vendors_with_open_balance?: number;
+};
+
+export type SupplierTransactionRow = {
+  date: string;
+  type: string;
+  ref: string;
+  category_label?: string;
+  memo: string;
+  amount: string;
+  balance: string;
+  running_balance?: string;
+  status: string;
+  source_id: number;
+  edit_path: string;
+  currency_code: string;
+};
+
+export type SupplierTransactionsResponse = {
+  supplier: {
+    id: number;
+    display_name: string;
+    company_name?: string;
+    email?: string;
+    phone?: string;
+    currency_code: string;
+    open_balance: string;
+    overdue_balance?: string;
+  };
+  import_coverage?: {
+    qb_bills: number;
+    qb_payments: number;
+    qb_expenses: number;
+    qb_total: number;
+  };
+  import_hint?: string;
+  count: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  results: SupplierTransactionRow[];
 };
 
 export type SupplierDetail = {
@@ -150,6 +204,7 @@ export type BillCategoryLine = {
   tax_rate_id: number | null;
   billable: boolean;
   customer_id: number | null;
+  project_id?: number | null;
   line_memo?: string;
 };
 
@@ -163,6 +218,7 @@ export type BillItemLine = {
   tax_rate_id: number | null;
   billable: boolean;
   customer_id: number | null;
+  project_id?: number | null;
   line_memo?: string;
 };
 
@@ -238,9 +294,16 @@ export async function deleteJournalEntry(id: number) {
   return apiData(await api.delete(`/api/journal-entries/${id}/`));
 }
 
+export async function voidJournalEntry(id: number) {
+  return apiData<JournalEntryDetail>(await api.post(`/api/journal-entries/${id}/void/`, {}));
+}
+
+export async function unvoidJournalEntry(id: number) {
+  return apiData<JournalEntryDetail>(await api.post(`/api/journal-entries/${id}/unvoid/`, {}));
+}
+
 export async function exportJournalEntriesCsv(params: Record<string, string | undefined>) {
-  const res = await api.get(`/api/journal-entries/export.csv${qs(params)}`, { responseType: "blob" });
-  downloadBlob(res.data as Blob, `journal-entries-${deskTodayIso()}.csv`);
+  await exportJournalEntries("csv", params);
 }
 
 export async function fetchTransfers(params: Record<string, string | number | undefined>) {
@@ -276,7 +339,7 @@ export async function fetchSupplier(id: number) {
 }
 
 export async function fetchSupplierDropdown() {
-  return apiData<{ id: number; display_name: string; currency_code: string }[]>(
+  return apiData<{ id: number; display_name: string; currency_code: string; open_balance?: string }[]>(
     await api.get("/api/suppliers/dropdown/"),
   );
 }
@@ -293,9 +356,26 @@ export async function deleteSupplier(id: number) {
   return apiData(await api.delete(`/api/suppliers/${id}/`));
 }
 
+export async function fetchSupplierTransactions(supplierId: number, params: Record<string, string | number | undefined> = {}) {
+  return apiData<SupplierTransactionsResponse>(
+    await api.get(`/api/suppliers/${supplierId}/transactions/${qs(params)}`),
+  );
+}
+
+export async function exportSuppliers(format: ExportFormat, params: Record<string, string | undefined>) {
+  await downloadListExport("suppliers", format, params);
+}
+
 export async function exportSuppliersCsv(params: Record<string, string | undefined>) {
-  const res = await api.get(`/api/suppliers/export.csv${qs(params)}`, { responseType: "blob" });
-  downloadBlob(res.data as Blob, `suppliers-${deskTodayIso()}.csv`);
+  await exportSuppliers("csv", params);
+}
+
+export async function exportBills(format: ExportFormat, params: Record<string, string | undefined>) {
+  await downloadListExport("bills", format, params);
+}
+
+export async function exportJournalEntries(format: ExportFormat, params: Record<string, string | undefined>) {
+  await downloadListExport("journal-entries", format, params);
 }
 
 export async function fetchCustomers() {
@@ -336,6 +416,10 @@ export async function updateBill(id: number, payload: Record<string, unknown>) {
   return apiData<BillDetail>(await api.put(`/api/bills/${id}/`, payload));
 }
 
+export async function deleteBill(id: number) {
+  return apiData(await api.delete(`/api/bills/${id}/`));
+}
+
 export async function fetchPayBills(params: Record<string, string | number | undefined>) {
   return apiData<Paginated<PayBillRow>>(await api.get(`/api/pay-bills/${qs(params)}`));
 }
@@ -362,11 +446,13 @@ export function emptyJournalLine(): JournalEntryLine {
 export function emptyBillCategoryLine(): BillCategoryLine {
   return {
     category_id: null,
+    chart_account_id: null,
     description: "",
     amount: "0",
     tax_rate_id: null,
     billable: false,
     customer_id: null,
+    project_id: null,
     line_memo: "",
   };
 }
@@ -381,6 +467,7 @@ export function emptyBillItemLine(): BillItemLine {
     tax_rate_id: null,
     billable: false,
     customer_id: null,
+    project_id: null,
     line_memo: "",
   };
 }

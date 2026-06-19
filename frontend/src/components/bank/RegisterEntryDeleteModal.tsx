@@ -39,22 +39,38 @@ export function RegisterEntryDeleteModal({
   const isBulk = rows.length > 1;
   const first = rows[0];
   const isExpense = !isBulk && first?.source === "expense";
+  const isJournalVoid = !isBulk && first?.source === "journal" && first?.delete_action === "void";
+  const isJournalDelete = !isBulk && first?.source === "journal" && first?.delete_action === "delete";
 
-  const title = isBulk ? `Delete ${rows.length} entries?` : isExpense ? "Delete expense?" : "Delete register entry?";
+  const title = isBulk
+    ? `Delete ${rows.length} entries?`
+    : isJournalVoid
+      ? "Void journal entry?"
+      : isJournalDelete
+        ? "Delete journal entry?"
+        : isExpense
+          ? "Delete expense?"
+          : "Delete register entry?";
   const description = isBulk
     ? "Selected register entries will be permanently removed."
-    : isExpense
-      ? "The linked expense and its register line will be removed. This cannot be undone."
-      : "This register entry will be permanently removed.";
+    : isJournalVoid
+      ? "The posted journal entry will be voided with reversing register lines. The original entry remains for audit."
+      : isJournalDelete
+        ? "The draft journal entry and its register lines will be permanently removed."
+        : isExpense
+          ? "The linked expense and its register line will be removed. This cannot be undone."
+          : "This register entry will be permanently removed.";
 
   return (
     <Modal open={open} onClose={onClose} title={title} description={description} maxWidthClass="max-w-lg">
       <div className="mb-4 flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3">
         <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
         <p className="text-sm text-rose-900">
-          {isExpense
-            ? "Deleting an expense removes it from the Expenses page and this bank register."
-            : "This action cannot be undone. Review the details below before confirming."}
+          {isJournalVoid
+            ? "Voiding creates reversing entries on the bank register. Use the Journal Entries page to unvoid if needed."
+            : isExpense
+              ? "Deleting an expense removes it from the Expenses page and this bank register."
+              : "This action cannot be undone. Review the details below before confirming."}
         </p>
       </div>
 
@@ -99,7 +115,7 @@ export function RegisterEntryDeleteModal({
           Cancel
         </Button>
         <Button variant="danger" onClick={onConfirm} disabled={deleting}>
-          {deleting ? "Deleting…" : isBulk ? `Delete ${rows.length}` : "Delete"}
+          {deleting ? "Working…" : isBulk ? `Delete ${rows.length}` : isJournalVoid ? "Void" : "Delete"}
         </Button>
       </div>
     </Modal>

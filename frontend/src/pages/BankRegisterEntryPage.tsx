@@ -103,8 +103,8 @@ export default function BankRegisterEntryPage() {
         page: regPage,
         limit: 25,
         search: debouncedSearch,
-        date_from: dateFrom || undefined,
-        date_to: dateTo || undefined,
+        date_from: debouncedSearch.trim() ? undefined : dateFrom || undefined,
+        date_to: debouncedSearch.trim() ? undefined : dateTo || undefined,
         ordering: "-entry_date",
       }),
   });
@@ -303,7 +303,13 @@ export default function BankRegisterEntryPage() {
               setDateTo(v);
               setRegPage(1);
             }}
-            onExport={() => void exportRegisterCsv(id, { search: debouncedSearch, date_from: dateFrom, date_to: dateTo })}
+            onExport={() =>
+              void exportRegisterCsv(id, {
+                search: debouncedSearch,
+                date_from: debouncedSearch.trim() ? undefined : dateFrom,
+                date_to: debouncedSearch.trim() ? undefined : dateTo,
+              })
+            }
             onPrint={printRegisterReport}
             onColumnsChange={handleColumnsChange}
             onImport={() => setImportOpen(true)}

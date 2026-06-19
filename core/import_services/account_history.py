@@ -30,18 +30,24 @@ from core.import_services.gl_transaction_router import (
     LINKED_DOCUMENT_TARGETS,
     allows_register_only_receipt,
     build_gl_row_fingerprint,
+    build_gl_row_fingerprint_from_row,
     effective_gl_options,
     find_gl_import_match,
+    is_ap_section_account,
     is_bank_cash_account,
     is_beginning_balance_type,
+    is_expense_mirror_section,
     is_general_ledger,
     prefetch_gl_import_duplicate_keys,
+    prefetch_gl_import_state,
     preview_route,
     requires_linked_document,
+    resolve_transfer_target,
     route_gl_row,
 )
 from core.import_services.qb_label_maps import qb_transaction_kind
 from core.models import BankAccount, BankRegisterEntry, BankTransactionType
+from core.register_metadata import register_create_kwargs_from_import_row, sync_register_import_metadata
 
 ENTITY = "account_history"
 
@@ -60,6 +66,16 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "supplier": ("supplier",),
     "customer": ("customer",),
     "number": ("number", "num"),
+    "product_service": ("product/service", "product service", "product"),
+    "quantity": ("quantity", "qty"),
+    "rate": ("rate",),
+    "sales_rep": ("sales rep", "sales representative"),
+    "service_date": ("service date",),
+    "tax_code": ("tax code",),
+    "tax_amount": ("tax amount", "taxable amount line"),
+    "unit": ("unit", "unit 5", "unit5", "room"),
+    "project": ("project", "customer project"),
+    "recorded_at": ("recorded at", "created at"),
 }
 
 SYSTEM_FIELDS = [
@@ -295,6 +311,7 @@ def _preview_apply_upsert_match(
     existing_hashes: set[str],
     fp: str,
     gl_known_keys: frozenset[str] | set[str] | None,
+    gl_doc_index: dict[str, tuple[str, int, str]] | None = None,
 ) -> None:
     """Set create/update/skip based on full fingerprint upsert rules."""
     if row.get("action") not in {"create", "update"}:
@@ -312,7 +329,7 @@ def _preview_apply_upsert_match(
         return
 
     if create_linked_documents and update_existing:
-        match = find_gl_import_match(row, known_keys=gl_known_keys)
+        match = find_gl_import_match(row, known_keys=gl_known_keys, doc_index=gl_doc_index)
         if match:
             row["action"] = "update"
             row["skip_reason"] = "already_exists"
@@ -321,7 +338,12 @@ def _preview_apply_upsert_match(
             return
 
     if skip_duplicates and create_linked_documents:
-        match = find_gl_import_match(row, known_keys=gl_known_keys)
+        full_key = build_gl_row_fingerprint_from_row(row)
+        if gl_known_keys and full_key in gl_known_keys:
+            row["action"] = "skip"
+            row["skip_reason"] = "already_exists"
+            return
+        match = find_gl_import_match(row, known_keys=gl_known_keys, doc_index=gl_doc_index)
         if match:
             row["action"] = "skip"
             row["skip_reason"] = "already_exists"
@@ -466,6 +488,7 @@ def preview_rows(
     update_existing = options.get("update_existing", True) is not False
     update_coa_balances = options.get("update_coa_balances", False) is True
     bank_sections_only = options.get("bank_sections_only", False) is not False and is_general_ledger(options)
+    import_ap_sections = options.get("import_ap_sections") is not False and is_general_ledger(options)
     strict_balance_check = (
         options.get("strict_balance_check", False) is not False
         and is_general_ledger(options)
@@ -473,14 +496,21 @@ def preview_rows(
     )
     create_linked_documents = options.get("create_linked_documents", False) is not False
     allow_balance_mismatch = options.get("allow_balance_mismatch", False) is True
+    ap_backfill_scan = options.get("ap_backfill_scan", False) is True
 
-    gl_known_keys: frozenset[str] | None = None
+    gl_known_keys: frozenset[str] | set[str] | None = None
+    gl_doc_index: dict[str, tuple[str, int, str]] | None = None
+    if options.get("gl_known_keys") is not None:
+        gl_known_keys = options["gl_known_keys"]
     should_prefetch_gl_duplicates = (
-        create_linked_documents and (update_existing or skip_duplicates) and not options.get("bank_account_id")
+        gl_known_keys is None
+        and create_linked_documents
+        and (update_existing or skip_duplicates)
+        and not options.get("bank_account_id")
     )
     if should_prefetch_gl_duplicates:
-        gl_known_keys = prefetch_gl_import_duplicate_keys()
-    elif create_linked_documents and (update_existing or skip_duplicates):
+        gl_known_keys, gl_doc_index = prefetch_gl_import_state()
+    elif gl_known_keys is None and create_linked_documents and (update_existing or skip_duplicates):
         # For register-scoped imports, avoid global duplicate prefetch/DB scans in preview.
         gl_known_keys = frozenset()
 
@@ -521,7 +551,17 @@ def preview_rows(
         name = row_value(row, effective_mapping, "name")
         split_raw = row_value(row, effective_mapping, "split")
         supplier_col = row_value(row, effective_mapping, "supplier")
+        customer_col = row_value(row, effective_mapping, "customer")
         num = row_value(row, effective_mapping, "num") or row_value(row, effective_mapping, "number")
+        product_col = row_value(row, effective_mapping, "product_service")
+        quantity_col = row_value(row, effective_mapping, "quantity")
+        rate_col = row_value(row, effective_mapping, "rate")
+        sales_rep_col = row_value(row, effective_mapping, "sales_rep")
+        service_date_col = row_value(row, effective_mapping, "service_date")
+        tax_code_col = row_value(row, effective_mapping, "tax_code")
+        tax_amount_col = row_value(row, effective_mapping, "tax_amount")
+        unit_col = row_value(row, effective_mapping, "unit")
+        project_col = row_value(row, effective_mapping, "project")
 
         if _is_gl_section_or_noise_row(
             row=row,
@@ -569,9 +609,12 @@ def preview_rows(
                 f"Row uses section account {bank_account.code}, not register page account {default_account.code}."
             )
 
-        if bank_sections_only and bank_account and not is_bank_cash_account(bank_account):
-            skipped_non_bank_sections += 1
-            continue
+        if bank_sections_only and bank_account:
+            is_bank = is_bank_cash_account(bank_account)
+            is_ap = import_ap_sections and is_ap_section_account(bank_account)
+            if not is_bank and not is_ap:
+                skipped_non_bank_sections += 1
+                continue
 
         split_account, split_warning = resolve_split_account(split_raw)
         ref_balance = parse_decimal(row_value(row, effective_mapping, "balance"))
@@ -623,6 +666,16 @@ def preview_rows(
             "entry_name": name,
             "memo": memo,
             "supplier": supplier_col,
+            "customer": customer_col,
+            "product_service": product_col,
+            "quantity": quantity_col,
+            "rate": rate_col,
+            "sales_rep": sales_rep_col,
+            "service_date": service_date_col,
+            "tax_code": tax_code_col,
+            "tax_amount": tax_amount_col,
+            "unit": unit_col,
+            "project": project_col,
             "errors": errors,
         }
         fingerprint_key = build_gl_row_fingerprint(
@@ -648,9 +701,27 @@ def preview_rows(
             route_meta = preview_route(
                 route_row,
                 known_keys=gl_known_keys,
+                doc_index=gl_doc_index,
                 update_existing=update_existing,
                 skip_duplicates=skip_duplicates,
             )
+            tx_norm = normalize_header(tx_type_name)
+            if bank_account and import_ap_sections and is_ap_section_account(bank_account):
+                if tx_norm in {"bill_payment", "bill_payment_cheque"} or "bill payment" in (tx_type_name or "").lower():
+                    route_meta = {
+                        "target_document": "skip",
+                        "linked_summary": "Bill payment imported from bank/cash section only",
+                        "match_action": "skip",
+                        "skip_reason": "ap_mirror_payment",
+                    }
+            elif bank_account and import_ap_sections and is_expense_mirror_section(bank_account):
+                if tx_norm == "bill" or "bill payment" in (tx_type_name or "").lower():
+                    route_meta = {
+                        "target_document": "skip",
+                        "linked_summary": "Mirror AP row skipped (bill accrual from AP section)",
+                        "match_action": "skip",
+                        "skip_reason": "expense_mirror_dedup",
+                    }
             match_action = route_meta.get("match_action") or "create"
             if route_meta.get("target_document") == "skip" and not errors:
                 action = "skip"
@@ -675,55 +746,76 @@ def preview_rows(
 
         if (
             create_linked_documents
-            and route_meta.get("target_document") == "transfer"
+            and normalize_header(tx_type_name) == "transfer"
             and not errors
         ):
-            if not split_raw.strip():
-                errors.append(
-                    "Transfer row needs Split column mapped to the other bank/cash account "
-                    "(e.g. 11102 Cash on hand USD)."
-                )
+            xfer = resolve_transfer_target(split_account, split_raw, options)
+            xfer_target = xfer["target_document"]
+            if xfer_target == "error":
+                errors.append(xfer.get("error_message") or xfer["linked_summary"])
                 action = "error"
-            elif not split_account:
-                errors.append(f"Transfer split account not found: {split_raw}")
-                action = "error"
-            elif not is_bank_cash_account(split_account):
-                errors.append(
-                    f"Transfer split must be a bank/cash account, not {split_account.account_type}: "
-                    f"{split_account.code} {split_account.name}"
-                )
-                action = "error"
+            else:
+                route_meta["target_document"] = xfer_target
+                route_meta["linked_summary"] = xfer["linked_summary"]
 
-        staged.append(
-            {
-                "row": idx,
-                "action": "error" if errors else action,
-                "section_account": section,
-                "bank_account_code": bank_account.code if bank_account else "",
-                "bank_account_id": bank_account.id if bank_account else None,
-                "entry_date": entry_date.isoformat() if entry_date else entry_date_raw,
-                "transaction_type": tx_type_name,
-                "num": num,
-                "entry_name": name,
-                "memo": memo,
-                "supplier": supplier_col,
-                "split_account": split_account.code if split_account else split_raw,
-                "split_account_raw": split_raw,
-                "split_account_id": split_account.id if split_account else None,
-                "side": side or "",
-                "amount": str(amount_raw) if amount_raw is not None else "",
-                "reference_balance": str(ref_balance) if ref_balance is not None else "",
-                "target_document": route_meta.get("target_document", ""),
-                "linked_summary": route_meta.get("linked_summary", ""),
-                "idempotency_key": route_meta.get("idempotency_key", fingerprint_key),
-                "match_action": route_meta.get("match_action", ""),
-                "matched_document_id": route_meta.get("matched_document_id"),
-                "matched_document_type": route_meta.get("matched_document_type"),
-                "skip_reason": route_meta.get("skip_reason", ""),
-                "errors": errors,
-                "warnings": warnings,
-            }
-        )
+        staged_row = {
+            "row": idx,
+            "action": "error" if errors else action,
+            "section_account": section,
+            "bank_account_code": bank_account.code if bank_account else "",
+            "bank_account_id": bank_account.id if bank_account else None,
+            "entry_date": entry_date.isoformat() if entry_date else entry_date_raw,
+            "transaction_type": tx_type_name,
+            "num": num,
+            "entry_name": name,
+            "memo": memo,
+            "supplier": supplier_col,
+            "customer": customer_col,
+            "product_service": product_col,
+            "quantity": quantity_col,
+            "rate": rate_col,
+            "sales_rep": sales_rep_col,
+            "service_date": service_date_col,
+            "tax_code": tax_code_col,
+            "tax_amount": tax_amount_col,
+            "unit": unit_col,
+            "project": project_col,
+            "split_account": split_account.code if split_account else split_raw,
+            "split_account_raw": split_raw,
+            "split_account_id": split_account.id if split_account else None,
+            "side": side or "",
+            "amount": str(amount_raw) if amount_raw is not None else "",
+            "reference_balance": str(ref_balance) if ref_balance is not None else "",
+            "target_document": route_meta.get("target_document", ""),
+            "linked_summary": route_meta.get("linked_summary", ""),
+            "idempotency_key": route_meta.get("idempotency_key", fingerprint_key),
+            "match_action": route_meta.get("match_action", ""),
+            "matched_document_id": route_meta.get("matched_document_id"),
+            "matched_document_type": route_meta.get("matched_document_type"),
+            "skip_reason": route_meta.get("skip_reason", ""),
+            "errors": errors,
+            "warnings": warnings,
+        }
+        if ap_backfill_scan:
+            target_doc = str(route_meta.get("target_document") or "")
+            if target_doc in {"bill", "bill_payment"} and staged_row["action"] == "create" and not errors:
+                staged.append(staged_row)
+            continue
+        staged.append(staged_row)
+
+    if ap_backfill_scan:
+        return {
+            "entity": ENTITY,
+            "ap_backfill_scan": True,
+            "parsed_rows": staged,
+            "summary": {
+                "file_rows_loaded": file_rows_loaded,
+                "skipped_section_headers": skipped_section_headers,
+                "skipped_non_bank_sections": skipped_non_bank_sections,
+                "parsed_transaction_rows": parsed_transaction_rows,
+                "beginning_balance_rows": beginning_balance_rows_count,
+            },
+        }
 
     preview: list[dict[str, Any]] = []
     running_by_section: dict[str, Decimal] = {}
@@ -732,6 +824,7 @@ def preview_rows(
     doc_summary = {
         "expenses": 0,
         "journal_entries": 0,
+        "bills": 0,
         "bill_payments": 0,
         "invoice_payments": 0,
         "transfers": 0,
@@ -806,6 +899,7 @@ def preview_rows(
                 existing_hashes=existing_hashes,
                 fp=fp,
                 gl_known_keys=gl_known_keys,
+                gl_doc_index=gl_doc_index,
             )
             existing_hashes.add(fp)
 
@@ -815,6 +909,8 @@ def preview_rows(
                 doc_summary["expenses"] += 1
             elif target == "journal_entry":
                 doc_summary["journal_entries"] += 1
+            elif target == "bill":
+                doc_summary["bills"] += 1
             elif target == "bill_payment":
                 doc_summary["bill_payments"] += 1
             elif target == "invoice_payment":
@@ -874,6 +970,22 @@ def preview_rows(
     }
 
 
+def _sync_linked_register_metadata(row: dict[str, Any], result) -> None:
+    """Persist GL column metadata on register rows created from linked documents."""
+    if result.status != "created" or not result.document_id:
+        return
+    source_map = {
+        "expense": BankRegisterEntry.SOURCE_EXPENSE,
+        "journal_entry": BankRegisterEntry.SOURCE_JOURNAL,
+        "bill_payment": BankRegisterEntry.SOURCE_BILL_PAYMENT,
+        "invoice_payment": BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+        "transfer": BankRegisterEntry.SOURCE_TRANSFER,
+    }
+    source_type = source_map.get(result.document_type or "")
+    if source_type:
+        sync_register_import_metadata(row, source_type, int(result.document_id))
+
+
 def _get_or_create_tx_type(name: str, user) -> BankTransactionType:
     label = (name or "Other").strip()[:100] or "Other"
     existing = BankTransactionType.objects.filter(name__iexact=label).first()
@@ -917,8 +1029,10 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
     watermark, freeze_balances = apply_import_balance_policy(options)
 
     gl_duplicate_keys: set[str] | None = None
+    gl_doc_index: dict[str, tuple[str, int, str]] | None = None
     if create_linked_documents and (update_existing or skip_duplicates):
-        gl_duplicate_keys = set(prefetch_gl_import_duplicate_keys())
+        keys_frozen, gl_doc_index = prefetch_gl_import_state()
+        gl_duplicate_keys = set(keys_frozen)
 
     register_full_keys: set[tuple[int, date, Decimal, str, int | None, str]] | None = None
     register_loose_keys: set[tuple[int, date, Decimal, str]] | None = None
@@ -949,11 +1063,13 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
     doc_counts = {
         "expenses_created": 0,
         "journals_created": 0,
+        "bills_created": 0,
         "bill_payments_created": 0,
         "invoice_payments_created": 0,
         "transfers_created": 0,
         "expenses_updated": 0,
         "journals_updated": 0,
+        "bills_updated": 0,
         "bill_payments_updated": 0,
         "invoice_payments_updated": 0,
         "transfers_updated": 0,
@@ -979,11 +1095,12 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             continue
 
         tx_type_name = str(row.get("transaction_type") or "")
-        if row.get("action") == "update" and create_linked_documents and not allows_register_only_receipt(tx_type_name, options):
+        if row.get("action") == "update" and create_linked_documents and not allows_register_only_receipt(tx_type_name, options) and row.get("target_document") != "register_only":
             result = route_gl_row(
                 row,
                 user,
                 known_keys=gl_duplicate_keys,
+                doc_index=gl_doc_index,
                 update_existing=update_existing,
                 skip_duplicates=skip_duplicates,
             )
@@ -997,6 +1114,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                     doc_counts["expenses_updated"] += 1
                 elif doc_type == "journal_entry":
                     doc_counts["journals_updated"] += 1
+                elif doc_type == "bill":
+                    doc_counts["bills_updated"] += 1
                 elif doc_type == "bill_payment":
                     doc_counts["bill_payments_updated"] += 1
                 elif doc_type == "invoice_payment":
@@ -1009,7 +1128,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             else:
                 skipped += 1
             continue
-        if create_linked_documents and not allows_register_only_receipt(tx_type_name, options):
+        if create_linked_documents and not allows_register_only_receipt(tx_type_name, options) and row.get("target_document") != "register_only":
             bank_account = None
             bank_account_id = row.get("bank_account_id")
             if bank_account_id:
@@ -1042,6 +1161,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 row,
                 user,
                 known_keys=gl_duplicate_keys,
+                doc_index=gl_doc_index,
                 update_existing=update_existing,
                 skip_duplicates=skip_duplicates,
             )
@@ -1058,6 +1178,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                     doc_counts["expenses_updated"] += 1
                 elif doc_type == "journal_entry":
                     doc_counts["journals_updated"] += 1
+                elif doc_type == "bill":
+                    doc_counts["bills_updated"] += 1
                 elif doc_type == "bill_payment":
                     doc_counts["bill_payments_updated"] += 1
                 elif doc_type == "invoice_payment":
@@ -1070,6 +1192,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 error_rows.append({**row, "errors": [result.message or "Route failed."]})
                 continue
             created += 1
+            _sync_linked_register_metadata(row, result)
             idempotency_key = str(row.get("idempotency_key") or "")
             if idempotency_key and gl_duplicate_keys is not None:
                 gl_duplicate_keys.add(idempotency_key)
@@ -1081,6 +1204,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 doc_counts["expenses_created"] += 1
             elif doc_type == "journal_entry":
                 doc_counts["journals_created"] += 1
+            elif doc_type == "bill":
+                doc_counts["bills_created"] += 1
             elif doc_type == "bill_payment":
                 doc_counts["bill_payments_created"] += 1
             elif doc_type == "invoice_payment":
@@ -1129,7 +1254,18 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             if register:
                 register.memo = memo[:5000]
                 register.entry_name = str(row.get("entry_name") or "")[:500]
-                register.save(update_fields=["memo", "entry_name"])
+                meta_kwargs = register_create_kwargs_from_import_row(row)
+                update_fields = ["memo", "entry_name"]
+                if meta_kwargs.get("ref_number"):
+                    register.ref_number = meta_kwargs["ref_number"]
+                    update_fields.append("ref_number")
+                if meta_kwargs.get("unit_label"):
+                    register.unit_label = meta_kwargs["unit_label"]
+                    update_fields.append("unit_label")
+                if meta_kwargs.get("qb_extra"):
+                    register.qb_extra = meta_kwargs["qb_extra"]
+                    update_fields.append("qb_extra")
+                register.save(update_fields=update_fields)
                 updated += 1
                 seen.add(fp)
                 continue
@@ -1152,6 +1288,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         seen.add(fp)
 
         tx_type = cached_tx_type(str(row.get("transaction_type") or "Other"))
+        meta_kwargs = register_create_kwargs_from_import_row(row)
         BankRegisterEntry.objects.create(
             bank_account=bank_account,
             entry_date=entry_date,
@@ -1163,6 +1300,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             amount=abs_amount,
             source_type=BankRegisterEntry.SOURCE_MANUAL,
             created_by=user,
+            **meta_kwargs,
         )
         if register_full_keys is not None and register_loose_keys is not None:
             register_full_keys.add(

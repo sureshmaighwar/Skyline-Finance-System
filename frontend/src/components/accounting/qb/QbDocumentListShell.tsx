@@ -13,6 +13,7 @@ type QbDocumentListShellProps = {
   emptyTitle?: string;
   emptyAction?: ReactNode;
   onRetry?: () => void;
+  errorMessage?: string;
   page: number;
   totalPages: number;
   onPageChange: (page: number) => void;
@@ -31,6 +32,7 @@ export function QbDocumentListShell({
   emptyTitle,
   emptyAction,
   onRetry,
+  errorMessage,
   page,
   totalPages,
   onPageChange,
@@ -54,6 +56,7 @@ export function QbDocumentListShell({
               emptyTitle={emptyTitle}
               emptyAction={emptyAction}
               onRetry={onRetry}
+              errorMessage={errorMessage}
             />
             {showRows ? rows : null}
           </tbody>

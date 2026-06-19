@@ -9,6 +9,7 @@ export type ImportEntity =
   | "account_history"
   | "suppliers"
   | "supplier_transactions"
+  | "projects"
   | "journal_entries"
   | "expenses"
   | "bills"
@@ -50,6 +51,12 @@ export type ImportPreviewResponse = {
   balance_reconciliation?: BalanceReconciliationRow[];
   is_general_ledger?: boolean;
   records_only_mode?: boolean;
+  supplier_import_health?: {
+    duplicate_row_count?: number;
+    payment_at_risk_count?: number;
+    payment_at_risk_note?: string;
+    requires_clean_reset?: boolean;
+  };
 };
 
 export type BalanceReconciliationRow = {
@@ -79,12 +86,47 @@ export type ImportCommitResponse = {
   affected_accounts?: { bank_account_id: number; entries_created: number }[];
   balance_reconciliation?: BalanceReconciliationRow[];
   expenses_created?: number;
-  journals_created?: number;
+  expenses?: number;
+  bills?: number;
+  bill_payments?: number;
   bill_payments_created?: number;
+  vendor_credits?: number;
+  journals_created?: number;
   invoice_payments_created?: number;
   transfers_created?: number;
   frozen_register_rows?: number;
   coa_balances_unchanged?: boolean;
+  commit_stats?: {
+    payments_skipped_no_bills?: number;
+    payments_skipped_surplus?: number;
+    payments_skipped_blank?: number;
+    bills_skipped_duplicate?: number;
+    credits_applied_amount?: string;
+    credits_applied_count?: number;
+    deposit_credits_closed?: number;
+    purged_register_rows?: number;
+    purged_bills?: number;
+    purged_bill_payments?: number;
+    purged_expenses?: number;
+    unapplied_payments?: Array<{
+      supplier_id: number;
+      supplier_name: string;
+      amount: string;
+      currency_code: string;
+      source_row?: number;
+      reason: string;
+      orphan?: boolean;
+    }>;
+    currency_fallback_payments?: number;
+    payments_deferred_applied?: number;
+    fixable_payment_skips?: number;
+  };
+  supplier_stats?: Array<{
+    supplier_id: number;
+    created: number;
+    skipped: number;
+    skipped_reasons: string[];
+  }>;
 };
 
 export type ImportOptions = {
@@ -98,6 +140,7 @@ export type ImportOptions = {
   create_linked_documents?: boolean;
   strict_balance_check?: boolean;
   bank_sections_only?: boolean;
+  import_ap_sections?: boolean;
   allow_balance_mismatch?: boolean;
   is_general_ledger?: boolean;
   /** When false (default), import creates records but does not move COA balances. */
@@ -195,6 +238,7 @@ export const IMPORT_ENTITY_LABELS: Record<ImportEntity, string> = {
   account_history: "Account History",
   suppliers: "Suppliers",
   supplier_transactions: "Supplier transactions",
+  projects: "Projects",
   journal_entries: "Journal Entries",
   expenses: "Expenses",
   bills: "Bills",
@@ -229,6 +273,11 @@ export const ENTITY_IMPORT_GUIDES: Record<ImportEntity, ImportGuide> = {
     qbExport: "QuickBooks → Reports → Transaction List by Supplier → Export to CSV.",
     expectedFile: "Section-per-supplier report with Date, Transaction type, Number, Memo, Account full name, Amount.",
     importOrder: 5,
+  },
+  projects: {
+    qbExport: "QuickBooks Projects export or Projects1–4.xlsx from your DATA folder.",
+    expectedFile: "Columns: Project name, Customer, File/unit ref, Status, Start/End dates, Budget.",
+    importOrder: 3,
   },
   journal_entries: {
     qbExport: "Use Skyline template or export journal lines with journal_no, journal_date, account_code, debit, credit.",

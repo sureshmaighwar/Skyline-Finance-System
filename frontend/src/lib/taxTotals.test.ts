@@ -94,4 +94,28 @@ describe("computeJournalTaxSummary", () => {
     expect(totals.taxTotal).toBe(0);
     expect(totals.total).toBe(10000);
   });
+
+  it("balanced two-line journal uses debit side only", () => {
+    const lines: JournalEntryLine[] = [
+      {
+        bank_account_id: 1,
+        debit: "220000",
+        credit: "0",
+        description: "",
+        customer_id: null,
+        tax_rate_id: null,
+      },
+      {
+        bank_account_id: 2,
+        debit: "0",
+        credit: "220000",
+        description: "",
+        customer_id: null,
+        tax_rate_id: null,
+      },
+    ];
+    const totals = computeJournalTaxSummary(lines, "out_of_scope", taxRatesById);
+    expect(totals.subtotal).toBe(220000);
+    expect(totals.total).toBe(220000);
+  });
 });

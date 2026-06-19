@@ -9,6 +9,8 @@ export type ExpenseListRow = {
   type: string;
   payee_room_id: number | null;
   payee_label: string;
+  supplier_id: number | null;
+  supplier_label?: string;
   category_summary: string;
   category_id: number | null;
   subtotal: string;
@@ -30,6 +32,8 @@ export type ExpenseLine = {
   billable: boolean;
   project_room_id: number | null;
   project_room_label?: string;
+  customer_id?: number | null;
+  project_id?: number | null;
   line_memo: string;
   sort_order?: number;
 };
@@ -39,6 +43,8 @@ export type ExpenseDetail = {
   ref_no: number;
   payee_room_id: number | null;
   payee_label: string;
+  supplier_id: number | null;
+  supplier_label?: string;
   payment_account_id: number;
   payment_account_label: string;
   payment_date: string;
@@ -88,12 +94,13 @@ export async function fetchExpenses(params: Record<string, string | number | und
 }
 
 export async function exportExpensesCsv(params: Record<string, string | undefined>) {
-  const search = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v) search.set(k, v);
-  });
-  const response = await api.get(`/api/expenses/export.csv?${search.toString()}`, { responseType: "blob" });
-  downloadBlob(response.data as Blob, `expenses-${deskTodayIso()}.csv`);
+  const { downloadListExport } = await import("./exports");
+  await downloadListExport("expenses", "csv", params);
+}
+
+export async function exportExpenses(format: "csv" | "xlsx" | "pdf", params: Record<string, string | undefined>) {
+  const { downloadListExport } = await import("./exports");
+  await downloadListExport("expenses", format, params);
 }
 
 export function emptyLine(): ExpenseLine {
@@ -105,6 +112,8 @@ export function emptyLine(): ExpenseLine {
     tax_rate_id: null,
     billable: false,
     project_room_id: null,
+    customer_id: null,
+    project_id: null,
     line_memo: "",
     sort_order: 0,
   };

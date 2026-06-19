@@ -10,6 +10,7 @@ type QbAccountSelectProps = {
   value: string;
   onChange: (value: string) => void;
   accountType?: string;
+  currencyId?: string;
   showBalance?: boolean;
   disabled?: boolean;
   error?: boolean;
@@ -21,6 +22,7 @@ export function QbAccountSelect({
   value,
   onChange,
   accountType,
+  currencyId,
   showBalance = false,
   disabled,
   error,
@@ -48,9 +50,11 @@ export function QbAccountSelect({
     staleTime: 15_000,
   });
 
-  const options: QbSelectOption[] = (listQuery.data?.results ?? []).map((a) => ({
+  const options: QbSelectOption[] = (listQuery.data?.results ?? [])
+    .filter((a) => !currencyId || String(a.currency_id) === currencyId)
+    .map((a) => ({
     value: String(a.id),
-    label: `${a.code} ${a.name}`,
+    label: `${a.code} ${a.name}`.trim(),
     subLabel: `${a.currency_code} · ${a.account_type_label || accountTypeLabel(a.account_type)}`,
   }));
 
@@ -69,6 +73,7 @@ export function QbAccountSelect({
         isError={listQuery.isError}
         emptyMessage="No accounts yet — use Add new"
         placeholder={placeholder ?? "Select account…"}
+        panelMinWidth={420}
         onAddNew={() => navigate("/dashboard/accounting-team/bank-accounts/new")}
         addNewLabel="+ Add new"
       />

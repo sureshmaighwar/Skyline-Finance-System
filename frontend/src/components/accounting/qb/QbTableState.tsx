@@ -8,6 +8,7 @@ type QbTableStateProps = {
   emptyTitle?: string;
   emptyAction?: ReactNode;
   onRetry?: () => void;
+  errorMessage?: string;
 };
 
 export function QbTableState({
@@ -18,6 +19,7 @@ export function QbTableState({
   emptyTitle = "No records yet",
   emptyAction,
   onRetry,
+  errorMessage,
 }: QbTableStateProps) {
   if (isLoading) {
     return (
@@ -32,7 +34,7 @@ export function QbTableState({
     return (
       <tr>
         <td colSpan={colSpan} className="px-4 py-10 text-center">
-          <p className="text-rose-600">Failed to load data.</p>
+          <p className="text-rose-600">{errorMessage || "Failed to load data."}</p>
           {onRetry ? (
             <button type="button" className="mt-2 text-sm text-sky-600 hover:underline" onClick={onRetry}>
               Retry

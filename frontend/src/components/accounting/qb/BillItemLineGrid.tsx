@@ -4,6 +4,7 @@ import api from "../../../api";
 import { apiData } from "../../../envelope";
 import type { BillItemLine } from "../../../lib/accountingDocs";
 import { QbEditableLineTable } from "./QbEditableLineTable";
+import { formatNameSelection, parseNameSelection, QbNameSelect } from "./QbNameSelect";
 import { QbTaxSelect } from "./QbTaxSelect";
 import { QbAmountInput, QbLineActions, QbSearchableSelect } from "../../expenses/qb/QbShell";
 
@@ -96,12 +97,15 @@ export function BillItemLineGrid({
             <input type="checkbox" checked={line.billable} onChange={(e) => onUpdateLine(index, { billable: e.target.checked })} />
           </td>
           <td className="px-2 py-2">
-            <input
-              value={line.line_memo ?? ""}
-              onChange={(e) => onUpdateLine(index, { line_memo: e.target.value })}
-              dir="auto"
-              placeholder="Memo"
-              className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5 text-sm"
+            <QbNameSelect
+              value={formatNameSelection(line.customer_id, line.project_id)}
+              onChange={(v) => {
+                const parsed = parseNameSelection(v);
+                onUpdateLine(index, {
+                  customer_id: parsed.customer_id,
+                  project_id: parsed.project_id,
+                });
+              }}
             />
           </td>
           <td className="px-2 py-2 pt-2">

@@ -9,17 +9,21 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from core.accounting_docs_services import create_journal_entry, create_transfer, import_bill_payment_from_qb
+from core.accounting_docs_services import create_bill, create_journal_entry, create_transfer, import_bill_payment_from_qb, resolve_bill_due_date
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT
 from core.expense_services import create_expense
 from core.import_services.account_resolve import resolve_bank_account, resolve_split_account
 from core.import_services.base import normalize_header
+from core.import_services.import_dedup import _quantize_amount, is_gl_duplicate_of_supplier_transaction
 from core.invoice_services import create_invoice_payment, list_open_invoices
-from core.models import BankAccount, BankRegisterEntry, BankTransfer, BillPayment, Expense, InvoicePayment, JournalEntry, Supplier
+from django.db.models import Q
+
+from core.models import BankAccount, BankRegisterEntry, BankTransfer, Bill, BillPayment, Expense, InvoicePayment, JournalEntry, Supplier
+from core.register_metadata import register_create_kwargs_from_import_row, sync_register_import_metadata
 
 BANK_ACCOUNT_TYPES = frozenset({"cash_and_equivalents", "credit_card", "bank"})
 _QB_GL_MEMO_TAG = "[QB:GL:"
-_LINKED_DOC_MODELS = (Expense, JournalEntry, BillPayment, InvoicePayment, BankTransfer)
+_LINKED_DOC_MODELS = (Expense, JournalEntry, Bill, BillPayment, InvoicePayment, BankTransfer)
 _REGISTER_SOURCE_BY_DOC = {
     "expense": BankRegisterEntry.SOURCE_EXPENSE,
     "journal_entry": BankRegisterEntry.SOURCE_JOURNAL,
@@ -49,6 +53,67 @@ def is_bank_cash_account(account: BankAccount | None) -> bool:
     if not account:
         return False
     return account.account_type in BANK_ACCOUNT_TYPES
+
+
+def is_ap_section_account(account: BankAccount | None) -> bool:
+    """QuickBooks GL AP subledger sections (21100 EGP, 21101 USD)."""
+    if not account:
+        return False
+    if account.account_type == "accounts_payable":
+        return True
+    code = (account.code or "").strip()
+    name = (account.name or "").lower()
+    return code.startswith("2110") or "accounts payable" in name
+
+
+def is_expense_mirror_section(account: BankAccount | None) -> bool:
+    """Expense/cost mirror sections that duplicate AP bill rows."""
+    if not account:
+        return False
+    if account.account_type in {"cost_of_sales", "expenses", "other_expense", "other_income"}:
+        return True
+    code = (account.code or "").strip()
+    return code.startswith("51") or code.startswith("61")
+
+
+def resolve_transfer_target(
+    split_account: BankAccount | None,
+    split_raw: str,
+    options: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Map QuickBooks Transfer rows to transfer, journal entry, or register-only."""
+    label = (split_raw or "").strip()
+    if not label:
+        if is_register_historical_import(options):
+            return {
+                "target_document": "register_only",
+                "linked_summary": "Transfer → register history row (no split)",
+            }
+        return {
+            "target_document": "error",
+            "linked_summary": "Transfer row needs Split column mapped to the other bank/cash account",
+            "error_message": (
+                "Transfer row needs Split column mapped to the other bank/cash account "
+                "(e.g. 11102 Cash on hand USD)."
+            ),
+        }
+    if not split_account:
+        return {
+            "target_document": "error",
+            "linked_summary": f"Transfer split account not found: {split_raw}",
+            "error_message": f"Transfer split account not found: {split_raw}",
+        }
+    if is_bank_cash_account(split_account):
+        return {
+            "target_document": "transfer",
+            "linked_summary": "Transfer → Transfers page + register",
+        }
+    return {
+        "target_document": "journal_entry",
+        "linked_summary": (
+            f"Transfer → Journal Entry ({split_account.code} {split_account.name})"
+        ),
+    }
 
 
 def is_beginning_balance_type(tx_type: str) -> bool:
@@ -81,6 +146,8 @@ def effective_gl_options(options: dict[str, Any]) -> dict[str, Any]:
         merged["strict_balance_check"] = True
     if merged.get("bank_sections_only") is None:
         merged["bank_sections_only"] = True
+    if merged.get("import_ap_sections") is None:
+        merged["import_ap_sections"] = True
     if merged.get("update_existing") is None:
         merged["update_existing"] = True
     if merged.get("skip_duplicates") is None:
@@ -193,17 +260,200 @@ def _strip_gl_markers(text: str) -> str:
 
 
 _GL_MEMO_KEY_PATTERN = re.compile(r"\[QB:GL:([^\]]+)\]")
+_QB_IMPORT_PAYMENT_KEY_RE = re.compile(r"QuickBooks import:\s*(\S+)")
+
+
+def _extract_gl_keys_from_memo(memo: str) -> set[str]:
+    return {match.group(1) for match in _GL_MEMO_KEY_PATTERN.finditer(memo or "")}
+
+
+def _bill_blocks_gl_fingerprint(bill: Bill) -> bool:
+    """True when an existing bill should block re-import of the same GL fingerprint."""
+    return Decimal(str(bill.balance_due or "0")) > 0
+
+
+_OPEN_BILL_AMOUNT_TOLERANCE = Decimal("0.01")
+
+
+def _open_bill_amount_matches(balance_due: Decimal, target: Decimal) -> bool:
+    from core.accounting_docs_services import _quantize
+
+    return abs(_quantize(balance_due) - _quantize(target)) <= _OPEN_BILL_AMOUNT_TOLERANCE
+
+
+def prefetch_open_bill_identity_keys() -> frozenset[str]:
+    """Open-bill identity keys (supplier|date|amount) for GL backfill duplicate guard."""
+    keys: set[str] = set()
+    for supplier_id, bill_date, balance_due in (
+        Bill.objects.filter(
+            status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+            balance_due__gt=0,
+        )
+        .values_list("supplier_id", "bill_date", "balance_due")
+        .iterator(chunk_size=500)
+    ):
+        if not supplier_id or not bill_date:
+            continue
+        amount = Decimal(str(balance_due or "0")).quantize(Decimal("0.01"))
+        keys.add(f"{supplier_id}|{bill_date.isoformat()}|{amount}")
+    return frozenset(keys)
+
+
+def open_bill_identity_key(*, supplier_id: int, bill_date: date, amount: Decimal) -> str:
+    return f"{supplier_id}|{bill_date.isoformat()}|{amount.quantize(Decimal('0.01'))}"
+
+
+def find_matching_open_bill(
+    *,
+    supplier_id: int,
+    bill_date: date,
+    amount: Decimal,
+    fingerprint_key: str = "",
+    exclude_bill_id: int | None = None,
+) -> Bill | None:
+    """Return an open bill matching supplier + bill date + open balance amount."""
+    _ = fingerprint_key
+    qs = Bill.objects.filter(
+        supplier_id=supplier_id,
+        bill_date=bill_date,
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__gt=0,
+    )
+    if exclude_bill_id:
+        qs = qs.exclude(pk=exclude_bill_id)
+    for bill in qs.order_by("id"):
+        balance = Decimal(str(bill.balance_due or "0"))
+        if not _open_bill_amount_matches(balance, amount):
+            continue
+        return bill
+    return None
+
+
+def find_supplier_bill_for_gl_expense_guard(
+    *,
+    supplier_id: int,
+    bill_date: date,
+    amount: Decimal,
+) -> Bill | None:
+    """Return any bill (open or closed) with matching supplier, date, and total."""
+    for bill in Bill.objects.filter(supplier_id=supplier_id, bill_date=bill_date).order_by("id"):
+        total = Decimal(str(bill.total or "0"))
+        if _open_bill_amount_matches(total, amount):
+            return bill
+    return None
+
+
+def link_gl_fingerprint_to_bill(bill: Bill, fingerprint_key: str) -> Bill:
+    """Append GL fingerprint marker to bill memo when missing."""
+    bill.memo = append_qb_gl_memo(bill.memo or "", fingerprint_key)
+    bill.save(update_fields=["memo"])
+    return bill
+
+
+def _allocate_gl_bill_no(*, supplier_id: int, base_no: str, fingerprint_key: str) -> str:
+    """Return a supplier-unique bill_no; suffix when the base is already taken."""
+    base = (base_no or fingerprint_key)[:45].strip() or fingerprint_key[:45]
+    if not Bill.objects.filter(supplier_id=supplier_id, bill_no=base).exists():
+        return base[:50]
+    digest = hashlib.sha256(fingerprint_key.encode("utf-8")).hexdigest()[:6]
+    candidate = f"{base}-{digest}"[:50]
+    suffix = 2
+    while Bill.objects.filter(supplier_id=supplier_id, bill_no=candidate).exists():
+        candidate = f"{base}-{digest}-{suffix}"[:50]
+        suffix += 1
+    return candidate
+
+
+def _register_gl_keys_on_document(
+    *,
+    memo: str,
+    doc_type: str,
+    doc_id: int,
+    bucket: set[str],
+    doc_index: dict[str, tuple[str, int, str]],
+    extra_keys: set[str] | None = None,
+) -> None:
+    """Extract GL fingerprint keys from memo and register first document per key."""
+    keys = _extract_gl_keys_from_memo(memo)
+    if extra_keys:
+        keys.update(extra_keys)
+    for key in keys:
+        bucket.add(key)
+        if key not in doc_index:
+            doc_index[key] = (doc_type, doc_id, memo or "")
+
+
+def _prefetch_gl_import_catalog() -> tuple[dict[str, frozenset[str]], dict[str, tuple[str, int, str]]]:
+    """One DB pass per linked-doc table: keys by type + key→document index for bulk preview."""
+    buckets: dict[str, set[str]] = {}
+    doc_index: dict[str, tuple[str, int, str]] = {}
+    marker = _QB_GL_MEMO_TAG
+    for model in _LINKED_DOC_MODELS:
+        doc_type = _document_type_for_model(model)
+        bucket = buckets.setdefault(doc_type, set())
+        if model is Bill:
+            for bill_id, memo, balance_due in (
+                Bill.objects.filter(memo__icontains=marker)
+                .values_list("id", "memo", "balance_due")
+                .iterator(chunk_size=500)
+            ):
+                if Decimal(str(balance_due or "0")) <= 0:
+                    continue
+                _register_gl_keys_on_document(
+                    memo=memo,
+                    doc_type=doc_type,
+                    doc_id=bill_id,
+                    bucket=bucket,
+                    doc_index=doc_index,
+                )
+            continue
+        if model is BillPayment:
+            for pay_id, memo in (
+                BillPayment.objects.filter(Q(memo__icontains=marker) | Q(memo__icontains="QuickBooks import:"))
+                .values_list("id", "memo")
+                .iterator(chunk_size=500)
+            ):
+                extra = {match.group(1) for match in _QB_IMPORT_PAYMENT_KEY_RE.finditer(memo or "")}
+                _register_gl_keys_on_document(
+                    memo=memo,
+                    doc_type=doc_type,
+                    doc_id=pay_id,
+                    bucket=bucket,
+                    doc_index=doc_index,
+                    extra_keys=extra,
+                )
+            continue
+        for doc_id, memo in model.objects.filter(memo__icontains=marker).values_list("id", "memo").iterator(chunk_size=500):
+            _register_gl_keys_on_document(
+                memo=memo,
+                doc_type=doc_type,
+                doc_id=doc_id,
+                bucket=bucket,
+                doc_index=doc_index,
+            )
+    keys_by_type = {doc_type: frozenset(keys) for doc_type, keys in buckets.items()}
+    return keys_by_type, doc_index
 
 
 def prefetch_gl_import_duplicate_keys() -> frozenset[str]:
     """Load all QB GL idempotency keys already stored on linked documents (one pass per table)."""
-    keys: set[str] = set()
-    marker = _QB_GL_MEMO_TAG
-    for model in _LINKED_DOC_MODELS:
-        for memo in model.objects.filter(memo__icontains=marker).values_list("memo", flat=True).iterator(chunk_size=500):
-            for match in _GL_MEMO_KEY_PATTERN.finditer(memo):
-                keys.add(match.group(1))
-    return frozenset(keys)
+    keys, _ = prefetch_gl_import_state()
+    return keys
+
+
+def prefetch_gl_import_state() -> tuple[frozenset[str], dict[str, tuple[str, int, str]]]:
+    """Merged duplicate keys + key→(document_type, document_id, memo) index for bulk GL preview."""
+    keys_by_type, doc_index = _prefetch_gl_import_catalog()
+    merged: set[str] = set()
+    for keys in keys_by_type.values():
+        merged.update(keys)
+    return frozenset(merged), doc_index
+
+
+def prefetch_gl_import_keys_by_type() -> dict[str, frozenset[str]]:
+    """Map linked document type → GL fingerprint keys stored on that model only."""
+    keys_by_type, _ = _prefetch_gl_import_catalog()
+    return keys_by_type
 
 
 def is_gl_import_duplicate(key: str, *, known_keys: frozenset[str] | set[str] | None = None) -> bool:
@@ -212,9 +462,16 @@ def is_gl_import_duplicate(key: str, *, known_keys: frozenset[str] | set[str] | 
     if known_keys is not None:
         return key in known_keys
     marker = qb_gl_memo_marker(key)
+    bill = Bill.objects.filter(memo__icontains=marker).only("balance_due").first()
+    if bill and _bill_blocks_gl_fingerprint(bill):
+        return True
     for model in _LINKED_DOC_MODELS:
+        if model is Bill:
+            continue
         if model.objects.filter(memo__icontains=marker).exists():
             return True
+    if BillPayment.objects.filter(memo__icontains=f"QuickBooks import: {key}").exists():
+        return True
     return False
 
 
@@ -222,6 +479,7 @@ def _document_type_for_model(model) -> str:
     return {
         Expense: "expense",
         JournalEntry: "journal_entry",
+        Bill: "bill",
         BillPayment: "bill_payment",
         InvoicePayment: "invoice_payment",
         BankTransfer: "transfer",
@@ -257,18 +515,41 @@ def _row_matches_stored_memo(row: dict[str, Any], stored_memo: str) -> bool:
     return False
 
 
+def _match_from_doc_index(
+    key: str,
+    doc_index: dict[str, tuple[str, int, str]],
+) -> GlImportMatch | None:
+    found = doc_index.get(key)
+    if not found:
+        return None
+    doc_type, doc_id, _ = found
+    return GlImportMatch(key=key, match_kind="exact", document_type=doc_type, document_id=doc_id)
+
+
 def find_gl_import_match(
     row: dict[str, Any],
     *,
     known_keys: frozenset[str] | set[str] | None = None,
+    doc_index: dict[str, tuple[str, int, str]] | None = None,
 ) -> GlImportMatch | None:
     """Resolve an existing linked document for upsert, using full fingerprint then legacy key."""
     full_key = build_gl_row_fingerprint_from_row(row)
     if is_gl_import_duplicate(full_key, known_keys=known_keys):
-        found = _find_document_by_marker(full_key)
-        if found:
-            doc_type, doc_id, _ = found
-            return GlImportMatch(key=full_key, match_kind="exact", document_type=doc_type, document_id=doc_id)
+        if doc_index is not None:
+            match = _match_from_doc_index(full_key, doc_index)
+            if match:
+                return match
+        else:
+            found = _find_document_by_marker(full_key)
+            if found:
+                doc_type, doc_id, _ = found
+                if doc_type == "bill":
+                    bill = Bill.objects.filter(pk=doc_id).only("balance_due").first()
+                    if bill and not _bill_blocks_gl_fingerprint(bill):
+                        found = None
+                if found:
+                    doc_type, doc_id, _ = found
+                    return GlImportMatch(key=full_key, match_kind="exact", document_type=doc_type, document_id=doc_id)
 
     legacy_key = build_legacy_idempotency_key(
         bank_code=str(row.get("bank_account_code") or ""),
@@ -280,10 +561,20 @@ def find_gl_import_match(
     )
     if legacy_key == full_key or not is_gl_import_duplicate(legacy_key, known_keys=known_keys):
         return None
-    found = _find_document_by_marker(legacy_key)
-    if not found:
-        return None
-    doc_type, doc_id, stored_memo = found
+    if doc_index is not None:
+        found_tuple = doc_index.get(legacy_key)
+        if not found_tuple:
+            return None
+        doc_type, doc_id, stored_memo = found_tuple
+    else:
+        found = _find_document_by_marker(legacy_key)
+        if not found:
+            return None
+        doc_type, doc_id, stored_memo = found
+        if doc_type == "bill":
+            bill = Bill.objects.filter(pk=doc_id).only("balance_due").first()
+            if bill and not _bill_blocks_gl_fingerprint(bill):
+                return None
     if not _row_matches_stored_memo(row, stored_memo):
         return None
     return GlImportMatch(key=legacy_key, match_kind="legacy", document_type=doc_type, document_id=doc_id)
@@ -322,7 +613,20 @@ def update_gl_import_metadata(row: dict[str, Any], match: GlImportMatch, user) -
         if register:
             register.memo = (memo_text or name)[:5000]
             register.entry_name = name[:500]
-            register.save(update_fields=["memo", "entry_name"])
+            update_fields = ["memo", "entry_name"]
+            meta_kwargs = register_create_kwargs_from_import_row(row)
+            if meta_kwargs.get("ref_number"):
+                register.ref_number = meta_kwargs["ref_number"]
+                update_fields.append("ref_number")
+            if meta_kwargs.get("unit_label"):
+                register.unit_label = meta_kwargs["unit_label"]
+                update_fields.append("unit_label")
+            if meta_kwargs.get("qb_extra"):
+                from core.register_metadata import merge_qb_extra
+
+                register.qb_extra = merge_qb_extra(getattr(register, "qb_extra", None), meta_kwargs["qb_extra"])
+                update_fields.append("qb_extra")
+            register.save(update_fields=update_fields)
 
     return RouteResult(
         status="updated",
@@ -332,17 +636,51 @@ def update_gl_import_metadata(row: dict[str, Any], match: GlImportMatch, user) -
     )
 
 
+def _alphanumeric_fold(text: str) -> str:
+    """Collapse to lowercase alphanumeric only (up scale -> upscale)."""
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
 def resolve_supplier(name: str, supplier_col: str) -> Supplier | None:
+    """Match supplier by display/company name with normalized and suffix-stripped fallback."""
     for label in (supplier_col, name):
         text = (label or "").strip()
         if not text:
             continue
-        row = Supplier.objects.filter(display_name__iexact=text).first()
-        if row:
-            return row
-        row = Supplier.objects.filter(company_name__iexact=text).first()
-        if row:
-            return row
+        folded = _alphanumeric_fold(text)
+        if folded:
+            matches: list[Supplier] = []
+            for row in Supplier.objects.filter(is_active=True):
+                if _alphanumeric_fold(row.display_name) == folded:
+                    matches.append(row)
+                elif row.company_name and _alphanumeric_fold(row.company_name) == folded:
+                    matches.append(row)
+            if len(matches) == 1:
+                return matches[0]
+        exact = Supplier.objects.filter(display_name__iexact=text).first() or Supplier.objects.filter(
+            company_name__iexact=text
+        ).first()
+        if exact:
+            return exact
+        normalized = " ".join(text.lower().split())
+        for row in Supplier.objects.filter(is_active=True):
+            if " ".join(row.display_name.lower().split()) == normalized:
+                return row
+            if row.company_name and " ".join(row.company_name.lower().split()) == normalized:
+                return row
+        icontains_matches = list(
+            Supplier.objects.filter(is_active=True)
+            .filter(Q(display_name__icontains=text) | Q(company_name__icontains=text))
+            .order_by("id")[:2]
+        )
+        if len(icontains_matches) == 1:
+            return icontains_matches[0]
+        if " - " in text:
+            base = text.rsplit(" - ", 1)[0].strip()
+            if base and base != text:
+                found = resolve_supplier(base, "")
+                if found:
+                    return found
     return None
 
 
@@ -350,6 +688,7 @@ def preview_route(
     row: dict[str, Any],
     *,
     known_keys: frozenset[str] | set[str] | None = None,
+    doc_index: dict[str, tuple[str, int, str]] | None = None,
     update_existing: bool = True,
     skip_duplicates: bool = False,
 ) -> dict[str, Any]:
@@ -370,7 +709,17 @@ def preview_route(
         }
 
     key = build_gl_row_fingerprint_from_row(row)
-    match = find_gl_import_match(row, known_keys=known_keys)
+    match = None
+    if skip_duplicates and not update_existing and known_keys and key in known_keys:
+        return {
+            "target_document": "skip",
+            "linked_summary": "Already imported (exact match)",
+            "idempotency_key": key,
+            "match_action": "skip",
+            "skip_reason": "already_exists",
+        }
+    if update_existing or skip_duplicates:
+        match = find_gl_import_match(row, known_keys=known_keys, doc_index=doc_index)
     if match:
         if update_existing:
             route_meta = _route_target_for_type(tx_type)
@@ -411,14 +760,14 @@ def _route_target_for_type(tx_type: str) -> dict[str, str]:
     elif norm == "exchange_gain_or_loss":
         target, summary = "skip", "Exchange gain/loss skipped"
     elif norm == "bill":
-        target, summary = "skip", "Bill on cash — use Supplier transactions import"
+        target, summary = "bill", "Bill → Bills page (AP subledger)"
     else:
         target, summary = "register_only", f"Simple register row for {tx_type}"
     return {"target_document": target, "linked_summary": summary}
 
 
 LINKED_DOCUMENT_TARGETS = frozenset(
-    {"expense", "journal_entry", "bill_payment", "invoice_payment", "transfer"}
+    {"expense", "journal_entry", "bill", "bill_payment", "invoice_payment", "transfer"}
 )
 
 
@@ -472,12 +821,15 @@ def route_gl_row(
     user,
     *,
     known_keys: frozenset[str] | set[str] | None = None,
+    doc_index: dict[str, tuple[str, int, str]] | None = None,
     update_existing: bool = True,
     skip_duplicates: bool = False,
+    deferred_payment_match: bool = False,
 ) -> RouteResult:
     preview_meta = preview_route(
         row,
         known_keys=known_keys,
+        doc_index=doc_index,
         update_existing=update_existing,
         skip_duplicates=skip_duplicates,
     )
@@ -492,7 +844,7 @@ def route_gl_row(
         return RouteResult(status="error", message="; ".join(row["errors"]))
 
     if match_action == "update":
-        match = find_gl_import_match(row, known_keys=known_keys)
+        match = find_gl_import_match(row, known_keys=known_keys, doc_index=doc_index)
         if match:
             return update_gl_import_metadata(row, match, user)
 
@@ -527,21 +879,73 @@ def route_gl_row(
         if target == "expense":
             if not split_account:
                 return RouteResult(status="error", message=f"Split account required for expense: {split_label}")
+            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+                return RouteResult(
+                    status="skipped",
+                    document_type="expense",
+                    message="GL fingerprint already imported",
+                )
+            supplier = resolve_supplier(name, str(row.get("supplier") or ""))
+            if supplier and is_gl_duplicate_of_supplier_transaction(
+                supplier_id=supplier.id,
+                payment_date=entry_date,
+                amount=amount,
+                document_kind="expense",
+            ):
+                return RouteResult(
+                    status="skipped",
+                    document_type="expense",
+                    message="Duplicate of Transaction List supplier import",
+                )
+            if supplier and find_supplier_bill_for_gl_expense_guard(
+                supplier_id=supplier.id,
+                bill_date=entry_date,
+                amount=amount,
+            ):
+                return RouteResult(
+                    status="skipped",
+                    document_type="expense",
+                    message="Matching AP bill exists for vendor+date+amount",
+                )
+            if supplier and Expense.objects.filter(
+                supplier_id=supplier.id,
+                payment_date=entry_date,
+                total=_quantize_amount(amount),
+                memo__icontains=_QB_GL_MEMO_TAG,
+            ).exists():
+                return RouteResult(
+                    status="skipped",
+                    document_type="expense",
+                    message="GL expense already imported for vendor+date+amount",
+                )
+            from core.project_services import resolve_project_from_gl
+
+            project = resolve_project_from_gl(
+                name=name,
+                customer_col=str(row.get("customer") or ""),
+                memo=memo,
+                project_col=str(row.get("project") or ""),
+                unit_col=str(row.get("unit") or ""),
+            )
+            expense_line: dict[str, Any] = {
+                "chart_account_id": split_account.id,
+                "description": name or memo or "GL Expense",
+                "amount": str(amount),
+            }
+            if project:
+                expense_line["project_id"] = project.id
+                expense_line["customer_id"] = project.customer_id
             detail = create_expense(
                 {
                     "payment_account_id": bank_account.id,
                     "payment_date": entry_date,
                     "currency_id": bank_account.currency_id,
+                    "supplier_id": supplier.id if supplier else None,
                     "memo": append_qb_gl_memo(memo or name, key),
-                    "lines": [
-                        {
-                            "chart_account_id": split_account.id,
-                            "description": name or memo or "GL Expense",
-                            "amount": str(amount),
-                        }
-                    ],
+                    "lines": [expense_line],
                 },
                 user,
+                import_mode=True,
             )
             return RouteResult(status="created", document_type="expense", document_id=detail.get("id"))
 
@@ -552,6 +956,24 @@ def route_gl_row(
             bank_credit = str(amount) if side == SIDE_CREDIT else "0"
             split_debit = str(amount) if side == SIDE_CREDIT else "0"
             split_credit = str(amount) if side == SIDE_DEBIT else "0"
+            from core.project_services import resolve_project_from_gl
+
+            project = resolve_project_from_gl(
+                name=name,
+                customer_col=str(row.get("customer") or ""),
+                memo=memo,
+                project_col=str(row.get("project") or ""),
+                unit_col=str(row.get("unit") or ""),
+            )
+            split_line: dict[str, Any] = {
+                "bank_account_id": split_account.id,
+                "debit": split_debit,
+                "credit": split_credit,
+                "description": memo or name,
+            }
+            if project:
+                split_line["project_id"] = project.id
+                split_line["customer_id"] = project.customer_id
             detail = create_journal_entry(
                 {
                     "journal_date": entry_date,
@@ -565,22 +987,141 @@ def route_gl_row(
                             "credit": bank_credit,
                             "description": memo or name,
                         },
-                        {
-                            "bank_account_id": split_account.id,
-                            "debit": split_debit,
-                            "credit": split_credit,
-                            "description": memo or name,
-                        },
+                        split_line,
                     ],
                 },
                 user,
+                import_mode=True,
             )
             return RouteResult(status="created", document_type="journal_entry", document_id=detail.get("id"))
+
+        if target == "bill":
+            supplier = resolve_supplier(name, str(row.get("supplier") or ""))
+            if not supplier:
+                return RouteResult(status="error", message=f"Supplier not found for bill: {name or row.get('supplier')}")
+            marker = qb_gl_memo_marker(key)
+            open_match = find_matching_open_bill(
+                supplier_id=supplier.id,
+                bill_date=entry_date,
+                amount=amount,
+                fingerprint_key=key,
+            )
+            if open_match:
+                if marker in (open_match.memo or ""):
+                    return RouteResult(status="skipped", document_type="bill", message="Bill already imported")
+                link_gl_fingerprint_to_bill(open_match, key)
+                return RouteResult(
+                    status="created",
+                    document_type="bill",
+                    document_id=open_match.id,
+                    message="Linked GL fingerprint to existing open bill",
+                )
+            bill_no = _allocate_gl_bill_no(
+                supplier_id=supplier.id,
+                base_no=(number or key)[:50],
+                fingerprint_key=key,
+            )
+            existing = Bill.objects.filter(supplier_id=supplier.id, bill_no=bill_no).first()
+            if existing:
+                if marker in (existing.memo or ""):
+                    if existing.balance_due > 0:
+                        return RouteResult(status="skipped", document_type="bill", message="Bill already imported")
+                    retry_open = find_matching_open_bill(
+                        supplier_id=supplier.id,
+                        bill_date=entry_date,
+                        amount=amount,
+                        fingerprint_key=key,
+                        exclude_bill_id=existing.id,
+                    )
+                    if retry_open:
+                        link_gl_fingerprint_to_bill(retry_open, key)
+                        return RouteResult(
+                            status="created",
+                            document_type="bill",
+                            document_id=retry_open.id,
+                            message="Linked GL fingerprint to existing open bill",
+                        )
+                    bill_no = _allocate_gl_bill_no(
+                        supplier_id=supplier.id,
+                        base_no=f"{number or key}-R",
+                        fingerprint_key=key,
+                    )
+                elif existing.balance_due > 0:
+                    link_gl_fingerprint_to_bill(existing, key)
+                    return RouteResult(
+                        status="created",
+                        document_type="bill",
+                        document_id=existing.id,
+                        message="Linked GL fingerprint to existing bill",
+                    )
+                else:
+                    bill_no = _allocate_gl_bill_no(
+                        supplier_id=supplier.id,
+                        base_no=(number or key)[:50],
+                        fingerprint_key=key,
+                    )
+            due_raw = str(row.get("due_date") or "").strip()
+            explicit_due = None
+            if due_raw:
+                try:
+                    explicit_due = date.fromisoformat(due_raw[:10])
+                except ValueError:
+                    explicit_due = None
+            due = resolve_bill_due_date(entry_date, supplier, explicit_due=explicit_due)
+            chart = split_account
+            if not chart:
+                chart, _ = resolve_split_account("Opening balance equity")
+            from core.project_services import resolve_project_from_gl
+
+            project = resolve_project_from_gl(
+                name=name,
+                customer_col=str(row.get("customer") or ""),
+                memo=memo,
+                project_col=str(row.get("project") or ""),
+                unit_col=str(row.get("unit") or ""),
+            )
+            category_line: dict[str, Any] = {
+                "chart_account_id": chart.id if chart else None,
+                "description": memo or name or "GL Bill",
+                "amount": str(amount),
+                "tax_rate_id": None,
+            }
+            if project:
+                category_line["project_id"] = project.id
+                category_line["customer_id"] = project.customer_id
+            detail = create_bill(
+                {
+                    "supplier_id": supplier.id,
+                    "currency_id": supplier.currency_id,
+                    "bill_date": entry_date,
+                    "due_date": due,
+                    "payment_term_id": supplier.payment_term_id,
+                    "bill_no": bill_no,
+                    "memo": append_qb_gl_memo(memo or name or "GL Bill", key),
+                    "amounts_are": Bill.AMOUNTS_EXCLUSIVE,
+                    "category_lines": [category_line],
+                    "item_lines": [],
+                },
+                user,
+                import_mode=True,
+            )
+            return RouteResult(status="created", document_type="bill", document_id=detail.get("id"))
 
         if target == "bill_payment":
             supplier = resolve_supplier(name, str(row.get("supplier") or ""))
             if not supplier:
                 return RouteResult(status="error", message=f"Supplier not found for bill payment: {name}")
+            if is_gl_duplicate_of_supplier_transaction(
+                supplier_id=supplier.id,
+                payment_date=entry_date,
+                amount=amount,
+                document_kind="bill_payment",
+            ):
+                return RouteResult(
+                    status="skipped",
+                    document_type="bill_payment",
+                    message="Duplicate of Transaction List supplier import",
+                )
             result = import_bill_payment_from_qb(
                 supplier=supplier,
                 payment_date=entry_date,
@@ -591,10 +1132,19 @@ def route_gl_row(
                 memo=append_qb_gl_memo(memo, key),
                 idempotency_key=key,
                 user=user,
+                allow_surplus_vendor_credit=False,
+                import_mode=True,
+                payment_account_label=str(row.get("bank_account_code") or bank_account.code or ""),
+                deferred_match=deferred_payment_match,
             )
-            if result is None:
-                return RouteResult(status="skipped", document_type="bill_payment", message="Duplicate or zero payment")
-            return RouteResult(status="created", document_type="bill_payment", document_id=result.get("id"))
+            if not result.get("payment_created"):
+                return RouteResult(
+                    status="skipped",
+                    document_type="bill_payment",
+                    message=result.get("reason") or "Duplicate or zero payment",
+                )
+            payment_row = result.get("payment") or {}
+            return RouteResult(status="created", document_type="bill_payment", document_id=payment_row.get("id"))
 
         if target == "invoice_payment":
             customer_label = name.replace("Cash customer EGP:", "").strip() if name else ""
@@ -637,6 +1187,54 @@ def route_gl_row(
             return RouteResult(status="created", document_type="invoice_payment", document_id=detail.get("id"))
 
         if target == "transfer":
+            xfer = resolve_transfer_target(
+                split_account,
+                split_label,
+                {"bank_account_id": bank_account_id},
+            )
+            xfer_target = xfer["target_document"]
+            if xfer_target == "error":
+                return RouteResult(
+                    status="error",
+                    message=xfer.get("error_message") or xfer["linked_summary"],
+                )
+            if xfer_target == "register_only":
+                return RouteResult(
+                    status="skipped",
+                    document_type="register_only",
+                    message=xfer["linked_summary"],
+                )
+            if xfer_target == "journal_entry":
+                if not split_account:
+                    return RouteResult(status="error", message=f"Split account required for journal: {split_label}")
+                bank_debit = str(amount) if side == SIDE_DEBIT else "0"
+                bank_credit = str(amount) if side == SIDE_CREDIT else "0"
+                split_debit = str(amount) if side == SIDE_CREDIT else "0"
+                split_credit = str(amount) if side == SIDE_DEBIT else "0"
+                detail = create_journal_entry(
+                    {
+                        "journal_date": entry_date,
+                        "currency_id": bank_account.currency_id,
+                        "memo": append_qb_gl_memo(memo or name, key),
+                        "post": True,
+                        "lines": [
+                            {
+                                "bank_account_id": bank_account.id,
+                                "debit": bank_debit,
+                                "credit": bank_credit,
+                                "description": memo or name,
+                            },
+                            {
+                                "bank_account_id": split_account.id,
+                                "debit": split_debit,
+                                "credit": split_credit,
+                                "description": memo or name,
+                            },
+                        ],
+                    },
+                    user,
+                )
+                return RouteResult(status="created", document_type="journal_entry", document_id=detail.get("id"))
             if not split_account or not is_bank_cash_account(split_account):
                 return RouteResult(status="error", message=f"Transfer requires bank split account: {split_label}")
             if side == SIDE_DEBIT:

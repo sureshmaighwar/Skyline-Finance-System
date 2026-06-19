@@ -174,9 +174,13 @@ export async function deleteInvoice(id: number) {
   return apiData(await api.delete(`/api/invoices/${id}/`));
 }
 
+export async function exportInvoices(format: "csv" | "xlsx" | "pdf", params: Record<string, string | undefined>) {
+  const { downloadListExport } = await import("./exports");
+  await downloadListExport("invoices", format, params);
+}
+
 export async function exportInvoicesCsv(params: Record<string, string | undefined>) {
-  const res = await api.get(`/api/invoices/export.csv${qs(params)}`, { responseType: "blob" });
-  downloadBlob(res.data as Blob, `invoices-${deskTodayIso()}.csv`);
+  await exportInvoices("csv", params);
 }
 
 export async function downloadInvoicePdf(id: number, invoiceNo: string) {

@@ -36,8 +36,8 @@ export const BANK_ACCOUNT_COLUMNS: { id: BankAccountColumnId; label: string; def
   { id: "name", label: "Name", default: true, sortKey: "name" },
   { id: "account_type", label: "Account Type", default: true, sortKey: "account_type" },
   { id: "currency", label: "Currency", default: true, sortKey: "currency_code" },
-  { id: "quickbooks_balance", label: "Opening balance", default: true, sortKey: "starting_balance" },
-  { id: "bank_balance", label: "Current balance", default: true, sortKey: "quickbooks_balance" },
+  { id: "quickbooks_balance", label: "QuickBooks balance", default: true, sortKey: "starting_balance" },
+  { id: "bank_balance", label: "Bank balance", default: true, sortKey: "bank_balance" },
   { id: "description", label: "Description", default: false },
   { id: "is_active", label: "Status", default: false, sortKey: "is_active" },
 ];

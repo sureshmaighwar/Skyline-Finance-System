@@ -168,17 +168,17 @@ export function BankRegisterEntryDrawer({
         readOnly ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2">
-              {canEdit && row.source_edit_path ? (
+              {(row.linked_doc_path || row.source_edit_path) ? (
                 <button
                   type="button"
                   onClick={() => {
-                    navigate(row.source_edit_path!);
+                    navigate(row.linked_doc_path || row.source_edit_path!);
                     onClose();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 hover:bg-sky-100"
                 >
                   <ExternalLink className="h-4 w-4" />
-                  Open in Expenses
+                  {row.linked_doc_label || "Open linked document"}
                 </button>
               ) : null}
               {canDelete ? (
@@ -240,9 +240,20 @@ export function BankRegisterEntryDrawer({
 
           <div className="grid gap-3 sm:grid-cols-2">
             {[
+              { label: "No.", value: row.ref_no || "—" },
+              { label: "Supplier", value: row.supplier_label || "—" },
+              { label: "Customer", value: row.customer_label || "—" },
+              { label: "Unit", value: row.unit_label || "—" },
               { label: "Name", value: row.name || "—" },
-              { label: "Category", value: row.category_label || "—" },
+              { label: "Category / Split", value: row.category_label || "—" },
               { label: "Product / Service", value: row.product_service_label || "—" },
+              { label: "Project", value: row.project_label || "—" },
+              { label: "Quantity", value: row.quantity || "—" },
+              { label: "Rate", value: row.rate || "—" },
+              { label: "Tax Code", value: row.tax_code || "—" },
+              { label: "Tax Amount", value: row.tax_amount || "—" },
+              { label: "Bill No.", value: row.bill_nos || "—" },
+              { label: "Invoice No.", value: row.invoice_no || "—" },
               {
                 label: "Recorded at",
                 value: row.recorded_at ? new Date(row.recorded_at).toLocaleString() : "—",

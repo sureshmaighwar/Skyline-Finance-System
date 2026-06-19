@@ -3,7 +3,7 @@ import { sumJournalLines } from "../../../lib/accountingDocs";
 import type { ExpenseTaxMode } from "../../../lib/expenses";
 import { QbAccountSelect } from "./QbAccountSelect";
 import { QbEditableLineTable } from "./QbEditableLineTable";
-import { QbNameSelect } from "./QbNameSelect";
+import { QbNameSelect, parseNameSelection } from "./QbNameSelect";
 import { QbTaxModeSelect } from "./QbTaxModeSelect";
 import { QbTaxSelect } from "./QbTaxSelect";
 import { QbAmountInput, QbLineActions } from "../../expenses/qb/QbShell";
@@ -68,7 +68,7 @@ export function JournalEntryLineGrid({
       {lines.map((line, index) => (
         <tr key={index} className="border-b border-slate-100 align-top">
           <td className="px-2 py-2 pt-3">{index + 1}</td>
-          <td className="px-2 py-2">
+          <td className="min-w-[220px] px-2 py-2">
             <QbAccountSelect
               value={line.bank_account_id ? String(line.bank_account_id) : ""}
               onChange={(v) => onUpdateLine(index, { bank_account_id: v ? Number(v) : null })}
@@ -102,8 +102,17 @@ export function JournalEntryLineGrid({
           </td>
           <td className="px-2 py-2">
             <QbNameSelect
-              value={line.customer_id ? `c:${line.customer_id}` : ""}
-              onChange={(v) => onUpdateLine(index, { customer_id: v.startsWith("c:") ? Number(v.slice(2)) : null })}
+              value={
+                line.project_id
+                  ? `p:${line.project_id}`
+                  : line.customer_id
+                    ? `c:${line.customer_id}`
+                    : ""
+              }
+              onChange={(v) => {
+                const parsed = parseNameSelection(v);
+                onUpdateLine(index, { customer_id: parsed.customer_id, project_id: parsed.project_id });
+              }}
               disabled={readOnly}
             />
           </td>

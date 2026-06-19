@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from django.http import HttpResponse
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -12,6 +14,7 @@ from rest_framework.views import APIView
 from core import invoice_services as invoices
 from core.accounting_docs_serializers import InvoicePaymentWriteSerializer, InvoiceWriteSerializer
 from core.audit_helpers import audit_financial_export
+from core.export_services import csv_response, pdf_response, xlsx_response
 from core.expense_views import _page_limit
 from core.permissions import IsAccountingTeamOrAbove
 from core.throttles import ExportThrottle, FinancialWriteMixin, SearchReadMixin
@@ -69,9 +72,27 @@ class InvoiceExportCsvView(APIView):
     def get(self, request: Request) -> HttpResponse:
         csv_text = invoices.export_invoices_csv(filters=_parse_invoice_filters(request))
         audit_financial_export(request, "invoices.csv")
-        response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = 'attachment; filename="invoices.csv"'
-        return response
+        return csv_response(csv_text, filename="invoices.csv")
+
+
+class InvoiceExportXlsxView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        xlsx_bytes = invoices.export_invoices_xlsx(filters=_parse_invoice_filters(request))
+        audit_financial_export(request, "invoices.xlsx")
+        return xlsx_response(xlsx_bytes, filename=f"invoices-{date.today().isoformat()}.xlsx")
+
+
+class InvoiceExportPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        pdf_bytes = invoices.export_invoices_pdf(filters=_parse_invoice_filters(request))
+        audit_financial_export(request, "invoices.pdf")
+        return pdf_response(pdf_bytes, filename=f"invoices-{date.today().isoformat()}.pdf")
 
 
 class InvoiceDetailView(FinancialWriteMixin, APIView):

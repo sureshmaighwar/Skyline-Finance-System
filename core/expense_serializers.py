@@ -16,6 +16,8 @@ class ExpenseLineWriteSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=14, decimal_places=2)
     tax_rate_id = serializers.IntegerField(required=False, allow_null=True)
     billable = serializers.BooleanField(required=False, default=False)
+    customer_id = serializers.IntegerField(required=False, allow_null=True)
+    project_id = serializers.IntegerField(required=False, allow_null=True)
     project_room_id = serializers.IntegerField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False, default=0)
 
@@ -23,6 +25,7 @@ class ExpenseLineWriteSerializer(serializers.Serializer):
 class ExpenseCreateUpdateSerializer(serializers.Serializer):
     ref_no = serializers.IntegerField(required=False)
     payee_room_id = serializers.IntegerField(required=False, allow_null=True)
+    supplier_id = serializers.IntegerField(required=False, allow_null=True)
     payment_account_id = serializers.IntegerField()
     payment_date = serializers.DateField()
     payment_method_id = serializers.IntegerField(required=False, allow_null=True)
@@ -35,8 +38,8 @@ class ExpenseCreateUpdateSerializer(serializers.Serializer):
     lines = ExpenseLineWriteSerializer(many=True)
 
     def validate(self, attrs):
-        if not attrs.get("payee_room_id"):
-            raise serializers.ValidationError({"payee_room_id": "Payee is required."})
+        if not attrs.get("payee_room_id") and not attrs.get("supplier_id"):
+            raise serializers.ValidationError({"payee_room_id": "Payee or supplier is required."})
         lines = attrs.get("lines") or []
         if not lines or not any(ln.get("category_id") for ln in lines):
             raise serializers.ValidationError({"lines": "At least one category line is required."})

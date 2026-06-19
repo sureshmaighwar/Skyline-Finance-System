@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from rest_framework import serializers
 
 from core.models import Bill
+
+TWO = Decimal("0.01")
 
 
 class JournalEntryLineWriteSerializer(serializers.Serializer):
@@ -112,6 +115,22 @@ class BillCategoryLineWriteSerializer(serializers.Serializer):
     line_memo = serializers.CharField(required=False, allow_blank=True, max_length=500)
     sort_order = serializers.IntegerField(required=False, default=0)
 
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        chart_id = attrs.get("chart_account_id")
+        category_id = attrs.get("category_id")
+        if chart_id:
+            attrs["category_id"] = None
+            from core.models import BankAccount
+
+            if not BankAccount.objects.filter(pk=chart_id).exists():
+                raise serializers.ValidationError({"chart_account_id": "Chart account not found."})
+        elif category_id:
+            from core.models import ExpenseCategory
+
+            if not ExpenseCategory.objects.filter(pk=category_id).exists():
+                raise serializers.ValidationError({"category_id": "Expense category not found."})
+        return attrs
+
 
 class BillItemLineWriteSerializer(serializers.Serializer):
     product_service_id = serializers.IntegerField(required=False, allow_null=True)
@@ -149,10 +168,42 @@ class BillWriteSerializer(serializers.Serializer):
     def validate(self, attrs):
         if attrs.get("payment_term_id") and not attrs.get("term_id"):
             attrs["term_id"] = attrs["payment_term_id"]
-        cat = attrs.get("category_lines") or []
-        items = attrs.get("item_lines") or []
+        if not attrs.get("currency_id"):
+            raise serializers.ValidationError({"currency_id": "Currency is required."})
+
+        cat_raw = attrs.get("category_lines") or []
+        items_raw = attrs.get("item_lines") or []
+        cat: list[dict[str, Any]] = []
+        for row in cat_raw:
+            amount = Decimal(str(row.get("amount") or "0")).quantize(TWO, rounding=ROUND_HALF_UP)
+            if amount > 0:
+                cat.append(row)
+        items: list[dict[str, Any]] = []
+        for row in items_raw:
+            qty = Decimal(str(row.get("qty") or "1"))
+            rate = Decimal(str(row.get("rate") or "0"))
+            amount = Decimal(str(row.get("amount") or "0")).quantize(TWO, rounding=ROUND_HALF_UP)
+            if amount <= 0:
+                amount = (qty * rate).quantize(TWO, rounding=ROUND_HALF_UP)
+            if amount > 0:
+                items.append(row)
+
+        attrs["category_lines"] = cat
+        attrs["item_lines"] = items
         if not cat and not items:
             raise serializers.ValidationError("At least one category or item line is required.")
+
+        for index, row in enumerate(cat):
+            if not row.get("chart_account_id") and not row.get("category_id"):
+                raise serializers.ValidationError(
+                    {"category_lines": f"Line {index + 1} requires a category account."}
+                )
+
+        from core.accounting_docs_services import compute_bill_totals
+
+        totals = compute_bill_totals(cat, items, amounts_are=attrs.get("amounts_are", Bill.AMOUNTS_EXCLUSIVE))
+        if totals["total"] <= 0:
+            raise serializers.ValidationError({"category_lines": "Bill total must be greater than zero."})
         return attrs
 
 
@@ -250,3 +301,22 @@ class InvoicePaymentWriteSerializer(serializers.Serializer):
     exchange_rate = serializers.DecimalField(max_digits=14, decimal_places=6, required=False, allow_null=True)
     memo = serializers.CharField(required=False, allow_blank=True)
     lines = InvoicePaymentLineWriteSerializer(many=True, required=False, default=list)
+
+
+class ProjectWriteSerializer(serializers.Serializer):
+    customer_id = serializers.IntegerField()
+    name = serializers.CharField(max_length=255)
+    status = serializers.ChoiceField(
+        choices=["in_progress", "completed", "cancelled"],
+        required=False,
+        default="in_progress",
+    )
+    start_date = serializers.DateField(required=False, allow_null=True)
+    end_date = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    external_ref = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    budget_amount = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, allow_null=True
+    )
+    room_id = serializers.IntegerField(required=False, allow_null=True)
+    is_active = serializers.BooleanField(required=False, default=True)

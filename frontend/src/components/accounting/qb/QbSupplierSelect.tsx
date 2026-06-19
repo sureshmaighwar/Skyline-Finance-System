@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { fetchSupplierDropdown } from "../../../lib/accountingDocs";
+import { formatAccountingMoney } from "../../../lib/utils";
 import { QbSearchableSelect, type QbSelectOption } from "../../expenses/qb/QbShell";
 
 type QbSupplierSelectProps = {
@@ -29,11 +30,16 @@ export function QbSupplierSelect({
     staleTime: 30_000,
   });
 
-  const options: QbSelectOption[] = (query.data ?? []).map((s) => ({
-    value: String(s.id),
-    label: `${s.display_name} - ${s.currency_code}`,
-    subLabel: "Supplier",
-  }));
+  const options: QbSelectOption[] = (query.data ?? []).map((s) => {
+    const code = s.currency_code || "EGP";
+    const balance = s.open_balance ?? "0";
+    const balanceLabel = formatAccountingMoney(balance, code);
+    return {
+      value: String(s.id),
+      label: s.display_name,
+      subLabel: `${code} · Open ${balanceLabel}`,
+    };
+  });
 
   return (
     <QbSearchableSelect
@@ -43,9 +49,13 @@ export function QbSupplierSelect({
       onChange={onChange}
       disabled={disabled}
       error={error}
+      isLoading={query.isLoading}
+      isError={query.isError}
       placeholder="Select supplier…"
+      emptyMessage="No suppliers match your search."
+      panelMinWidth={420}
       onAddNew={onAddNew ?? (() => navigate("/dashboard/accounting-team/suppliers/new"))}
-      addNewLabel="+ Add new"
+      addNewLabel="+ Add new supplier"
     />
   );
 }

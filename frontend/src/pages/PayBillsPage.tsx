@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { QbAccountSelect } from "../components/accounting/qb/QbAccountSelect";
@@ -11,15 +11,18 @@ import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbDatePicker, QbPageShell } from "../components/expenses/qb/QbShell";
 import { Pagination } from "../components/ui";
-import { createBillPayment, fetchPayBills, type PayBillRow } from "../lib/accountingDocs";
+import { createBillPayment, fetchPayBills, fetchSupplier, type PayBillRow } from "../lib/accountingDocs";
 import { deskTodayIso, last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { formatAccountingMoney } from "../lib/utils";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
 
 export default function PayBillsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const supplierFilterId = searchParams.get("supplier") || "";
   const defaultRange = last12MonthsRange();
 
   const [search, setSearch] = useState("");
@@ -36,8 +39,30 @@ export default function PayBillsPage() {
 
   const debouncedSearch = useDebouncedValue(search, 350);
 
+  const supplierQuery = useQuery({
+    queryKey: ["supplier", supplierFilterId],
+    queryFn: () => fetchSupplier(Number(supplierFilterId)),
+    enabled: Boolean(supplierFilterId) && Number.isFinite(Number(supplierFilterId)),
+  });
+
+  useEffect(() => {
+    if (supplierQuery.data?.currency_id) {
+      setCurrencyId(String(supplierQuery.data.currency_id));
+    }
+  }, [supplierQuery.data?.currency_id]);
+
   const listQuery = useQuery({
-    queryKey: ["pay-bills", debouncedSearch, dateFrom, dateTo, page, limit, currencyId, paymentAccountId],
+    queryKey: [
+      "pay-bills",
+      debouncedSearch,
+      dateFrom,
+      dateTo,
+      page,
+      limit,
+      currencyId,
+      paymentAccountId,
+      supplierFilterId,
+    ],
     queryFn: () =>
       fetchPayBills({
         search: debouncedSearch,
@@ -47,6 +72,7 @@ export default function PayBillsPage() {
         limit,
         currency_id: currencyId || undefined,
         payment_account_id: paymentAccountId || undefined,
+        supplier_id: supplierFilterId || undefined,
       }),
     placeholderData: keepPreviousData,
     enabled: Boolean(currencyId),
@@ -54,6 +80,7 @@ export default function PayBillsPage() {
 
   const rows = listQuery.data?.results ?? [];
   const showBillRows = Boolean(currencyId) && !listQuery.isLoading && !listQuery.isError && rows.length > 0;
+  const currencyCode = supplierQuery.data?.currency_code || "EGP";
 
   const totalPayment = useMemo(() => {
     let sum = 0;
@@ -90,6 +117,10 @@ export default function PayBillsPage() {
       toast.success("Bill payment saved.");
       setSelected(new Set());
       void queryClient.invalidateQueries({ queryKey: ["pay-bills"] });
+      void queryClient.invalidateQueries({ queryKey: ["bills"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      void queryClient.invalidateQueries({ queryKey: ["supplier-transactions"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Payment failed."),
   });
@@ -105,46 +136,107 @@ export default function PayBillsPage() {
 
   return (
     <DashboardLayout role="accounting_team" contentWidth="wide" title="Pay Bills" subtitle="Pay open supplier bills from a bank account.">
-      <QbBackButton fallbackPath="/dashboard/accounting-team/bank-accounts" />
+      <QbBackButton fallbackPath="/dashboard/accounting-team/suppliers" />
       <QbPageShell
         title="Pay Bills"
         className="qb-page-compact"
         actions={
-          <div className="text-right">
-            <p className="text-xs uppercase text-slate-500">Total payment amount</p>
-            <p className="text-2xl font-semibold tabular-nums">{totalPayment.toFixed(2)}</p>
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-right shadow-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total payment amount</p>
+            <p className="text-2xl font-semibold tabular-nums text-slate-900">
+              {formatAccountingMoney(String(totalPayment.toFixed(2)), currencyCode)}
+            </p>
+            <p className="text-xs text-slate-500">{selected.size} bill(s) selected</p>
           </div>
         }
       >
+        {supplierFilterId && supplierQuery.data ? (
+          <div className="mb-4 rounded-lg border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-slate-700">
+            Showing open bills for{" "}
+            <span className="font-semibold text-slate-900">{supplierQuery.data.display_name}</span>
+            {" · "}
+            <button
+              type="button"
+              className="text-sky-700 font-semibold hover:underline"
+              onClick={() => navigate(`/dashboard/accounting-team/suppliers/${supplierFilterId}/transactions`)}
+            >
+              Back to supplier
+            </button>
+          </div>
+        ) : null}
+
+        <QbCard className="mb-4 border-sky-100 bg-sky-50/50 p-4">
+          <h3 className="text-sm font-semibold text-slate-800">How to pay bills</h3>
+          <ol className="mt-2 grid gap-1 text-sm text-slate-600 sm:grid-cols-2">
+            <li>1. Select payment currency</li>
+            <li>2. Choose a payment account in the same currency</li>
+            <li>3. Check bills and enter payment amounts</li>
+            <li>4. Save payment</li>
+          </ol>
+        </QbCard>
+
         <QbCard className="mb-4 p-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <QbAccountSelect label="Payment account *" value={paymentAccountId} onChange={setPaymentAccountId} accountType="cash_and_equivalents" showBalance error={!paymentAccountId} />
-            <QbDatePicker label="Payment date" value={paymentDate} onChange={setPaymentDate} />
-            <div className="md:col-span-2">
+          <div className="grid gap-4 lg:grid-cols-12">
+            <div className="lg:col-span-5">
               <QbCurrencyRateBar
                 currencyId={currencyId}
                 onCurrencyChange={(nextId) => {
                   setCurrencyId(nextId);
                   setExchangeRate("");
+                  setPaymentAccountId("");
                   setPage(1);
                 }}
                 exchangeRate={exchangeRate}
                 onExchangeRateChange={setExchangeRate}
               />
             </div>
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search payee or ref…"
-              className="qb-input rounded border px-3 py-2 text-sm lg:col-span-2"
-            />
+            <div className="lg:col-span-3">
+              <QbAccountSelect
+                label="Payment account *"
+                value={paymentAccountId}
+                onChange={setPaymentAccountId}
+                accountType="cash_and_equivalents"
+                currencyId={currencyId || undefined}
+                showBalance
+                error={Boolean(currencyId) && !paymentAccountId}
+                disabled={!currencyId}
+              />
+            </div>
+            <div className="lg:col-span-4">
+              <QbDatePicker label="Payment date" value={paymentDate} onChange={setPaymentDate} />
+            </div>
+          </div>
+          <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 lg:grid-cols-12">
+            <div className="lg:col-span-3">
+              <QbDatePicker label="Bill date from" value={dateFrom} onChange={(v) => { setDateFrom(v); setPage(1); }} />
+            </div>
+            <div className="lg:col-span-3">
+              <QbDatePicker label="Bill date to" value={dateTo} onChange={(v) => { setDateTo(v); setPage(1); }} />
+            </div>
+            <div className="lg:col-span-6">
+              <label className="mb-1 block text-xs font-medium text-slate-600">Search payee or ref</label>
+              <input
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                placeholder="Filter by supplier name or bill number…"
+                className="qb-input h-[38px] w-full rounded border border-[var(--qb-border)] px-3 text-sm"
+              />
+            </div>
           </div>
         </QbCard>
+
         <QbCard className="overflow-hidden">
           {!currencyId ? (
-            <div className="px-4 py-12 text-center text-slate-500">
-              <p>Select a currency to load open bills.</p>
-              <button type="button" className="qb-btn-primary mt-4 rounded px-4 py-2 text-sm" onClick={() => navigate("/dashboard/accounting-team/bills/new")}>
+            <div className="flex flex-col items-center px-6 py-16 text-center">
+              <p className="text-base font-medium text-slate-700">Select a currency to load open bills</p>
+              <p className="mt-1 max-w-md text-sm text-slate-500">
+                Choose the bill currency first, then pick a bank account in that currency to pay from.
+              </p>
+              <button
+                type="button"
+                className="qb-btn-primary mt-6 rounded px-4 py-2 text-sm font-semibold"
+                onClick={() => navigate("/dashboard/accounting-team/bills/new")}
+              >
                 Enter new bill
               </button>
             </div>
@@ -152,15 +244,15 @@ export default function PayBillsPage() {
             <>
               <div className="overflow-x-auto">
                 <table className="min-w-full text-sm">
-                  <thead className="border-b text-[11px] uppercase text-slate-500">
+                  <thead className="sticky top-0 z-10 border-b bg-slate-50 text-[11px] uppercase text-slate-500">
                     <tr>
-                      <th className="w-10 px-3 py-2" />
-                      <th className="px-3 py-2 text-left">Payee</th>
-                      <th className="px-3 py-2 text-left">Ref No.</th>
-                      <th className="px-3 py-2 text-left">Due Date</th>
-                      <th className="px-3 py-2 text-left">Status</th>
-                      <th className="px-3 py-2 text-right">Open Balance</th>
-                      <th className="px-3 py-2 text-right">Payment</th>
+                      <th className="w-10 px-3 py-2.5" />
+                      <th className="px-3 py-2.5 text-left">Payee</th>
+                      <th className="px-3 py-2.5 text-left">Ref no.</th>
+                      <th className="px-3 py-2.5 text-left">Due date</th>
+                      <th className="px-3 py-2.5 text-left">Status</th>
+                      <th className="px-3 py-2.5 text-right">Open balance</th>
+                      <th className="px-3 py-2.5 text-right">Payment</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -172,52 +264,62 @@ export default function PayBillsPage() {
                       emptyTitle="No open bills for this currency"
                       onRetry={() => void listQuery.refetch()}
                       emptyAction={
-                        <button type="button" className="qb-btn-primary rounded px-4 py-2 text-sm" onClick={() => navigate("/dashboard/accounting-team/bills/new")}>
+                        <button
+                          type="button"
+                          className="qb-btn-primary rounded px-4 py-2 text-sm font-semibold"
+                          onClick={() => navigate("/dashboard/accounting-team/bills/new")}
+                        >
                           Enter new bill
                         </button>
                       }
                     />
                     {showBillRows
-                      ? rows.map((row: PayBillRow) => (
-                      <tr
-                        key={row.id}
-                        className="cursor-pointer border-b hover:bg-sky-50/60"
-                        onClick={() => navigate(`/dashboard/accounting-team/bills/${row.id}`)}
-                      >
-                        <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                          <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggleRow(row.id)} />
-                        </td>
-                        <td className="px-3 py-2">{row.supplier_label}</td>
-                        <td className="px-3 py-2">{row.ref_no}</td>
-                        <td className="px-3 py-2">{row.due_date}</td>
-                        <td className="px-3 py-2">
-                          <span className={`rounded-full px-2 py-0.5 text-xs ${row.status === "overdue" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-700"}`}>
-                            {row.status}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{row.open_balance}</td>
-                        <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="number"
-                            step="0.01"
-                            className="w-28 rounded border px-2 py-1 text-right text-sm"
-                            value={payments[row.id] ?? row.payment ?? row.open_balance}
-                            onChange={(e) => setPayments((prev) => ({ ...prev, [row.id]: e.target.value }))}
-                          />
-                        </td>
-                      </tr>
-                    ))
+                      ? rows.map((row: PayBillRow, index: number) => (
+                          <tr
+                            key={row.id}
+                            className={`cursor-pointer border-b hover:bg-sky-50/60 ${index % 2 === 1 ? "bg-slate-50/40" : ""}`}
+                            onClick={() => navigate(`/dashboard/accounting-team/bills/${row.id}`)}
+                          >
+                            <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                              <input type="checkbox" checked={selected.has(row.id)} onChange={() => toggleRow(row.id)} />
+                            </td>
+                            <td className="px-3 py-2.5 font-medium text-slate-900">{row.supplier_label}</td>
+                            <td className="px-3 py-2.5">{row.ref_no}</td>
+                            <td className="px-3 py-2.5 tabular-nums">{row.due_date || "—"}</td>
+                            <td className="px-3 py-2.5">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                  row.status === "overdue" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {row.status}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums">{row.open_balance}</td>
+                            <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="number"
+                                step="0.01"
+                                className="h-[34px] w-28 rounded border border-[var(--qb-border)] px-2 text-right text-sm"
+                                value={payments[row.id] ?? row.payment ?? row.open_balance}
+                                onChange={(e) => setPayments((prev) => ({ ...prev, [row.id]: e.target.value }))}
+                              />
+                            </td>
+                          </tr>
+                        ))
                       : null}
                   </tbody>
-                  <tfoot className="border-t bg-slate-50 font-semibold">
-                    <tr>
-                      <td colSpan={5} className="px-3 py-2 text-right text-xs uppercase text-slate-500">
-                        Page totals
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">{pageTotals.open.toFixed(2)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{pageTotals.pay.toFixed(2)}</td>
-                    </tr>
-                  </tfoot>
+                  {showBillRows ? (
+                    <tfoot className="border-t bg-slate-50 font-semibold">
+                      <tr>
+                        <td colSpan={5} className="px-3 py-2.5 text-right text-xs uppercase text-slate-500">
+                          Page totals
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{pageTotals.open.toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{pageTotals.pay.toFixed(2)}</td>
+                      </tr>
+                    </tfoot>
+                  ) : null}
                 </table>
               </div>
               <div className="flex flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -233,7 +335,13 @@ export default function PayBillsPage() {
             </>
           )}
           <QbDocumentFooter
-            onCancel={() => navigate("/dashboard/accounting-team/bank-accounts")}
+            onCancel={() =>
+              navigate(
+                supplierFilterId
+                  ? `/dashboard/accounting-team/suppliers/${supplierFilterId}/transactions`
+                  : "/dashboard/accounting-team/suppliers",
+              )
+            }
             onSave={() => {
               if (!paymentAccountId) {
                 toast.error("Payment account is required.");
@@ -250,7 +358,14 @@ export default function PayBillsPage() {
                 toast.error("Payment account and bill selection required.");
                 return;
               }
-              saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/bank-accounts") });
+              saveMutation.mutate(undefined, {
+                onSuccess: () =>
+                  navigate(
+                    supplierFilterId
+                      ? `/dashboard/accounting-team/suppliers/${supplierFilterId}/transactions`
+                      : "/dashboard/accounting-team/suppliers",
+                  ),
+              });
             }}
             saving={saveMutation.isPending}
             saveLabel="Save payment"

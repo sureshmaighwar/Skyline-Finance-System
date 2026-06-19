@@ -86,22 +86,18 @@ export function computeJournalTaxSummary(
 ): DocumentTaxTotals {
   let subtotal = 0;
   let taxTotal = 0;
-  let total = 0;
 
   for (const line of lines) {
     const debit = parseAmount(line.debit);
-    const credit = parseAmount(line.credit);
-    const amount = debit > 0 ? debit : credit;
-    if (amount <= 0) continue;
-    const lineTotals = aggregateLineTotals(amount, line.tax_rate_id, taxMode, taxRatesById);
+    if (debit <= 0) continue;
+    const lineTotals = aggregateLineTotals(debit, line.tax_rate_id, taxMode, taxRatesById);
     subtotal += lineTotals.subtotal;
     taxTotal += lineTotals.tax;
-    total += lineTotals.total;
   }
 
   subtotal = quantizeMoney(subtotal);
   taxTotal = quantizeMoney(taxTotal);
-  total = quantizeMoney(total);
+  const total = quantizeMoney(subtotal + taxTotal);
   const totalEgp = currencyCode === "EGP" ? total : quantizeMoney(total * conversionRateToEgp);
   return { subtotal, taxTotal, total, totalEgp };
 }

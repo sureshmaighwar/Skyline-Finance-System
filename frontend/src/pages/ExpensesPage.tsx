@@ -6,11 +6,12 @@ import { toast } from "sonner";
 import api from "../api";
 import { apiData } from "../envelope";
 import { fetchBankAccounts } from "../lib/bankAccounts";
+import { ExportMenuButton } from "../components/export/ExportMenuButton";
 import {
   EXPENSE_COLUMNS,
   type ExpenseColumnId,
   type ExpenseListRow,
-  exportExpensesCsv,
+  exportExpenses,
   fetchExpenses,
   formatExpenseMoney,
   last12MonthsRange,
@@ -30,6 +31,7 @@ import {
 } from "../components/expenses/qb/QbShell";
 import { Button, Modal } from "../components/ui";
 import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
+import { useListSearchFilters } from "../lib/useListSearchFilters";
 import "../styles/quickbooks-expenses.css";
 
 const COLUMN_STORAGE_KEY = "skyline_expenses_columns";
@@ -79,12 +81,10 @@ export default function ExpensesPage() {
   const queryClient = useQueryClient();
   const defaultRange = last12MonthsRange();
 
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const { search, debouncedSearch, onSearchChange, page, setPage } = useListSearchFilters();
   const [dateFrom, setDateFrom] = useState(defaultRange.from);
   const [dateTo, setDateTo] = useState(defaultRange.to);
   const [dateLabel, setDateLabel] = useState("Last 12 months");
-  const [page, setPage] = useState(1);
   const [ordering, setOrdering] = useState("-payment_date");
   const [filterOpen, setFilterOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
@@ -99,11 +99,6 @@ export default function ExpensesPage() {
     billable: "",
   });
   const [roomSearch, setRoomSearch] = useState("");
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedSearch(search), 350);
-    return () => window.clearTimeout(t);
-  }, [search]);
 
   useEffect(() => {
     sessionStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumns));
@@ -315,18 +310,23 @@ export default function ExpensesPage() {
         <QbCard className={selected.length > 0 ? "overflow-visible" : "overflow-hidden"}>
           <QbFilterBar
             search={search}
-            onSearchChange={setSearch}
+            onSearchChange={onSearchChange}
             dateLabel={dateLabel}
             onDateClick={() => setFilterOpen(true)}
             onFilterClick={() => setFilterOpen(true)}
             filterCount={filterCount}
-            onExport={() =>
-              void exportExpensesCsv({
-                search: debouncedSearch,
-                date_from: dateFrom,
-                date_to: dateTo,
-                ...advanced,
-              })
+            exportSlot={
+              <ExportMenuButton
+                label="📤"
+                onExport={(format) =>
+                  exportExpenses(format, {
+                    search: debouncedSearch,
+                    date_from: dateFrom,
+                    date_to: dateTo,
+                    ...advanced,
+                  })
+                }
+              />
             }
             onPrint={() => window.print()}
             onColumnsClick={() => setColumnsOpen(true)}

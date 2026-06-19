@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import api from "../api";
 import { apiData } from "../envelope";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import { BillCategoryLineGrid } from "../components/accounting/qb/BillCategoryLineGrid";
 import { BillItemLineGrid } from "../components/accounting/qb/BillItemLineGrid";
 import { QbCurrencyRateBar } from "../components/accounting/qb/QbCurrencyRateBar";
@@ -120,12 +121,18 @@ export default function BillFormPage() {
     setDueDate(d.due_date);
     setTermId(d.payment_term_id ? String(d.payment_term_id) : "");
     setCurrencyId(String(d.currency_id));
-    setExchangeRate(d.exchange_rate);
+    setExchangeRate(d.exchange_rate ?? "");
     setAmountsAre(d.amounts_are);
     setMemo(d.memo);
     setCategoryLines(d.category_lines.length ? d.category_lines : [emptyBillCategoryLine()]);
     setItemLines(d.item_lines.length ? d.item_lines : [emptyBillItemLine()]);
   }, [detailQuery.data, isNew]);
+
+  useEffect(() => {
+    if (!isNew) return;
+    const prefillSupplier = searchParams.get("supplier_id");
+    if (prefillSupplier && !supplierId) setSupplierId(prefillSupplier);
+  }, [isNew, searchParams, supplierId]);
 
   useEffect(() => {
     if (!isNew || !searchParams.get("currency")) return;
@@ -137,14 +144,32 @@ export default function BillFormPage() {
     void fetchSupplier(Number(supplierId)).then((s) => {
       if (!mailingAddress && s.mailing_address) setMailingAddress(s.mailing_address);
       if (!termId && s.payment_term_id) setTermId(String(s.payment_term_id));
+      if (!currencyId && s.currency_id) setCurrencyId(String(s.currency_id));
     });
-  }, [supplierId, mailingAddress, termId]);
+  }, [supplierId, mailingAddress, termId, currencyId]);
 
   useEffect(() => {
     if (!termId || !billDate) return;
     const term = termsQuery.data?.find((t) => String(t.id) === termId);
     if (term) setDueDate(addDaysIso(billDate, term.days));
   }, [termId, billDate, termsQuery.data]);
+
+  const parseLineAmount = (line: BillCategoryLine | BillItemLine): number => {
+    if ("qty" in line && "rate" in line) {
+      const qty = Number.parseFloat(String(line.qty || "1"));
+      const rate = Number.parseFloat(String(line.rate || "0"));
+      const direct = Number.parseFloat(String(line.amount || "0").replace(/,/g, ""));
+      if (Number.isFinite(direct) && direct > 0) return direct;
+      return qty * rate;
+    }
+    return Number.parseFloat(String(line.amount || "0").replace(/,/g, ""));
+  };
+
+  const activeCategoryLines = () =>
+    categoryLines.filter((line) => Number.isFinite(parseLineAmount(line)) && parseLineAmount(line) > 0);
+
+  const activeItemLines = () =>
+    itemLines.filter((line) => Number.isFinite(parseLineAmount(line)) && parseLineAmount(line) > 0);
 
   const validate = (): boolean => {
     if (!supplierId) {
@@ -154,6 +179,22 @@ export default function BillFormPage() {
     if (!billDate) {
       toast.error("Bill date is required.");
       return false;
+    }
+    if (!currencyId) {
+      toast.error("Currency is required.");
+      return false;
+    }
+    const categories = activeCategoryLines();
+    const items = activeItemLines();
+    if (categories.length === 0 && items.length === 0) {
+      toast.error("Add at least one line with amount greater than zero.");
+      return false;
+    }
+    for (const [index, line] of categories.entries()) {
+      if (!line.chart_account_id && !line.category_id) {
+        toast.error(`Category line ${index + 1} requires an account.`);
+        return false;
+      }
     }
     return true;
   };
@@ -169,8 +210,8 @@ export default function BillFormPage() {
     exchange_rate: exchangeRate || "1",
     amounts_are: amountsAre,
     memo,
-    category_lines: categoryLines,
-    item_lines: itemLines,
+    category_lines: activeCategoryLines(),
+    item_lines: activeItemLines(),
   });
 
   const saveMutation = useMutation({
@@ -183,9 +224,14 @@ export default function BillFormPage() {
       toast.success("Bill saved.");
       void queryClient.invalidateQueries({ queryKey: ["pay-bills"] });
       void queryClient.invalidateQueries({ queryKey: ["bills"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      if (supplierId) {
+        void queryClient.invalidateQueries({ queryKey: ["supplier-transactions", Number(supplierId)] });
+      }
       navigate(`/dashboard/accounting-team/bills/${data.id}`);
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Save failed."),
+    onError: (err) => toast.error(getApiErrorMessage(err, "Save failed.")),
   });
 
   return (

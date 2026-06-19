@@ -64,7 +64,22 @@ def _resolve_supplier(label: str) -> Supplier | None:
     text = (label or "").strip()
     if not text:
         return None
-    return Supplier.objects.filter(display_name__iexact=text).first() or Supplier.objects.filter(company_name__iexact=text).first()
+    exact = Supplier.objects.filter(display_name__iexact=text).first() or Supplier.objects.filter(
+        company_name__iexact=text
+    ).first()
+    if exact:
+        return exact
+    normalized = " ".join(text.lower().split())
+    for row in Supplier.objects.filter(is_active=True):
+        if " ".join(row.display_name.lower().split()) == normalized:
+            return row
+        if row.company_name and " ".join(row.company_name.lower().split()) == normalized:
+            return row
+    if " - " in text:
+        base = text.rsplit(" - ", 1)[0].strip()
+        if base and base != text:
+            return _resolve_supplier(base)
+    return None
 
 
 def _resolve_account(label: str) -> BankAccount | None:

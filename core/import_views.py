@@ -107,6 +107,7 @@ class ImportPreviewView(SearchReadMixin, APIView):
                     "is_general_ledger": preview.get("is_general_ledger", False),
                     "records_only_mode": preview.get("records_only_mode", False),
                     "balance_reconciliation": preview.get("balance_reconciliation") or [],
+                    "supplier_import_health": preview.get("supplier_import_health"),
                 },
                 message="Import preview ready.",
             )

@@ -9,8 +9,9 @@ import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbDrawer, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
+import { ExportMenuButton } from "../components/export/ExportMenuButton";
 import {
-  exportInvoicesCsv,
+  exportInvoices,
   fetchInvoices,
   INVOICE_COLUMNS,
   parseCustomerSelection,
@@ -155,9 +156,18 @@ export default function InvoicesPage() {
                     <Settings2 className="mr-1 inline h-4 w-4" />
                     Columns
                   </button>
-                  <button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void exportInvoicesCsv({ search: debouncedSearch, date_from: dateFrom, date_to: dateTo, status, customer_room_id: customer_room_id ? String(customer_room_id) : undefined, customer_unit_label: customer_unit_label || undefined })}>
-                    Export
-                  </button>
+                  <ExportMenuButton
+                    onExport={(format) =>
+                      exportInvoices(format, {
+                        search: debouncedSearch,
+                        date_from: dateFrom,
+                        date_to: dateTo,
+                        status,
+                        customer_room_id: customer_room_id ? String(customer_room_id) : undefined,
+                        customer_unit_label: customer_unit_label || undefined,
+                      })
+                    }
+                  />
                 </div>
               </>
             }

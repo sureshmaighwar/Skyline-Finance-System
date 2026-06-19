@@ -9,8 +9,10 @@ import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
-import { deleteSupplier, exportSuppliersCsv, fetchSuppliers, fetchSuppliersSummary, type SupplierListRow } from "../lib/accountingDocs";
+import { ExportMenuButton } from "../components/export/ExportMenuButton";
+import { deleteSupplier, exportSuppliers, fetchSuppliers, fetchSuppliersSummary, type SupplierListRow } from "../lib/accountingDocs";
 import { formatAccountingMoney } from "../lib/utils";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { SuppliersImportMenu } from "../components/import/SuppliersImportMenu";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -22,8 +24,9 @@ export default function SuppliersPage() {
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [ordering, setOrdering] = useState("display_name");
+  const [ordering, setOrdering] = useState("-open_balance");
   const [statusFilter, setStatusFilter] = useState<"" | "true" | "false">("");
+  const [deleteTarget, setDeleteTarget] = useState<SupplierListRow | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
 
@@ -33,7 +36,7 @@ export default function SuppliersPage() {
       fetchSuppliers({
         search: debouncedSearch,
         page,
-        limit: 20,
+        limit: 50,
         ordering,
         is_active: statusFilter || undefined,
       }),
@@ -49,6 +52,7 @@ export default function SuppliersPage() {
     mutationFn: deleteSupplier,
     onSuccess: () => {
       toast.success("Supplier deleted.");
+      setDeleteTarget(null);
       void queryClient.invalidateQueries({ queryKey: ["suppliers"] });
       void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
     },
@@ -56,6 +60,7 @@ export default function SuppliersPage() {
   });
 
   const rows = listQuery.data?.results ?? [];
+  const totalSuppliers = listQuery.data?.count ?? 0;
   const sortDir = ordering.startsWith("-") ? "desc" : "asc";
   const activeSortKey = ordering.startsWith("-") ? ordering.slice(1) : ordering;
 
@@ -79,7 +84,7 @@ export default function SuppliersPage() {
         <QbSuppliersSummaryBanner summary={summaryQuery.data} isLoading={summaryQuery.isLoading} />
         <QbCard className="overflow-hidden">
           <QbDocumentListShell
-            colSpan={7}
+            colSpan={8}
             isLoading={listQuery.isLoading && !listQuery.data}
             isError={listQuery.isError}
             isEmpty={!listQuery.isLoading && rows.length === 0}
@@ -93,6 +98,15 @@ export default function SuppliersPage() {
             page={page}
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
+            footerExtra={
+              <p className="text-xs text-slate-500">
+                Showing {rows.length} of {totalSuppliers} suppliers
+                {ordering.startsWith("-open_balance") || ordering === "open_balance"
+                  ? " · sorted by open balance"
+                  : ""}
+                . Search e.g. &quot;up scale&quot; or &quot;Fairmont&quot; to verify QB parity.
+              </p>
+            }
             toolbar={
               <>
                 <div className="qb-list-toolbar-filters">
@@ -128,15 +142,15 @@ export default function SuppliersPage() {
                       void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
                       void queryClient.invalidateQueries({ queryKey: ["bills"] });
                       void queryClient.invalidateQueries({ queryKey: ["expenses"] });
+                      void queryClient.invalidateQueries({ queryKey: ["supplier-transactions"] });
+                      void queryClient.refetchQueries({ queryKey: ["suppliers-summary"] });
                     }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => void exportSuppliersCsv({ search: debouncedSearch, is_active: statusFilter || undefined })}
-                    className="rounded-lg border px-3 py-2 text-sm hover:bg-slate-50"
-                  >
-                    Export CSV
-                  </button>
+                  <ExportMenuButton
+                    onExport={(format) =>
+                      exportSuppliers(format, { search: debouncedSearch, is_active: statusFilter || undefined })
+                    }
+                  />
                 </div>
               </>
             }
@@ -156,7 +170,11 @@ export default function SuppliersPage() {
             rows={
               <>
                 {rows.map((row: SupplierListRow) => (
-                  <tr key={row.id} className="cursor-pointer border-b hover:bg-sky-50/60" onClick={() => navigate(`/dashboard/accounting-team/suppliers/${row.id}`)}>
+                  <tr
+                    key={row.id}
+                    className="cursor-pointer border-b hover:bg-sky-50/60"
+                    onClick={() => navigate(`/dashboard/accounting-team/suppliers/${row.id}/transactions`)}
+                  >
                     <td className="px-4 py-3 font-medium">{row.display_name}</td>
                     <td className="px-4 py-3">{row.company_name || "—"}</td>
                     <td className="px-4 py-3">{row.currency_code}</td>
@@ -166,10 +184,21 @@ export default function SuppliersPage() {
                       {formatAccountingMoney(row.open_balance, row.currency_code || "EGP")}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <button type="button" className="mr-2 text-sky-600 text-xs font-semibold" onClick={() => navigate(`/dashboard/accounting-team/suppliers/${row.id}`)}>
+                      <button
+                        type="button"
+                        className="qb-btn-primary mr-2 rounded px-2 py-1 text-xs font-semibold"
+                        onClick={() => navigate(`/dashboard/accounting-team/bills/new?supplier=${row.id}`)}
+                      >
+                        Create bill
+                      </button>
+                      <button
+                        type="button"
+                        className="mr-2 text-sky-600 text-xs font-semibold"
+                        onClick={() => navigate(`/dashboard/accounting-team/suppliers/${row.id}`)}
+                      >
                         Edit
                       </button>
-                      <button type="button" className="text-rose-600 text-xs font-semibold" onClick={() => window.confirm("Delete supplier?") && deleteMutation.mutate(row.id)}>
+                      <button type="button" className="text-rose-600 text-xs font-semibold" onClick={() => setDeleteTarget(row)}>
                         Delete
                       </button>
                     </td>
@@ -180,6 +209,13 @@ export default function SuppliersPage() {
           />
         </QbCard>
       </QbPageShell>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={deleteTarget ? `Delete supplier ${deleteTarget.display_name}?` : "Delete supplier?"}
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
     </DashboardLayout>
   );
 }

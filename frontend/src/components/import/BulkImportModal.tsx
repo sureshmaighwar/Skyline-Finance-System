@@ -74,11 +74,12 @@ function defaultImportOptions(entity: ImportEntity): ImportOptions {
   if (TRANSACTION_IMPORT_ENTITIES.includes(entity)) {
     return {
       ...base,
-      create_linked_documents: false,
+      create_linked_documents: entity === "supplier_transactions",
       ...(entity === "account_history"
         ? {
             strict_balance_check: false,
             bank_sections_only: true,
+            import_ap_sections: true,
             allow_balance_mismatch: false,
           }
         : {}),
@@ -136,6 +137,7 @@ export function BulkImportModal({
   const [mismatchMessage, setMismatchMessage] = useState("");
   const [previewRowFilter, setPreviewRowFilter] = useState<PreviewRowFilter>("all");
   const [previewOptionsSnapshot, setPreviewOptionsSnapshot] = useState("");
+  const [supplierResetConfirmed, setSupplierResetConfirmed] = useState(false);
 
   const label = IMPORT_ENTITY_LABELS[entity];
   const guide = ENTITY_IMPORT_GUIDES[entity];
@@ -155,6 +157,8 @@ export function BulkImportModal({
         ? {
             update_existing: true,
             skip_duplicates: false,
+            bank_sections_only: true,
+            import_ap_sections: true,
           }
         : {}),
     }));
@@ -177,6 +181,7 @@ export function BulkImportModal({
     setMismatchMessage("");
     setPreviewRowFilter("all");
     setPreviewOptionsSnapshot("");
+    setSupplierResetConfirmed(false);
     setOptions(defaultImportOptions(entity));
   };
 
@@ -318,6 +323,10 @@ export function BulkImportModal({
     step === "preview" &&
     previewOptionsSnapshot !== "" &&
     previewOptionsSnapshot !== serializeImportOptions(importOptions);
+  const supplierImportHealth = preview?.supplier_import_health;
+  const supplierRequiresReset =
+    entity === "supplier_transactions" && supplierImportHealth?.requires_clean_reset === true;
+  const supplierCommitBlocked = supplierRequiresReset && !supplierResetConfirmed;
 
   const renderTransactionImportOptions = () => (
     <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/80 p-4 sm:grid-cols-2">
@@ -897,6 +906,35 @@ export function BulkImportModal({
                 ) : null}
               </div>
             ) : null}
+            {supplierRequiresReset ? (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                <p className="font-semibold">Existing QuickBooks AP data detected</p>
+                <p className="mt-1">
+                  This file has {supplierImportHealth?.duplicate_row_count ?? 0} row(s) already in the database.
+                  Run{" "}
+                  <code className="rounded bg-amber-100 px-1">python manage.py reset_qb_supplier_data --confirm</code>{" "}
+                  or confirm below — the import will auto-purge QB AP on commit, but preview duplicates mean a prior
+                  partial import may still exist.
+                </p>
+                <label className="mt-3 flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={supplierResetConfirmed}
+                    onChange={(event) => setSupplierResetConfirmed(event.target.checked)}
+                  />
+                  I ran reset_qb_supplier_data --confirm (or accept auto-purge on commit)
+                </label>
+              </div>
+            ) : null}
+            {!supplierRequiresReset && (supplierImportHealth?.payment_at_risk_count ?? 0) > 0 ? (
+              <div className="rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+                <p className="font-semibold">Payments apply after bills in this import</p>
+                <p className="mt-1">
+                  {supplierImportHealth?.payment_at_risk_note ??
+                    `${supplierImportHealth?.payment_at_risk_count ?? 0} payment row(s) will apply after bills from this import are created.`}
+                </p>
+              </div>
+            ) : null}
             <ImportPreviewTable
               rows={displayedPreviewRows}
               totalRows={
@@ -918,7 +956,7 @@ export function BulkImportModal({
               <Button
                 type="button"
                 onClick={() => commitMutation.mutate()}
-                disabled={commitMutation.isPending || previewStale || previewMutation.isPending}
+                disabled={commitMutation.isPending || previewStale || previewMutation.isPending || supplierCommitBlocked}
               >
                 {commitMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 Confirm import
@@ -937,10 +975,98 @@ export function BulkImportModal({
                 {result.coa_balances_unchanged
                   ? " Chart of Accounts balances were not changed by this import."
                   : ""}
-                {(result.expenses_created ?? 0) > 0 ? ` Expenses: ${result.expenses_created}.` : ""}
+                {(result.expenses_created ?? result.expenses ?? 0) > 0
+                  ? ` Expenses: ${result.expenses_created ?? result.expenses}.`
+                  : ""}
+                {(result.bills ?? 0) > 0 ? ` Bills: ${result.bills}.` : ""}
+                {(result.bill_payments ?? result.bill_payments_created ?? 0) > 0
+                  ? ` Bill payments: ${result.bill_payments ?? result.bill_payments_created}.`
+                  : ""}
+                {(result.vendor_credits ?? 0) > 0 ? ` Vendor credits: ${result.vendor_credits}.` : ""}
                 {(result.journals_created ?? 0) > 0 ? ` Journals: ${result.journals_created}.` : ""}
-                {(result.bill_payments_created ?? 0) > 0 ? ` Bill payments: ${result.bill_payments_created}.` : ""}
               </p>
+              {result.entity === "supplier_transactions" && result.commit_stats ? (
+                <p className="mt-2 text-emerald-950">
+                  {(result.commit_stats.purged_bills ?? 0) > 0 ||
+                  (result.commit_stats.purged_bill_payments ?? 0) > 0 ? (
+                    <>
+                      Purged before import: {result.commit_stats.purged_bills ?? 0} bills,{" "}
+                      {result.commit_stats.purged_bill_payments ?? 0} payments,{" "}
+                      {result.commit_stats.purged_expenses ?? 0} expenses.{" "}
+                    </>
+                  ) : null}
+                  Credits applied: {result.commit_stats.credits_applied_count ?? 0} (
+                  {result.commit_stats.credits_applied_amount ?? "0"}). Deposits closed:{" "}
+                  {result.commit_stats.deposit_credits_closed ?? 0}.
+                  {(result.commit_stats.payments_deferred_applied ?? 0) > 0
+                    ? ` Payments deferred then applied: ${result.commit_stats.payments_deferred_applied}.`
+                    : ""}
+                  {(result.commit_stats.fixable_payment_skips ?? 0) === 0 &&
+                  (result.commit_stats.payments_deferred_applied ?? 0) > 0 ? (
+                    <> Fixable payment skips: 0.</>
+                  ) : null}
+                  {(result.commit_stats.payments_skipped_no_bills ?? 0) > 0
+                    ? ` Payments skipped (no open bills): ${result.commit_stats.payments_skipped_no_bills}.`
+                    : ""}
+                  {(result.commit_stats.currency_fallback_payments ?? 0) > 0
+                    ? ` Currency fallback applied: ${result.commit_stats.currency_fallback_payments}.`
+                    : ""}
+                </p>
+              ) : null}
+              {result.entity === "supplier_transactions" &&
+              (result.commit_stats?.unapplied_payments?.length ?? 0) > 0 ? (
+                <details className="mt-2 text-amber-950">
+                  <summary className="cursor-pointer font-medium">
+                    Unapplied orphan payments (
+                    {result.commit_stats?.unapplied_payments?.filter((row) => row.orphan !== false).length ??
+                      result.commit_stats?.unapplied_payments?.length ??
+                      0}
+                    ) — historical rows with no matching bill
+                  </summary>
+                  <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-xs">
+                    {(result.commit_stats?.unapplied_payments ?? []).slice(0, 15).map((row, idx) => (
+                      <li key={`${row.supplier_id}-${row.source_row ?? idx}`}>
+                        {row.supplier_name}: {row.amount} {row.currency_code}
+                        {row.source_row ? ` (CSV row ${row.source_row})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              {result.entity === "supplier_transactions" &&
+              ((result.commit_stats?.fixable_payment_skips ?? 0) > 0 ||
+                (result.commit_stats?.bills_skipped_duplicate ?? 0) > 0) ? (
+                <p className="mt-2 font-medium text-amber-900">
+                  AP may not match QuickBooks: {result.commit_stats?.bills_skipped_duplicate ?? 0} duplicate bill
+                  skip(s), {result.commit_stats?.fixable_payment_skips ?? 0} fixable payment skip(s).
+                  Run reset + single re-import if banner totals look wrong.
+                </p>
+              ) : null}
+              {result.entity === "supplier_transactions" &&
+              (result.commit_stats?.fixable_payment_skips ?? 0) === 0 &&
+              (result.commit_stats?.payments_deferred_applied ?? 0) > 0 ? (
+                <p className="mt-2 font-medium text-emerald-950">
+                  Payment-before-bill rows were deferred and applied — fixable payment skips: 0.
+                </p>
+              ) : null}
+              {result.entity === "supplier_transactions" &&
+              (result.skipped ?? 0) > 0 &&
+              result.supplier_stats?.length ? (
+                <details className="mt-2 text-emerald-950">
+                  <summary className="cursor-pointer font-medium">Skipped rows by supplier</summary>
+                  <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-xs">
+                    {result.supplier_stats
+                      .filter((row) => row.skipped > 0)
+                      .slice(0, 12)
+                      .map((row) => (
+                        <li key={row.supplier_id}>
+                          Supplier #{row.supplier_id}: {row.skipped} skipped
+                          {row.skipped_reasons?.length ? ` — ${row.skipped_reasons.slice(0, 2).join("; ")}` : ""}
+                        </li>
+                      ))}
+                  </ul>
+                </details>
+              ) : null}
               {showGlSectionHelp && !glBankSectionsOnly ? (
                 <p className="mt-2 text-amber-900">
                   Imported all GL sections — verify Bank Register and module pages for duplicate lines.

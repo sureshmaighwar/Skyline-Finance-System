@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
-from core.import_services.gl_transaction_router import _QB_GL_MEMO_TAG, qb_gl_memo_marker
-from core.models import BillPayment, Expense, JournalEntry
+from datetime import date
+from decimal import Decimal
+
+from core.models import BillPayment, BillPaymentLine, Expense, JournalEntry
+
+_QB_GL_MEMO_TAG = "[QB:GL:"
+
+
+def qb_gl_memo_marker(key: str) -> str:
+    return f"{_QB_GL_MEMO_TAG}{key}]"
 
 
 def supplier_import_marker(idempotency_key: str) -> str:
@@ -38,3 +46,41 @@ def is_cross_import_duplicate(*, supplier_key: str = "", gl_key: str = "") -> bo
         if BillPayment.objects.filter(memo__icontains=supplier_key).filter(memo__icontains=_QB_GL_MEMO_TAG).exists():
             return True
     return False
+
+
+def is_gl_duplicate_of_supplier_transaction(
+    *,
+    supplier_id: int | None,
+    payment_date: date,
+    amount: Decimal,
+    document_kind: str,
+) -> bool:
+    """Skip GL linked docs when Transaction List import already created the same supplier event."""
+    if not supplier_id or amount <= 0:
+        return False
+    qty_amount = _quantize_amount(amount)
+    if document_kind == "expense":
+        return Expense.objects.filter(
+            supplier_id=supplier_id,
+            payment_date=payment_date,
+            total=qty_amount,
+            memo__startswith="[QB:",
+        ).exists()
+    if document_kind == "bill_payment":
+        payment_ids = (
+            BillPaymentLine.objects.filter(bill__supplier_id=supplier_id, bill_payment__payment_date=payment_date)
+            .values_list("bill_payment_id", flat=True)
+            .distinct()
+        )
+        for payment in BillPayment.objects.filter(pk__in=payment_ids):
+            if _quantize_amount(payment.total_amount) != qty_amount:
+                continue
+            memo = payment.memo or ""
+            if "QuickBooks import:" in memo and "[QB:GL:" not in memo:
+                return True
+        return False
+    return False
+
+
+def _quantize_amount(value: Decimal) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.01"))

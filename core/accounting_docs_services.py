@@ -6,12 +6,14 @@ import csv
 import io
 import mimetypes
 import os
+import re
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from django.db import transaction
 from django.db.models import Max, Q, Sum
+from django.utils import timezone
 
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT, TRANSACTION_KIND_OTHER, TRANSACTION_KIND_PAYMENT
 from core.expense_services import compute_line_totals
@@ -29,6 +31,7 @@ from core.models import (
     Currency,
     Customer,
     CustomerProject,
+    Expense,
     ExpenseTaxRate,
     JournalEntry,
     JournalEntryLine,
@@ -152,13 +155,84 @@ def build_supplier_mailing_address(supplier: Supplier) -> str:
     return "\n".join(p.strip() for p in parts if p and p.strip())
 
 
+def _currency_rates_map() -> dict[str, Decimal]:
+    """Active currency code → EGP conversion rate."""
+    from core.fx_services import HOME_CURRENCY_CODE
+
+    rates: dict[str, Decimal] = {}
+    for row in Currency.objects.filter(is_active=True):
+        rates[row.code.upper()] = Decimal(str(row.conversion_rate_to_egp))
+    rates.setdefault(HOME_CURRENCY_CODE, Decimal("1"))
+    return rates
+
+
+def _bill_balance_in_currency(
+    amount: Decimal,
+    bill: Bill,
+    target_code: str,
+    *,
+    rates_by_code: dict[str, Decimal] | None = None,
+) -> Decimal:
+    """Convert a bill amount from bill currency into `target_code`."""
+    from core.fx_services import HOME_CURRENCY_CODE, convert_amount, document_rate_to_egp
+
+    bill_code = bill.currency.code if bill.currency_id else HOME_CURRENCY_CODE
+    if bill_code.upper() == target_code.upper():
+        return _quantize(amount)
+    table = rates_by_code or _currency_rates_map()
+    rate = document_rate_to_egp(bill_code, bill.exchange_rate, rates_by_code=table)
+    return convert_amount(amount, bill_code, target_code, rate, rates_by_code=table)
+
+
+def _bill_amount_to_egp(amount: Decimal, bill: Bill, *, rates_by_code: dict[str, Decimal] | None = None) -> Decimal:
+    """Convert a bill-line amount to EGP using the bill's stored exchange rate when present."""
+    from core.fx_services import HOME_CURRENCY_CODE, amount_to_egp, document_rate_to_egp
+
+    code = bill.currency.code if bill.currency_id else HOME_CURRENCY_CODE
+    table = rates_by_code or _currency_rates_map()
+    rate = document_rate_to_egp(code, bill.exchange_rate, rates_by_code=table)
+    return amount_to_egp(amount, code, rate)
+
+
 def calc_supplier_open_balance(supplier_id: int) -> Decimal:
-    """Sum open bill balances for a supplier."""
-    agg = Bill.objects.filter(
+    """Sum open bill balances for a supplier in the supplier's home currency."""
+    supplier = Supplier.objects.select_related("currency").get(pk=supplier_id)
+    target_code = supplier.currency.code if supplier.currency_id else "EGP"
+    rates = _currency_rates_map()
+    total = Decimal("0")
+    for bill in Bill.objects.filter(
         supplier_id=supplier_id,
         status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
-    ).aggregate(total=Sum("balance_due"))
-    return _quantize(Decimal(str(agg["total"] or "0")))
+    ).select_related("currency"):
+        balance = _quantize(Decimal(str(bill.balance_due or "0")))
+        total += _bill_balance_in_currency(balance, bill, target_code, rates_by_code=rates)
+    return _quantize(total)
+
+
+def supplier_display_open_balance(supplier: Supplier) -> Decimal:
+    """Prefer QuickBooks Suppliers.xls snapshot; fall back to open bills in DB."""
+    if supplier.reported_open_balance is not None:
+        return _quantize(supplier.reported_open_balance)
+    return calc_supplier_open_balance(supplier.id)
+
+
+def calc_supplier_overdue_balance(supplier_id: int) -> Decimal:
+    """Sum positive bill balances past due date in supplier currency."""
+    supplier = Supplier.objects.select_related("currency").get(pk=supplier_id)
+    target_code = supplier.currency.code if supplier.currency_id else "EGP"
+    rates = _currency_rates_map()
+    today = date.today()
+    total = Decimal("0")
+    for bill in Bill.objects.filter(
+        supplier_id=supplier_id,
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+    ).select_related("currency"):
+        balance = _quantize(Decimal(str(bill.balance_due or "0")))
+        if balance <= 0:
+            continue
+        if bill.due_date and bill.due_date < today:
+            total += _bill_balance_in_currency(balance, bill, target_code, rates_by_code=rates)
+    return _quantize(total)
 
 
 def serialize_supplier(row: Supplier, *, include_balance: bool = True) -> dict[str, Any]:
@@ -201,7 +275,11 @@ def serialize_supplier(row: Supplier, *, include_balance: bool = True) -> dict[s
         "updated_by_name": _user_label(row.updated_by),
     }
     if include_balance:
-        data["open_balance"] = str(calc_supplier_open_balance(row.id))
+        display_balance = supplier_display_open_balance(row)
+        data["open_balance"] = str(display_balance)
+        data["open_balance_source"] = (
+            "quickbooks_import" if row.reported_open_balance is not None else "open_bills"
+        )
     return data
 
 
@@ -211,7 +289,12 @@ def serialize_customer(row: Customer) -> dict[str, Any]:
         projects = [{"id": p.id, "name": p.name} for p in projects_qs.all() if p.is_active]
     else:
         projects = [
-            {"id": p.id, "name": p.name}
+            {
+                "id": p.id,
+                "name": p.name,
+                "external_ref": p.external_ref or "",
+                "status": p.status,
+            }
             for p in CustomerProject.objects.filter(customer_id=row.id, is_active=True).order_by("name")
         ]
     return {
@@ -251,6 +334,8 @@ def serialize_journal_entry_list(je: JournalEntry) -> dict[str, Any]:
         "exchange_rate": str(je.exchange_rate) if je.exchange_rate is not None else None,
         "memo": je.memo,
         "is_posted": je.is_posted,
+        "is_voided": je.voided_at is not None,
+        "voided_at": je.voided_at.isoformat() if je.voided_at else None,
         "total_debit": str(total_debit),
         "total_credit": str(total_credit),
         "created_at": je.created_at.isoformat(),
@@ -284,6 +369,8 @@ def serialize_journal_entry(je: JournalEntry) -> dict[str, Any]:
         "exchange_rate": str(je.exchange_rate) if je.exchange_rate is not None else None,
         "memo": je.memo,
         "is_posted": je.is_posted,
+        "is_voided": je.voided_at is not None,
+        "voided_at": je.voided_at.isoformat() if je.voided_at else None,
         "lines": lines,
         "created_at": je.created_at.isoformat(),
         "updated_at": je.updated_at.isoformat(),
@@ -414,9 +501,11 @@ def serialize_bill_payment(payment: BillPayment) -> dict[str, Any]:
 @transaction.atomic
 def post_journal_entry(je: JournalEntry, user) -> None:
     """Post journal entry and create bank register rows per line."""
+    if je.voided_at:
+        raise ValueError("Voided journal entries cannot be posted.")
     if je.is_posted:
         raise ValueError("Journal entry is already posted.")
-    lines = list(je.lines.select_related("bank_account").all())
+    lines = list(je.lines.select_related("bank_account", "bank_account__currency", "journal_entry__currency").all())
     validate_je_balanced(lines)
     tx_type = _transaction_type(TX_JOURNAL)
     BankRegisterEntry.objects.filter(
@@ -424,33 +513,33 @@ def post_journal_entry(je: JournalEntry, user) -> None:
         source_id=je.id,
     ).delete()
     memo = je.memo or f"Journal #{je.journal_no}"
-    for line in lines:
-        if line.debit > 0:
-            BankRegisterEntry.objects.create(
-                bank_account=line.bank_account,
-                entry_date=je.journal_date,
-                transaction_type=tx_type,
-                memo=line.description or memo,
-                entry_name=f"Journal #{je.journal_no}",
-                side=SIDE_DEBIT,
-                amount=_quantize(line.debit),
-                source_type=BankRegisterEntry.SOURCE_JOURNAL,
-                source_id=je.id,
-                created_by=user,
-            )
-        if line.credit > 0:
-            BankRegisterEntry.objects.create(
-                bank_account=line.bank_account,
-                entry_date=je.journal_date,
-                transaction_type=tx_type,
-                memo=line.description or memo,
-                entry_name=f"Journal #{je.journal_no}",
-                side=SIDE_CREDIT,
-                amount=_quantize(line.credit),
-                source_type=BankRegisterEntry.SOURCE_JOURNAL,
-                source_id=je.id,
-                created_by=user,
-            )
+    journal_currency_code = je.currency.code if je.currency_id else HOME_CURRENCY_CODE
+    exchange_rate = Decimal(str(je.exchange_rate)) if je.exchange_rate else None
+
+    from core.fx_services import HOME_CURRENCY_CODE, append_fx_rounding_spec_if_needed, build_journal_register_specs
+
+    specs = build_journal_register_specs(
+        journal_currency_code=journal_currency_code,
+        exchange_rate=exchange_rate,
+        lines=lines,
+        base_memo=memo,
+    )
+    specs = append_fx_rounding_spec_if_needed(specs, base_memo=memo)
+
+    for spec in specs:
+        side = SIDE_DEBIT if spec.side == "debit" else SIDE_CREDIT
+        BankRegisterEntry.objects.create(
+            bank_account=spec.bank_account,
+            entry_date=je.journal_date,
+            transaction_type=tx_type,
+            memo=spec.memo,
+            entry_name=f"Journal #{je.journal_no}",
+            side=side,
+            amount=_quantize(spec.amount),
+            source_type=BankRegisterEntry.SOURCE_JOURNAL,
+            source_id=je.id,
+            created_by=user,
+        )
     je.is_posted = True
     je.updated_by = user
     je.save(update_fields=["is_posted", "updated_by", "updated_at"])
@@ -478,8 +567,18 @@ def _sync_journal_lines(je: JournalEntry, lines_payload: list[dict[str, Any]]) -
         )
 
 
+def _serialize_journal_import_stub(je: JournalEntry) -> dict[str, Any]:
+    """Minimal journal payload for bulk import."""
+    return {
+        "id": je.id,
+        "journal_no": je.journal_no,
+        "journal_date": je.journal_date.isoformat(),
+        "is_posted": je.is_posted,
+    }
+
+
 @transaction.atomic
-def create_journal_entry(payload: dict[str, Any], user) -> dict[str, Any]:
+def create_journal_entry(payload: dict[str, Any], user, *, import_mode: bool = False) -> dict[str, Any]:
     lines = payload.get("lines") or []
     validate_je_balanced(lines)
     currency = Currency.objects.get(pk=payload["currency_id"])
@@ -495,6 +594,8 @@ def create_journal_entry(payload: dict[str, Any], user) -> dict[str, Any]:
     _sync_journal_lines(je, lines)
     if payload.get("post", True):
         post_journal_entry(je, user)
+    if import_mode or payload.get("import_mode"):
+        return _serialize_journal_import_stub(je)
     return serialize_journal_entry(
         JournalEntry.objects.select_related("currency").prefetch_related("lines__bank_account").get(pk=je.id)
     )
@@ -503,6 +604,8 @@ def create_journal_entry(payload: dict[str, Any], user) -> dict[str, Any]:
 @transaction.atomic
 def update_journal_entry(je_id: int, payload: dict[str, Any], user) -> dict[str, Any]:
     je = JournalEntry.objects.get(pk=je_id)
+    if je.voided_at:
+        raise ValueError("Voided journal entries cannot be edited.")
     if je.is_posted:
         raise ValueError("Posted journal entries cannot be edited.")
     if payload.get("journal_no") is not None:
@@ -528,9 +631,72 @@ def update_journal_entry(je_id: int, payload: dict[str, Any], user) -> dict[str,
 
 def delete_journal_entry(je_id: int) -> None:
     je = JournalEntry.objects.get(pk=je_id)
-    if je.is_posted:
-        raise ValueError("Posted journal entries cannot be deleted.")
+    if je.is_posted or je.voided_at:
+        raise ValueError("Posted or voided journal entries cannot be deleted.")
     je.delete()
+
+
+@transaction.atomic
+def void_journal_entry(je_id: int, user) -> dict[str, Any]:
+    """Void a posted journal entry by posting reversing register rows."""
+    je = JournalEntry.objects.select_related("currency").get(pk=je_id)
+    if je.voided_at:
+        raise ValueError("Journal entry is already voided.")
+    if not je.is_posted:
+        raise ValueError("Only posted journal entries can be voided.")
+
+    tx_type = _transaction_type(TX_JOURNAL)
+    for entry in BankRegisterEntry.objects.filter(
+        source_type=BankRegisterEntry.SOURCE_JOURNAL,
+        source_id=je.id,
+    ).select_related("bank_account"):
+        reverse_side = SIDE_CREDIT if entry.side == SIDE_DEBIT else SIDE_DEBIT
+        BankRegisterEntry.objects.create(
+            bank_account=entry.bank_account,
+            entry_date=timezone.now().date(),
+            transaction_type=tx_type,
+            memo=f"Void: {entry.memo or je.memo or f'Journal #{je.journal_no}'}",
+            entry_name=f"Void JE #{je.journal_no}",
+            side=reverse_side,
+            amount=_quantize(entry.amount),
+            source_type=BankRegisterEntry.SOURCE_JOURNAL,
+            source_id=je.id,
+            created_by=user,
+        )
+
+    je.is_posted = False
+    je.voided_at = timezone.now()
+    je.voided_by = user
+    je.updated_by = user
+    je.save(update_fields=["is_posted", "voided_at", "voided_by", "updated_by", "updated_at"])
+    return serialize_journal_entry(
+        JournalEntry.objects.select_related("currency").prefetch_related("lines__bank_account").get(pk=je.id)
+    )
+
+
+@transaction.atomic
+def unvoid_journal_entry(je_id: int, user) -> dict[str, Any]:
+    """Restore a voided journal entry by removing void reversal register rows."""
+    je = JournalEntry.objects.select_related("currency").get(pk=je_id)
+    if not je.voided_at:
+        raise ValueError("Only voided journal entries can be unvoided.")
+    if je.is_posted:
+        raise ValueError("Journal entry is already posted.")
+
+    BankRegisterEntry.objects.filter(
+        source_type=BankRegisterEntry.SOURCE_JOURNAL,
+        source_id=je.id,
+        entry_name__startswith="Void JE #",
+    ).delete()
+
+    je.is_posted = True
+    je.voided_at = None
+    je.voided_by = None
+    je.updated_by = user
+    je.save(update_fields=["is_posted", "voided_at", "voided_by", "updated_by", "updated_at"])
+    return serialize_journal_entry(
+        JournalEntry.objects.select_related("currency").prefetch_related("lines__bank_account").get(pk=je.id)
+    )
 
 
 def list_journal_entries(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, Any]:
@@ -542,7 +708,14 @@ def list_journal_entries(*, filters: dict[str, Any], page: int, limit: int) -> d
         qs = qs.filter(journal_date__gte=filters["date_from"])
     if filters.get("date_to"):
         qs = qs.filter(journal_date__lte=filters["date_to"])
-    if filters.get("is_posted") in ("true", "false"):
+    status = (filters.get("status") or "").strip().lower()
+    if status == "draft":
+        qs = qs.filter(is_posted=False, voided_at__isnull=True)
+    elif status == "posted":
+        qs = qs.filter(is_posted=True, voided_at__isnull=True)
+    elif status == "voided":
+        qs = qs.filter(voided_at__isnull=False)
+    elif filters.get("is_posted") in ("true", "false"):
         qs = qs.filter(is_posted=(filters["is_posted"] == "true"))
     ordering = filters.get("ordering") or "-journal_date"
     allowed = {"journal_no", "-journal_no", "journal_date", "-journal_date", "memo", "-memo"}
@@ -565,12 +738,22 @@ def get_journal_entry(je_id: int) -> dict[str, Any]:
 
 @transaction.atomic
 def create_transfer(payload: dict[str, Any], user) -> dict[str, Any]:
+    from core.fx_services import convert_amount, document_rate_to_egp
+
     amount = _quantize(Decimal(str(payload["amount"])))
     if amount <= 0:
         raise ValueError("Transfer amount must be greater than zero.")
-    from_account = BankAccount.objects.get(pk=payload["from_account_id"])
-    to_account = BankAccount.objects.get(pk=payload["to_account_id"])
+    from_account = BankAccount.objects.select_related("currency").get(pk=payload["from_account_id"])
+    to_account = BankAccount.objects.select_related("currency").get(pk=payload["to_account_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
+    if from_account.currency_id != currency.id and to_account.currency_id != currency.id:
+        raise ValueError("At least one transfer account must use the transfer currency.")
+    exchange_rate = Decimal(str(payload["exchange_rate"])) if payload.get("exchange_rate") else None
+    doc_rate = document_rate_to_egp(currency.code, exchange_rate)
+    from_code = from_account.currency.code if from_account.currency_id else "EGP"
+    to_code = to_account.currency.code if to_account.currency_id else "EGP"
+    from_amount = convert_amount(amount, currency.code, from_code, doc_rate)
+    to_amount = convert_amount(amount, currency.code, to_code, doc_rate)
     transfer = BankTransfer.objects.create(
         from_account=from_account,
         to_account=to_account,
@@ -590,7 +773,7 @@ def create_transfer(payload: dict[str, Any], user) -> dict[str, Any]:
         memo=memo,
         entry_name=f"Transfer to {to_account.code}",
         side=SIDE_CREDIT,
-        amount=amount,
+        amount=from_amount,
         source_type=BankRegisterEntry.SOURCE_TRANSFER,
         source_id=transfer.id,
         created_by=user,
@@ -602,7 +785,7 @@ def create_transfer(payload: dict[str, Any], user) -> dict[str, Any]:
         memo=memo,
         entry_name=f"Transfer from {from_account.code}",
         side=SIDE_DEBIT,
-        amount=amount,
+        amount=to_amount,
         source_type=BankRegisterEntry.SOURCE_TRANSFER,
         source_id=transfer.id,
         created_by=user,
@@ -670,15 +853,32 @@ def _compute_due_date(bill_date: date, term_id: int | None) -> date | None:
     return bill_date + timedelta(days=term.days)
 
 
+def resolve_bill_due_date(
+    bill_date: date,
+    supplier: Supplier,
+    *,
+    explicit_due: date | None = None,
+) -> date:
+    """Due date from explicit value, supplier payment term, or Net 30 fallback."""
+    if explicit_due:
+        return explicit_due
+    computed = _compute_due_date(bill_date, supplier.payment_term_id)
+    if computed:
+        return computed
+    return bill_date + timedelta(days=30)
+
+
 def _sync_bill_category_lines(bill: Bill, lines: list[dict[str, Any]], amounts_are: str) -> None:
     bill.category_lines.all().delete()
     for index, row in enumerate(lines):
         amount = _quantize(Decimal(str(row.get("amount") or "0")))
         tax = _line_tax_amount(amount, row.get("tax_rate_id"), amounts_are)
+        chart_account_id = row.get("chart_account_id") or None
+        category_id = None if chart_account_id else (row.get("category_id") or None)
         BillCategoryLine.objects.create(
             bill=bill,
-            category_id=row.get("category_id") or None,
-            chart_account_id=row.get("chart_account_id") or None,
+            category_id=category_id,
+            chart_account_id=chart_account_id,
             description=(row.get("description") or "")[:500],
             amount=amount,
             tax_rate_id=row.get("tax_rate_id") or None,
@@ -715,8 +915,19 @@ def _sync_bill_item_lines(bill: Bill, lines: list[dict[str, Any]], amounts_are: 
         )
 
 
+def _serialize_bill_import_stub(bill: Bill) -> dict[str, Any]:
+    """Minimal bill payload for bulk import (avoids heavy prefetch detail)."""
+    return {
+        "id": bill.id,
+        "bill_no": bill.bill_no,
+        "total": str(bill.total),
+        "balance_due": str(bill.balance_due),
+        "bill_date": bill.bill_date.isoformat(),
+    }
+
+
 @transaction.atomic
-def create_bill(payload: dict[str, Any], user) -> dict[str, Any]:
+def create_bill(payload: dict[str, Any], user, *, import_mode: bool = False) -> dict[str, Any]:
     supplier = Supplier.objects.select_related("currency").get(pk=payload["supplier_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
     amounts_are = payload.get("amounts_are", Bill.AMOUNTS_EXCLUSIVE)
@@ -747,6 +958,8 @@ def create_bill(payload: dict[str, Any], user) -> dict[str, Any]:
     )
     _sync_bill_category_lines(bill, cat_lines, amounts_are)
     _sync_bill_item_lines(bill, item_lines, amounts_are)
+    if import_mode or payload.get("import_mode"):
+        return _serialize_bill_import_stub(bill)
     return serialize_bill(
         Bill.objects.select_related("supplier", "customer", "currency", "term")
         .prefetch_related("category_lines", "item_lines", "attachments")
@@ -823,7 +1036,13 @@ def list_bills(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, A
     if filters.get("supplier_id"):
         qs = qs.filter(supplier_id=filters["supplier_id"])
     if filters.get("status"):
-        qs = qs.filter(status=filters["status"])
+        status_filter = str(filters["status"]).strip().lower()
+        if status_filter == "unpaid":
+            qs = qs.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL]).exclude(balance_due=0)
+        elif status_filter == "paid":
+            qs = qs.filter(status=Bill.STATUS_PAID)
+        else:
+            qs = qs.filter(status=filters["status"])
     if filters.get("date_from"):
         qs = qs.filter(bill_date__gte=filters["date_from"])
     if filters.get("date_to"):
@@ -864,10 +1083,12 @@ def get_bill(bill_id: int) -> dict[str, Any]:
 
 def delete_bill(bill_id: int) -> None:
     bill = Bill.objects.get(pk=bill_id)
-    if bill.status != Bill.STATUS_OPEN:
-        raise ValueError("Only open bills with no payments can be deleted.")
+    if bill.status not in (Bill.STATUS_OPEN, Bill.STATUS_PARTIAL):
+        raise ValueError("Only open bills can be deleted.")
     if bill.payment_lines.exists():
         raise ValueError("Bills with payments cannot be deleted.")
+    if bill.status == Bill.STATUS_PARTIAL and bill.balance_due > 0:
+        raise ValueError("Partially paid bills cannot be deleted. Use Pay Bills to adjust.")
     bill.delete()
 
 
@@ -926,6 +1147,322 @@ def list_open_bills(*, filters: dict[str, Any], page: int, limit: int) -> dict[s
     return {"count": total, "page": page, "limit": limit, "total_pages": max((total + limit - 1) // limit, 1), "results": results}
 
 
+def _bill_tx_type(bill: Bill, balance: Decimal) -> str:
+    if balance < 0 or bill.total < 0:
+        return "Vendor Credit"
+    return "Bill"
+
+
+def _signed_bill_amount(bill: Bill) -> Decimal:
+    total = _quantize(Decimal(str(bill.total or "0")))
+    balance = _quantize(Decimal(str(bill.balance_due or "0")))
+    if balance < 0 or total < 0:
+        return -abs(total)
+    return total
+
+
+def _bill_category_label(bill: Bill) -> str:
+    """First category/chart line label for supplier register display."""
+    for line in bill.category_lines.all():
+        if line.chart_account_id and line.chart_account:
+            acc = line.chart_account
+            return f"{acc.code} {acc.name}".strip()
+        if line.category_id and line.category:
+            return str(line.category.name or "").strip()
+    return ""
+
+
+def _expense_category_label(expense: Expense) -> str:
+    for line in expense.lines.all():
+        if line.chart_account_id and line.chart_account:
+            acc = line.chart_account
+            return f"{acc.code} {acc.name}".strip()
+    return ""
+
+
+def supplier_import_coverage(supplier_id: int) -> dict[str, Any]:
+    """Count QuickBooks-imported documents linked to a supplier."""
+    qb_bills = Bill.objects.filter(supplier_id=supplier_id, bill_no__startswith="QB-").count()
+    qb_expenses = Expense.objects.filter(supplier_id=supplier_id, memo__startswith="[QB:").count()
+    payment_ids = (
+        BillPaymentLine.objects.filter(bill__supplier_id=supplier_id, bill_payment__memo__icontains="QuickBooks import")
+        .values_list("bill_payment_id", flat=True)
+        .distinct()
+    )
+    qb_payments = len(payment_ids)
+    return {
+        "qb_bills": qb_bills,
+        "qb_payments": qb_payments,
+        "qb_expenses": qb_expenses,
+        "qb_total": qb_bills + qb_payments + qb_expenses,
+    }
+
+
+_GL_FINGERPRINT_RE = re.compile(r"\[QB:GL:([^\]]+)\]")
+
+
+def _extract_gl_fingerprint(memo: str) -> str:
+    match = _GL_FINGERPRINT_RE.search(memo or "")
+    return match.group(1) if match else ""
+
+
+def _row_transaction_identity_key(row: dict[str, Any]) -> str:
+    """Stable display dedup key: ISO date + absolute amount (supplier scope is implicit)."""
+    date_val = str(row.get("date") or "").strip()
+    if not date_val:
+        return ""
+    try:
+        amount = abs(Decimal(str(row.get("amount") or "0"))).quantize(Decimal("0.01"))
+    except Exception:
+        return ""
+    if amount <= 0:
+        return ""
+    return f"{date_val}|{amount}"
+
+
+def _dedupe_supplier_transaction_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Display-only dedup: GL fingerprint, then date+amount (drop Expense when Bill exists)."""
+    priority = {"Bill": 3, "Vendor Credit": 3, "Bill Payment": 2, "Expense": 1}
+    best: dict[str, dict[str, Any]] = {}
+    passthrough: list[dict[str, Any]] = []
+
+    for row in rows:
+        fp = _extract_gl_fingerprint(str(row.get("memo") or ""))
+        if not fp:
+            passthrough.append(row)
+            continue
+        existing = best.get(fp)
+        if existing is None:
+            best[fp] = row
+            continue
+        new_pri = priority.get(str(row.get("type") or ""), 0)
+        old_pri = priority.get(str(existing.get("type") or ""), 0)
+        if new_pri > old_pri or (new_pri == old_pri and row.get("_sort_id", 0) > existing.get("_sort_id", 0)):
+            best[fp] = row
+
+    after_fp = passthrough + list(best.values())
+
+    non_expenses: list[dict[str, Any]] = []
+    expenses_by_identity: dict[str, list[dict[str, Any]]] = {}
+    for row in after_fp:
+        if str(row.get("type") or "") != "Expense":
+            non_expenses.append(row)
+            continue
+        ident = _row_transaction_identity_key(row)
+        if not ident:
+            non_expenses.append(row)
+            continue
+        expenses_by_identity.setdefault(ident, []).append(row)
+
+    bill_payment_identities = {
+        _row_transaction_identity_key(row)
+        for row in non_expenses
+        if _row_transaction_identity_key(row) and str(row.get("type") or "") in {"Bill", "Vendor Credit"}
+    }
+
+    deduped_expenses: list[dict[str, Any]] = []
+    for ident, group in expenses_by_identity.items():
+        if ident in bill_payment_identities:
+            continue
+        if len(group) == 1:
+            deduped_expenses.append(group[0])
+            continue
+        deduped_expenses.append(max(group, key=lambda item: item.get("_sort_id", 0)))
+
+    return non_expenses + deduped_expenses
+
+
+def list_supplier_transactions(
+    supplier_id: int,
+    *,
+    page: int = 1,
+    limit: int = 50,
+    search: str = "",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tx_type: str | None = None,
+) -> dict[str, Any]:
+    """Return bills, bill payments, and supplier-linked expenses for one vendor."""
+    supplier = Supplier.objects.select_related("currency").get(pk=supplier_id)
+    supplier_code = supplier.currency.code if supplier.currency_id else "EGP"
+    rates = _currency_rates_map()
+    today = date.today()
+    rows: list[dict[str, Any]] = []
+    search_text = (search or "").strip().lower()
+    type_filter = (tx_type or "").strip()
+
+    for bill in Bill.objects.filter(supplier_id=supplier_id).select_related("currency").prefetch_related(
+        "category_lines__chart_account",
+        "category_lines__category",
+    ):
+        balance = _quantize(Decimal(str(bill.balance_due or "0")))
+        tx_label = _bill_tx_type(bill, balance)
+        if type_filter and tx_label != type_filter:
+            continue
+        if date_from and bill.bill_date < date_from:
+            continue
+        if date_to and bill.bill_date > date_to:
+            continue
+        ref = bill.bill_no or str(bill.id)
+        memo = bill.memo or ""
+        if search_text and search_text not in ref.lower() and search_text not in memo.lower() and search_text not in tx_label.lower():
+            continue
+        status = bill.status
+        if bill.due_date and bill.due_date < today and balance > 0:
+            status = "overdue"
+        signed = _signed_bill_amount(bill)
+        rows.append(
+            {
+                "date": bill.bill_date.isoformat(),
+                "type": tx_label,
+                "ref": ref,
+                "category_label": _bill_category_label(bill),
+                "memo": memo,
+                "amount": str(signed),
+                "balance": str(balance),
+                "status": status,
+                "source_id": bill.id,
+                "edit_path": f"/dashboard/accounting-team/bills/{bill.id}",
+                "currency_code": bill.currency.code if bill.currency_id else "EGP",
+                "_sort_date": bill.bill_date,
+                "_sort_id": bill.id,
+                "_signed_supplier": _bill_balance_in_currency(signed, bill, supplier_code, rates_by_code=rates),
+            }
+        )
+
+    payment_ids = (
+        BillPaymentLine.objects.filter(bill__supplier_id=supplier_id)
+        .values_list("bill_payment_id", flat=True)
+        .distinct()
+    )
+    for payment in (
+        BillPayment.objects.filter(pk__in=payment_ids)
+        .select_related("currency")
+        .prefetch_related("lines__bill")
+    ):
+        supplier_lines = [ln for ln in payment.lines.all() if ln.bill.supplier_id == supplier_id]
+        if not supplier_lines:
+            continue
+        if type_filter and type_filter != "Bill Payment":
+            continue
+        if date_from and payment.payment_date < date_from:
+            continue
+        if date_to and payment.payment_date > date_to:
+            continue
+        pay_sum = Decimal("0")
+        for line in supplier_lines:
+            pay_sum += _quantize(Decimal(str(line.payment_amount or "0")))
+        pay_sum = _quantize(pay_sum)
+        ref = str(payment.id)
+        memo = payment.memo or ""
+        if search_text and search_text not in ref.lower() and search_text not in memo.lower() and "bill payment" not in search_text:
+            continue
+        pay_code = payment.currency.code if payment.currency_id else "EGP"
+        from core.fx_services import convert_amount, document_rate_to_egp
+
+        pay_rate = document_rate_to_egp(pay_code, payment.exchange_rate, rates_by_code=rates)
+        signed_supplier = -convert_amount(pay_sum, pay_code, supplier_code, pay_rate, rates_by_code=rates)
+        rows.append(
+            {
+                "date": payment.payment_date.isoformat(),
+                "type": "Bill Payment",
+                "ref": ref,
+                "category_label": "",
+                "memo": memo,
+                "amount": str(-pay_sum),
+                "balance": "",
+                "status": "paid",
+                "source_id": payment.id,
+                "edit_path": "/dashboard/accounting-team/pay-bills",
+                "currency_code": pay_code,
+                "_sort_date": payment.payment_date,
+                "_sort_id": payment.id,
+                "_signed_supplier": signed_supplier,
+            }
+        )
+
+    for expense in Expense.objects.filter(supplier_id=supplier_id).select_related("currency").prefetch_related(
+        "lines__chart_account",
+    ):
+        if type_filter and type_filter != "Expense":
+            continue
+        if date_from and expense.payment_date < date_from:
+            continue
+        if date_to and expense.payment_date > date_to:
+            continue
+        total = _quantize(Decimal(str(expense.total or "0")))
+        ref = str(expense.ref_no)
+        memo = expense.memo or ""
+        if search_text and search_text not in ref.lower() and search_text not in memo.lower() and "expense" not in search_text:
+            continue
+        exp_code = expense.currency.code if expense.currency_id else "EGP"
+        from core.fx_services import convert_amount, document_rate_to_egp
+
+        exp_rate = document_rate_to_egp(exp_code, None, rates_by_code=rates)
+        signed_supplier = convert_amount(total, exp_code, supplier_code, exp_rate, rates_by_code=rates)
+        rows.append(
+            {
+                "date": expense.payment_date.isoformat(),
+                "type": "Expense",
+                "ref": ref,
+                "category_label": _expense_category_label(expense),
+                "memo": memo,
+                "amount": str(total),
+                "balance": "",
+                "status": "recorded",
+                "source_id": expense.id,
+                "edit_path": f"/dashboard/accounting-team/expenses/{expense.id}",
+                "currency_code": exp_code,
+                "_sort_date": expense.payment_date,
+                "_sort_id": expense.id,
+                "_signed_supplier": signed_supplier,
+            }
+        )
+
+    raw_total = len(rows)
+    rows = _dedupe_supplier_transaction_rows(rows)
+    rows.sort(key=lambda row: (row["_sort_date"], row["_sort_id"]))
+    running = Decimal("0")
+    for row in rows:
+        running += _quantize(Decimal(str(row.pop("_signed_supplier", "0"))))
+        row["running_balance"] = str(_quantize(running))
+
+    rows.reverse()
+    for row in rows:
+        row.pop("_sort_date", None)
+        row.pop("_sort_id", None)
+
+    total = len(rows)
+    start = (page - 1) * limit
+    page_rows = rows[start : start + limit]
+    coverage = supplier_import_coverage(supplier_id)
+    return {
+        "supplier": {
+            "id": supplier.id,
+            "display_name": supplier.display_name,
+            "company_name": supplier.company_name or "",
+            "email": supplier.email or "",
+            "phone": supplier.phone or supplier.mobile or "",
+            "currency_code": supplier_code,
+            "open_balance": str(calc_supplier_open_balance(supplier.id)),
+            "overdue_balance": str(calc_supplier_overdue_balance(supplier.id)),
+        },
+        "import_coverage": coverage,
+        "import_hint": (
+            "Fewer transactions than your QuickBooks export? Re-import the Transaction List "
+            "with linked documents enabled, or check supplier name matches display name."
+            if total < 15 and coverage["qb_total"] > 0
+            else ""
+        ),
+        "count": total,
+        "raw_count": raw_total,
+        "page": page,
+        "limit": limit,
+        "total_pages": max((total + limit - 1) // limit, 1),
+        "results": page_rows,
+    }
+
+
 def pay_bills_summary(*, supplier_id: int | None = None) -> dict[str, Any]:
     qs = Bill.objects.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL])
     if supplier_id:
@@ -947,54 +1484,185 @@ def _rollup_amounts_to_egp(totals: dict[str, Decimal]) -> Decimal:
     return _quantize(rolled)
 
 
-def _aggregate_money_by_currency(qs, *, amount_field: str = "balance_due") -> dict[str, Any]:
-    totals: dict[str, Decimal] = {}
+def _aggregate_bills_by_currency_egp(qs) -> dict[str, Any]:
+    """Aggregate bill queryset totals by native currency and EGP using per-bill exchange rates."""
+    by_currency: dict[str, Decimal] = {}
+    egp_total = Decimal("0")
     count = 0
-    for row in qs.select_related("currency"):
+    rates = _currency_rates_map()
+    for bill in qs.select_related("currency"):
         count += 1
-        code = row.currency.code if row.currency_id else "EGP"
-        value = _quantize(Decimal(str(getattr(row, amount_field) or "0")))
-        totals[code] = totals.get(code, Decimal("0")) + value
+        code = bill.currency.code if bill.currency_id else "EGP"
+        value = _quantize(Decimal(str(bill.balance_due or "0")))
+        by_currency[code] = by_currency.get(code, Decimal("0")) + value
+        egp_total += _bill_amount_to_egp(value, bill, rates_by_code=rates)
     return {
-        "by_currency": {code: str(amt) for code, amt in sorted(totals.items())},
+        "by_currency": {code: str(amt) for code, amt in sorted(by_currency.items())},
         "count": count,
-        "egp_total": str(_rollup_amounts_to_egp(totals)),
+        "egp_total": str(_quantize(egp_total)),
+    }
+
+
+def _aggregate_payment_lines_to_egp(qs) -> dict[str, Any]:
+    """Aggregate bill payment line amounts by payment currency and EGP."""
+    from core.fx_services import amount_to_egp, document_rate_to_egp
+
+    by_currency: dict[str, Decimal] = {}
+    egp_total = Decimal("0")
+    count = 0
+    rates = _currency_rates_map()
+    paid_payment_ids: set[int] = set()
+    for line in qs.select_related("bill_payment__currency"):
+        payment = line.bill_payment
+        paid_payment_ids.add(payment.id)
+        code = payment.currency.code if payment.currency_id else "EGP"
+        value = _quantize(Decimal(str(line.payment_amount or "0")))
+        by_currency[code] = by_currency.get(code, Decimal("0")) + value
+        rate = document_rate_to_egp(code, payment.exchange_rate, rates_by_code=rates)
+        egp_total += amount_to_egp(value, code, rate)
+    return {
+        "by_currency": {code: str(amt) for code, amt in sorted(by_currency.items())},
+        "count": len(paid_payment_ids),
+        "egp_total": str(_quantize(egp_total)),
+    }
+
+
+def _supplier_open_balances_reconciliation_egp(*, rates: dict[str, Decimal]) -> Decimal:
+    """Sum active supplier open balances converted to EGP for banner reconciliation."""
+    from core.fx_services import amount_to_egp, document_rate_to_egp
+
+    total = Decimal("0")
+    for supplier in Supplier.objects.filter(is_active=True).select_related("currency"):
+        balance = calc_supplier_open_balance(supplier.id)
+        code = supplier.currency.code if supplier.currency_id else "EGP"
+        rate = document_rate_to_egp(code, None, rates_by_code=rates)
+        total += amount_to_egp(balance, code, rate)
+    return _quantize(total)
+
+
+def _rollup_supplier_ap_summary(*, rates: dict[str, Decimal], today: date) -> dict[str, Any]:
+    """Roll up AP buckets per supplier (same FX path as list open balances) then to EGP."""
+    from core.fx_services import amount_to_egp, document_rate_to_egp
+
+    overdue_by: dict[str, Decimal] = {}
+    open_by: dict[str, Decimal] = {}
+    credits_by: dict[str, Decimal] = {}
+    overdue_egp = open_egp = credits_egp = net_egp = Decimal("0")
+    overdue_egp_native = open_egp_native = Decimal("0")
+    overdue_count = open_count = credit_count = 0
+
+    for supplier in Supplier.objects.filter(is_active=True).select_related("currency"):
+        supplier_code = supplier.currency.code if supplier.currency_id else "EGP"
+        supplier_rate = document_rate_to_egp(supplier_code, None, rates_by_code=rates)
+        supplier_net = Decimal("0")
+
+        for bill in Bill.objects.filter(
+            supplier_id=supplier.id,
+            status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        ).exclude(balance_due=0).select_related("currency"):
+            balance = _quantize(Decimal(str(bill.balance_due or "0")))
+            in_supplier = _bill_balance_in_currency(balance, bill, supplier_code, rates_by_code=rates)
+            supplier_net += in_supplier
+
+            bill_egp = _bill_amount_to_egp(balance, bill, rates_by_code=rates)
+            bill_code = bill.currency.code if bill.currency_id else "EGP"
+
+            if balance > 0:
+                if bill.due_date and bill.due_date < today:
+                    overdue_by[bill_code] = overdue_by.get(bill_code, Decimal("0")) + balance
+                    overdue_egp += bill_egp
+                    if bill_code == "EGP":
+                        overdue_egp_native += bill_egp
+                    overdue_count += 1
+                else:
+                    open_by[bill_code] = open_by.get(bill_code, Decimal("0")) + balance
+                    open_egp += bill_egp
+                    if bill_code == "EGP":
+                        open_egp_native += bill_egp
+                    open_count += 1
+            elif balance < 0:
+                credits_by[bill_code] = credits_by.get(bill_code, Decimal("0")) + balance
+                credits_egp += bill_egp
+                credit_count += 1
+
+        net_egp += amount_to_egp(_quantize(supplier_net), supplier_code, supplier_rate)
+
+    bills_owed_egp = _quantize(overdue_egp + open_egp)
+    bills_owed_egp_native = _quantize(overdue_egp_native + open_egp_native)
+
+    def _block(by_currency: dict[str, Decimal], count: int, egp_total: Decimal) -> dict[str, Any]:
+        return {
+            "by_currency": {code: str(amt) for code, amt in sorted(by_currency.items())},
+            "count": count,
+            "egp_total": str(_quantize(egp_total)),
+        }
+
+    return {
+        "overdue": _block(overdue_by, overdue_count, overdue_egp),
+        "open_bills": _block(open_by, open_count, open_egp),
+        "vendor_credits": _block(credits_by, credit_count, credits_egp),
+        "bills_owed_egp": bills_owed_egp,
+        "bills_owed_egp_native": bills_owed_egp_native,
+        "net_ap_egp": _quantize(net_egp),
+        "vendor_credits_egp": str(_quantize(credits_egp)),
     }
 
 
 def suppliers_dashboard_summary() -> dict[str, Any]:
-    """QuickBooks-style supplier hub totals (365-day unpaid, 30-day paid)."""
+    """QuickBooks-style supplier hub totals (amounts owed, credits separate, 30-day paid)."""
     today = date.today()
-    cutoff_365 = today - timedelta(days=365)
     cutoff_30 = today - timedelta(days=30)
+    rates = _currency_rates_map()
 
-    all_open = Bill.objects.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL]).exclude(balance_due=0)
-    open_base = all_open.filter(bill_date__gte=cutoff_365)
-    overdue_qs = open_base.filter(balance_due__gt=0, due_date__lt=today)
-    open_bills_qs = open_base.exclude(balance_due=0).exclude(
-        pk__in=overdue_qs.values("pk"),
+    ap_rollup = _rollup_supplier_ap_summary(rates=rates, today=today)
+    overdue_block = ap_rollup["overdue"]
+    open_bills_block = ap_rollup["open_bills"]
+    vendor_credits_block = ap_rollup["vendor_credits"]
+    bills_owed_egp = ap_rollup["bills_owed_egp"]
+    bills_owed_egp_native = ap_rollup.get("bills_owed_egp_native", bills_owed_egp)
+    egp_native_qs = Bill.objects.filter(
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__gt=0,
+        currency__code="EGP",
+    )
+    egp_native_direct = _quantize(Decimal(str(egp_native_qs.aggregate(total=Sum("balance_due"))["total"] or "0")))
+    bills_owed_egp_native = egp_native_direct
+    net_ap_egp = _supplier_open_balances_reconciliation_egp(rates=rates)
+    combined_unpaid_count = overdue_block["count"] + open_bills_block["count"]
+    egp_open_bill_count = Bill.objects.filter(
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__gt=0,
+        currency__code="EGP",
+    ).count()
+
+    paid_lines = BillPaymentLine.objects.filter(bill_payment__payment_date__gte=cutoff_30)
+    paid_block = _aggregate_payment_lines_to_egp(paid_lines)
+
+    import_surplus_warning = vendor_credits_block["count"] > 50 and bills_owed_egp == 0
+    vendors_with_open_balance = (
+        Bill.objects.filter(
+            status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+            balance_due__gt=0,
+        )
+        .values("supplier_id")
+        .distinct()
+        .count()
     )
 
-    open_balance_totals: dict[str, Decimal] = {}
-    for row in all_open.select_related("currency"):
-        code = row.currency.code if row.currency_id else "EGP"
-        value = _quantize(Decimal(str(row.balance_due or "0")))
-        open_balance_totals[code] = open_balance_totals.get(code, Decimal("0")) + value
-
-    paid_qs = BillPayment.objects.filter(payment_date__gte=cutoff_30).select_related("currency")
-    paid_totals: dict[str, Decimal] = {}
-    paid_count = 0
-    for payment in paid_qs:
-        paid_count += 1
-        code = payment.currency.code if payment.currency_id else "EGP"
-        amt = _quantize(Decimal(str(payment.total_amount or "0")))
-        paid_totals[code] = paid_totals.get(code, Decimal("0")) + amt
-
     return {
+        "display_currency": "EGP",
         "open_balance_total": {
-            "by_currency": {code: str(amt) for code, amt in sorted(open_balance_totals.items())},
-            "count": all_open.count(),
-            "egp_total": str(_rollup_amounts_to_egp(open_balance_totals)),
+            "by_currency": {},
+            "count": combined_unpaid_count,
+            "egp_total": str(bills_owed_egp_native),
+            "egp_all_currencies_total": str(bills_owed_egp),
+        },
+        "vendor_credits": vendor_credits_block,
+        "import_surplus_warning": import_surplus_warning,
+        "reconciliation": {
+            "supplier_open_balances_egp": str(net_ap_egp),
+            "bills_owed_egp": str(bills_owed_egp),
+            "vendor_credits_egp": ap_rollup["vendor_credits_egp"],
         },
         "unbilled": {
             "by_currency": {},
@@ -1003,21 +1671,27 @@ def suppliers_dashboard_summary() -> dict[str, Any]:
             "label": "0 purchase orders",
         },
         "unpaid": {
-            "overdue": _aggregate_money_by_currency(overdue_qs),
-            "open_bills": _aggregate_money_by_currency(open_bills_qs),
+            "overdue": overdue_block,
+            "open_bills": open_bills_block,
+            "combined_egp_total": str(bills_owed_egp_native),
+            "combined_egp_all_currencies": str(bills_owed_egp),
+            "combined_count": combined_unpaid_count,
+            "egp_open_bill_count": egp_open_bill_count,
         },
-        "paid_last_30": {
-            "by_currency": {code: str(amt) for code, amt in sorted(paid_totals.items())},
-            "count": paid_count,
-            "egp_total": str(_rollup_amounts_to_egp(paid_totals)),
-        },
+        "paid_last_30": paid_block,
+        "vendors_with_open_balance": vendors_with_open_balance,
     }
 
 
 @transaction.atomic
 def create_bill_payment(payload: dict[str, Any], user) -> dict[str, Any]:
-    payment_account = BankAccount.objects.get(pk=payload["payment_account_id"])
+    payment_account = BankAccount.objects.select_related("currency").get(pk=payload["payment_account_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
+    if payment_account.currency_id != currency.id:
+        raise ValueError(
+            f"Payment account currency ({payment_account.currency.code}) "
+            f"must match payment currency ({currency.code})."
+        )
     lines_payload = payload.get("lines") or []
     total_amount = Decimal("0")
     for row in lines_payload:
@@ -1034,7 +1708,12 @@ def create_bill_payment(payload: dict[str, Any], user) -> dict[str, Any]:
         created_by=user,
     )
     for row in lines_payload:
-        bill = Bill.objects.select_for_update().get(pk=row["bill_id"])
+        bill = Bill.objects.select_for_update().select_related("currency").get(pk=row["bill_id"])
+        if bill.currency_id != currency.id:
+            raise ValueError(
+                f"Bill {bill.bill_no or bill.id} currency ({bill.currency.code}) "
+                f"must match payment currency ({currency.code})."
+            )
         if bill.status == Bill.STATUS_PAID:
             raise ValueError(f"Bill {bill.bill_no or bill.id} is already paid.")
         credit = _quantize(Decimal(str(row.get("credit_applied") or "0")))
@@ -1118,6 +1797,205 @@ def create_vendor_credit_bill(
     return bill
 
 
+def _is_deposit_import_bill(bill: Bill) -> bool:
+    """True when bill was created from a QuickBooks Transaction List Deposit row."""
+    bill_no = bill.bill_no or ""
+    if "-DEP-" in bill_no:
+        return True
+    return "deposit:" in (bill.memo or "").lower()
+
+
+@transaction.atomic
+def apply_vendor_credits_fifo(*, supplier_id: int | None = None) -> dict[str, Any]:
+    """Net vendor credits against open bills FIFO; close orphan deposit credits like QuickBooks."""
+    applied = Decimal("0")
+    application_count = 0
+    deposit_credits_closed = 0
+
+    base_qs = Bill.objects.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL])
+    if supplier_id:
+        base_qs = base_qs.filter(supplier_id=supplier_id)
+
+    supplier_ids = list(base_qs.values_list("supplier_id", flat=True).distinct())
+
+    for sid in supplier_ids:
+        if not sid:
+            continue
+        currency_ids = list(
+            base_qs.filter(supplier_id=sid).values_list("currency_id", flat=True).distinct()
+        )
+        for cid in currency_ids:
+            positive = list(
+                Bill.objects.filter(
+                    supplier_id=sid,
+                    currency_id=cid,
+                    status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+                    balance_due__gt=0,
+                )
+                .select_for_update()
+                .order_by("bill_date", "id")
+            )
+            credits = list(
+                Bill.objects.filter(
+                    supplier_id=sid,
+                    currency_id=cid,
+                    status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+                    balance_due__lt=0,
+                )
+                .select_for_update()
+                .order_by("bill_date", "id")
+            )
+
+            for credit in credits:
+                credit_remaining = abs(_quantize(credit.balance_due))
+                for bill in positive:
+                    if credit_remaining <= 0:
+                        break
+                    bill.refresh_from_db()
+                    if bill.balance_due <= 0:
+                        continue
+                    apply_amt = min(credit_remaining, bill.balance_due)
+                    if apply_amt <= 0:
+                        continue
+                    bill.balance_due = _quantize(bill.balance_due - apply_amt)
+                    bill.status = Bill.STATUS_PAID if bill.balance_due <= 0 else Bill.STATUS_PARTIAL
+                    bill.save(update_fields=["balance_due", "status", "updated_at"])
+                    credit.balance_due = _quantize(credit.balance_due + apply_amt)
+                    credit_remaining -= apply_amt
+                    applied += apply_amt
+                    application_count += 1
+
+                credit.refresh_from_db()
+                if credit.balance_due >= 0:
+                    credit.status = Bill.STATUS_PAID
+                    credit.balance_due = Decimal("0")
+                    credit.save(update_fields=["balance_due", "status", "updated_at"])
+                    continue
+
+                if _is_deposit_import_bill(credit):
+                    has_positive = Bill.objects.filter(
+                        supplier_id=sid,
+                        currency_id=cid,
+                        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+                        balance_due__gt=0,
+                    ).exists()
+                    if not has_positive:
+                        credit.status = Bill.STATUS_PAID
+                        credit.balance_due = Decimal("0")
+                        credit.save(update_fields=["balance_due", "status", "updated_at"])
+                        deposit_credits_closed += 1
+
+    return {
+        "amount_applied": str(_quantize(applied)),
+        "application_count": application_count,
+        "deposit_credits_closed": deposit_credits_closed,
+    }
+
+
+def _resolve_open_bill_for_payment(
+    *,
+    supplier_id: int,
+    currency_id: int,
+    bill_ref: str,
+) -> Bill | None:
+    """Try to match an open bill by QuickBooks payment number before FIFO."""
+    ref = re.sub(r"[^a-zA-Z0-9]+", "", (bill_ref or "").strip())
+    if not ref:
+        return None
+    base_qs = Bill.objects.filter(
+        supplier_id=supplier_id,
+        currency_id=currency_id,
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__gt=0,
+    )
+    exact = base_qs.filter(bill_no__icontains=ref).order_by("bill_date", "id").first()
+    if exact:
+        return exact
+    return base_qs.filter(bill_no__icontains=ref[:8]).order_by("bill_date", "id").first()
+
+
+def _score_bill_for_deferred_payment(
+    bill: Bill,
+    *,
+    pay_amount: Decimal,
+    memo: str,
+    bill_ref: str,
+) -> tuple[int, date, int]:
+    """Lower score = higher priority: exact amount, memo, ref, then FIFO."""
+    if bill.balance_due == pay_amount:
+        return (0, bill.bill_date or date.min, bill.id)
+    memo_l = (memo or "").strip().lower()
+    if memo_l and memo_l in (bill.memo or "").lower():
+        return (1, bill.bill_date or date.min, bill.id)
+    ref = (bill_ref or "").strip()
+    if ref and ref in (bill.bill_no or ""):
+        return (2, bill.bill_date or date.min, bill.id)
+    return (3, bill.bill_date or date.min, bill.id)
+
+
+def _open_bills_for_payment(
+    *,
+    supplier_id: int,
+    currency_id: int,
+    bill_ref: str,
+    pay_amount: Decimal | None = None,
+    memo: str = "",
+    deferred_match: bool = False,
+    target_bill_id: int | None = None,
+    payment_date: date | None = None,
+) -> list[Bill]:
+    """Load open bills for payment allocation; deferred adjacent-pair uses target_bill_id only."""
+    if target_bill_id is not None:
+        bill = (
+            Bill.objects.filter(
+                pk=target_bill_id,
+                supplier_id=supplier_id,
+                status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+                balance_due__gt=0,
+            )
+            .select_for_update()
+            .first()
+        )
+        return [bill] if bill else []
+
+    open_bills_qs = Bill.objects.filter(
+        supplier_id=supplier_id,
+        currency_id=currency_id,
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__gt=0,
+    ).order_by("bill_date", "id")
+    open_bills = list(open_bills_qs.select_for_update())
+    if payment_date is not None:
+        open_bills = [
+            bill for bill in open_bills if not bill.bill_date or bill.bill_date <= payment_date
+        ]
+    if deferred_match and pay_amount is not None:
+        exact = [bill for bill in open_bills if bill.balance_due == pay_amount]
+        if exact:
+            return exact
+        memo_l = (memo or "").strip().lower()
+        if memo_l:
+            memo_matches = [bill for bill in open_bills if memo_l in (bill.memo or "").lower()]
+            if memo_matches:
+                return memo_matches
+        ref = (bill_ref or "").strip()
+        if ref:
+            ref_matches = [bill for bill in open_bills if ref in (bill.bill_no or "")]
+            if ref_matches:
+                return ref_matches
+        return []
+    targeted = _resolve_open_bill_for_payment(
+        supplier_id=supplier_id,
+        currency_id=currency_id,
+        bill_ref=bill_ref,
+    )
+    if targeted and targeted.id not in {bill.id for bill in open_bills}:
+        targeted = None
+    if targeted:
+        open_bills = [targeted] + [bill for bill in open_bills if bill.id != targeted.id]
+    return open_bills
+
+
 def import_bill_payment_from_qb(
     *,
     supplier: Supplier,
@@ -1129,67 +2007,179 @@ def import_bill_payment_from_qb(
     memo: str,
     idempotency_key: str,
     user,
-) -> dict[str, Any] | None:
-    """Apply QuickBooks bill payment with FIFO allocation; surplus becomes vendor credit."""
+    allow_surplus_vendor_credit: bool = True,
+    import_mode: bool = False,
+    payment_account_label: str = "",
+    deferred_match: bool = False,
+    target_bill_id: int | None = None,
+) -> dict[str, Any]:
+    """Apply QuickBooks bill payment with FIFO allocation; optional surplus vendor credit."""
     pay_amount = _quantize(abs(signed_amount))
     if pay_amount <= 0:
-        return None
+        return {"payment_created": False, "reason": "zero_amount"}
 
     marker = f"QuickBooks import: {idempotency_key}"
     if BillPayment.objects.filter(memo__icontains=idempotency_key).exists():
-        return None
+        return {"payment_created": False, "reason": "duplicate"}
 
-    open_bills = list(
-        Bill.objects.filter(
+    currency_id_used = currency_id
+    payment_account_id_used = payment_account_id
+    currency_fallback_used = False
+
+    open_bills = _open_bills_for_payment(
+        supplier_id=supplier.id,
+        currency_id=currency_id_used,
+        bill_ref=bill_no,
+        pay_amount=pay_amount,
+        memo=memo,
+        deferred_match=deferred_match,
+        target_bill_id=target_bill_id,
+        payment_date=payment_date,
+    )
+
+    if (
+        not open_bills
+        and import_mode
+        and not deferred_match
+        and supplier.currency_id
+        and supplier.currency_id != currency_id
+    ):
+        has_supplier_currency_bills = Bill.objects.filter(
             supplier_id=supplier.id,
+            currency_id=supplier.currency_id,
             status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
             balance_due__gt=0,
-        )
-        .order_by("bill_date", "id")
-        .select_for_update()
-    )
+        ).exists()
+        if has_supplier_currency_bills:
+            from core.import_services.account_resolve import resolve_bank_in_supplier_currency
+
+            fallback_bank = resolve_bank_in_supplier_currency(supplier.currency_id, payment_account_label)
+            if fallback_bank:
+                currency_id_used = supplier.currency_id
+                payment_account_id_used = fallback_bank.id
+                currency_fallback_used = True
+                open_bills = _open_bills_for_payment(
+                    supplier_id=supplier.id,
+                    currency_id=currency_id_used,
+                    bill_ref=bill_no,
+                    pay_amount=pay_amount,
+                    memo=memo,
+                    deferred_match=deferred_match,
+                    target_bill_id=target_bill_id,
+                    payment_date=payment_date,
+                )
+
+    if not open_bills:
+        return {
+            "payment_created": False,
+            "reason": "no_open_bills",
+            "surplus_skipped": str(pay_amount),
+            "payment": None,
+            "currency_fallback_used": currency_fallback_used,
+            "deferred": import_mode and not deferred_match,
+        }
+
     lines: list[dict[str, Any]] = []
     remaining = pay_amount
     for bill in open_bills:
         if remaining <= 0:
             break
+        if bill.currency_id != currency_id_used:
+            continue
         apply_amt = min(remaining, bill.balance_due)
         if apply_amt <= 0:
             continue
         lines.append({"bill_id": bill.id, "payment_amount": str(apply_amt), "credit_applied": "0"})
         remaining = _quantize(remaining - apply_amt)
+        if deferred_match or target_bill_id is not None:
+            break
 
     result = None
+    payment_created = False
     if lines:
         result = create_bill_payment(
             {
-                "payment_account_id": payment_account_id,
+                "payment_account_id": payment_account_id_used,
                 "payment_date": payment_date,
-                "currency_id": currency_id,
+                "currency_id": currency_id_used,
                 "memo": marker,
                 "lines": lines,
             },
             user,
         )
+        payment_created = True
 
+    surplus_skipped = Decimal("0")
     if remaining > 0:
-        from core.import_services.account_resolve import resolve_split_account
+        if allow_surplus_vendor_credit:
+            from core.import_services.account_resolve import resolve_split_account
 
-        equity_account, _ = resolve_split_account("Opening balance equity")
-        credit_key = f"{idempotency_key}-CR"
-        if not Bill.objects.filter(bill_no=credit_key[:50]).exists():
-            create_vendor_credit_bill(
-                supplier=supplier,
-                bill_date=payment_date,
-                amount=-remaining,
-                currency_id=currency_id,
-                bill_no=credit_key[:50],
-                memo=f"{marker} (vendor credit)",
-                chart_account_id=equity_account.id if equity_account else None,
-                user=user,
-            )
+            equity_account, _ = resolve_split_account("Opening balance equity")
+            credit_key = f"{idempotency_key}-CR"
+            if not Bill.objects.filter(bill_no=credit_key[:50]).exists():
+                create_vendor_credit_bill(
+                    supplier=supplier,
+                    bill_date=payment_date,
+                    amount=-remaining,
+                    currency_id=currency_id_used,
+                    bill_no=credit_key[:50],
+                    memo=f"{marker} (vendor credit)",
+                    chart_account_id=equity_account.id if equity_account else None,
+                    user=user,
+                )
+        else:
+            surplus_skipped = remaining
+            if not payment_created:
+                return {
+                    "payment_created": False,
+                    "reason": "no_open_bills",
+                    "surplus_skipped": str(surplus_skipped),
+                    "payment": None,
+                    "currency_fallback_used": currency_fallback_used,
+                }
 
-    return result
+    return {
+        "payment_created": payment_created,
+        "payment": result,
+        "surplus_skipped": str(surplus_skipped) if surplus_skipped > 0 else None,
+        "reason": "surplus_skipped" if surplus_skipped > 0 and payment_created else None,
+        "currency_fallback_used": currency_fallback_used,
+        "currency_id_used": currency_id_used,
+        "payment_account_id_used": payment_account_id_used,
+    }
+
+
+def apply_deferred_bill_payment_from_qb(
+    *,
+    supplier: Supplier,
+    payment_date: date,
+    signed_amount: Decimal,
+    payment_account_id: int,
+    currency_id: int,
+    bill_no: str,
+    memo: str,
+    idempotency_key: str,
+    user,
+    payment_account_label: str = "",
+    target_bill_id: int | None = None,
+) -> dict[str, Any]:
+    """Apply a deferred QuickBooks payment to the adjacent paired bill only."""
+    return import_bill_payment_from_qb(
+        supplier=supplier,
+        payment_date=payment_date,
+        signed_amount=signed_amount,
+        payment_account_id=payment_account_id,
+        currency_id=currency_id,
+        bill_no=bill_no,
+        memo=memo,
+        idempotency_key=idempotency_key,
+        user=user,
+        allow_surplus_vendor_credit=False,
+        import_mode=True,
+        payment_account_label=payment_account_label,
+        deferred_match=True,
+        target_bill_id=target_bill_id,
+    )
 
 
 def list_suppliers(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, Any]:
@@ -1205,12 +2195,34 @@ def list_suppliers(*, filters: dict[str, Any], page: int, limit: int) -> dict[st
     if filters.get("is_active") in ("true", "false"):
         qs = qs.filter(is_active=(filters["is_active"] == "true"))
     ordering = filters.get("ordering") or "display_name"
-    allowed = {"display_name", "-display_name", "company_name", "-company_name", "email", "-email"}
-    if ordering in allowed:
+    allowed = {
+        "display_name",
+        "-display_name",
+        "company_name",
+        "-company_name",
+        "email",
+        "-email",
+        "open_balance",
+        "-open_balance",
+    }
+    if ordering in allowed and ordering not in {"open_balance", "-open_balance"}:
         qs = qs.order_by(ordering, "id")
-    total = qs.count()
-    start = (page - 1) * limit
-    rows = [serialize_supplier(row) for row in qs[start : start + limit]]
+        total = qs.count()
+        start = (page - 1) * limit
+        rows = [serialize_supplier(row) for row in qs[start : start + limit]]
+    elif ordering in {"open_balance", "-open_balance"}:
+        all_rows = list(qs)
+        reverse = ordering.startswith("-")
+        scored = [(row, supplier_display_open_balance(row)) for row in all_rows]
+        scored.sort(key=lambda item: (item[1], item[0].display_name), reverse=reverse)
+        total = len(scored)
+        start = (page - 1) * limit
+        page_rows = scored[start : start + limit]
+        rows = [serialize_supplier(row, include_balance=True) for row, _balance in page_rows]
+    else:
+        total = qs.count()
+        start = (page - 1) * limit
+        rows = [serialize_supplier(row) for row in qs[start : start + limit]]
     return {"count": total, "page": page, "limit": limit, "total_pages": max((total + limit - 1) // limit, 1), "results": rows}
 
 
@@ -1302,39 +2314,101 @@ def list_suppliers_dropdown(*, search: str = "") -> list[dict[str, Any]]:
     qs = Supplier.objects.select_related("currency").filter(is_active=True).order_by("display_name")
     if search.strip():
         qs = qs.filter(display_name__icontains=search.strip())
-    return [{"id": row.id, "display_name": row.display_name, "label": row.display_name, "currency_code": row.currency.code if row.currency_id else "", "currency_id": row.currency_id} for row in qs[:100]]
+    results: list[dict[str, Any]] = []
+    for row in qs[:100]:
+        code = row.currency.code if row.currency_id else "EGP"
+        open_balance = supplier_display_open_balance(row)
+        results.append(
+            {
+                "id": row.id,
+                "display_name": row.display_name,
+                "label": row.display_name,
+                "currency_code": code,
+                "currency_id": row.currency_id,
+                "open_balance": str(open_balance),
+            }
+        )
+    return results
+
+
+def _suppliers_export_rows(*, filters: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    headers = ["ID", "Display Name", "Company", "Email", "Phone", "Currency", "Open Balance", "Active"]
+    data = list_suppliers(filters=filters, page=1, limit=10000)
+    rows = [
+        [
+            row["id"],
+            row["display_name"],
+            row["company_name"],
+            row["email"],
+            row["phone"],
+            row["currency_code"],
+            row.get("open_balance", "0.00"),
+            row["is_active"],
+        ]
+        for row in data["results"]
+    ]
+    return headers, rows
 
 
 def export_suppliers_csv(*, filters: dict[str, Any]) -> str:
-    data = list_suppliers(filters=filters, page=1, limit=10000)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(
+    from core.export_services import build_csv_text
+
+    headers, rows = _suppliers_export_rows(filters=filters)
+    return build_csv_text(headers, rows)
+
+
+def export_suppliers_xlsx(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_xlsx_bytes
+
+    headers, rows = _suppliers_export_rows(filters=filters)
+    return build_xlsx_bytes(headers, rows)
+
+
+def export_suppliers_pdf(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_tabular_pdf_bytes
+
+    headers, rows = _suppliers_export_rows(filters=filters)
+    return build_tabular_pdf_bytes(title="Suppliers", headers=headers, rows=rows)
+
+
+def _bills_export_rows(*, filters: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    headers = ["Bill No", "Supplier", "Date", "Due Date", "Status", "Total", "Balance Due", "Currency"]
+    data = list_bills(filters=filters, page=1, limit=10000)
+    rows = [
         [
-            "ID",
-            "Display Name",
-            "Company",
-            "Email",
-            "Phone",
-            "Currency",
-            "Open Balance",
-            "Active",
+            row["bill_no"],
+            row["supplier_name"],
+            row["bill_date"],
+            row["due_date"] or "",
+            row["status"],
+            row["total"],
+            row["balance_due"],
+            row["currency_code"] or "",
         ]
-    )
-    for row in data["results"]:
-        writer.writerow(
-            [
-                row["id"],
-                row["display_name"],
-                row["company_name"],
-                row["email"],
-                row["phone"],
-                row["currency_code"],
-                row.get("open_balance", "0.00"),
-                row["is_active"],
-            ]
-        )
-    return output.getvalue()
+        for row in data["results"]
+    ]
+    return headers, rows
+
+
+def export_bills_csv(*, filters: dict[str, Any]) -> str:
+    from core.export_services import build_csv_text
+
+    headers, rows = _bills_export_rows(filters=filters)
+    return build_csv_text(headers, rows)
+
+
+def export_bills_xlsx(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_xlsx_bytes
+
+    headers, rows = _bills_export_rows(filters=filters)
+    return build_xlsx_bytes(headers, rows)
+
+
+def export_bills_pdf(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_tabular_pdf_bytes
+
+    headers, rows = _bills_export_rows(filters=filters)
+    return build_tabular_pdf_bytes(title="Bills", headers=headers, rows=rows)
 
 
 def save_supplier_attachment(supplier_id: int, uploaded, user) -> dict[str, Any]:
@@ -1508,21 +2582,40 @@ def import_journal_entries_from_csv(text: str, user) -> dict[str, Any]:
     return {"imported": len(created), "entries": created}
 
 
-def export_journal_entries_csv(*, filters: dict[str, Any]) -> str:
+def _journal_entries_export_rows(*, filters: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    headers = ["Journal No", "Date", "Currency", "Total Debit", "Total Credit", "Memo", "Posted"]
     data = list_journal_entries(filters=filters, page=1, limit=10000)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(["Journal No", "Date", "Currency", "Total Debit", "Total Credit", "Memo", "Posted"])
-    for row in data["results"]:
-        writer.writerow(
-            [
-                row.get("journal_no"),
-                row.get("journal_date"),
-                row.get("currency_code"),
-                row.get("total_debit"),
-                row.get("total_credit"),
-                row.get("memo"),
-                "Yes" if row.get("is_posted") else "No",
-            ]
-        )
-    return output.getvalue()
+    rows = [
+        [
+            row.get("journal_no"),
+            row.get("journal_date"),
+            row.get("currency_code"),
+            row.get("total_debit"),
+            row.get("total_credit"),
+            row.get("memo"),
+            "Yes" if row.get("is_posted") else "No",
+        ]
+        for row in data["results"]
+    ]
+    return headers, rows
+
+
+def export_journal_entries_csv(*, filters: dict[str, Any]) -> str:
+    from core.export_services import build_csv_text
+
+    headers, rows = _journal_entries_export_rows(filters=filters)
+    return build_csv_text(headers, rows)
+
+
+def export_journal_entries_xlsx(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_xlsx_bytes
+
+    headers, rows = _journal_entries_export_rows(filters=filters)
+    return build_xlsx_bytes(headers, rows)
+
+
+def export_journal_entries_pdf(*, filters: dict[str, Any]) -> bytes:
+    from core.export_services import build_tabular_pdf_bytes
+
+    headers, rows = _journal_entries_export_rows(filters=filters)
+    return build_tabular_pdf_bytes(title="Journal Entries", headers=headers, rows=rows)

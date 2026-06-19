@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
+from typing import Any
 
+from django.db.utils import ProgrammingError
 from django.http import HttpResponse
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -22,10 +25,15 @@ from core.accounting_docs_serializers import (
     JournalEntryWriteSerializer,
     SupplierWriteSerializer,
 )
+from core.audit_helpers import audit_financial_export
 from core.expense_views import _MasterFilterMixin, _page_limit
+from core.models import CustomerProject, Supplier
 from core.permissions import IsAccountingTeamOrAbove
 from core.throttles import ExportThrottle, FinancialWritesThrottle, SearchReadMixin
+from core.export_services import csv_response, pdf_response, xlsx_response
 from core.utils import fail, ok
+
+logger = logging.getLogger(__name__)
 
 
 def _parse_doc_filters(request: Request) -> dict:
@@ -43,6 +51,19 @@ def _parse_doc_filters(request: Request) -> dict:
         "currency_id": int(params["currency_id"]) if params.get("currency_id") else None,
         "payment_account_id": int(params["payment_account_id"]) if params.get("payment_account_id") else None,
         "ordering": params.get("ordering") or None,
+        "tx_type": params.get("type") or None,
+    }
+
+
+def _parse_supplier_tx_filters(request: Request) -> dict[str, Any]:
+    params = request.query_params
+    date_from = params.get("date_from") or None
+    date_to = params.get("date_to") or None
+    return {
+        "search": params.get("search") or "",
+        "date_from": date.fromisoformat(date_from) if date_from else None,
+        "date_to": date.fromisoformat(date_to) if date_to else None,
+        "tx_type": params.get("type") or None,
     }
 
 
@@ -97,9 +118,28 @@ class JournalEntryExportCsvView(APIView):
 
     def get(self, request: Request) -> HttpResponse:
         csv_text = docs.export_journal_entries_csv(filters=_parse_doc_filters(request))
-        response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = 'attachment; filename="journal-entries.csv"'
-        return response
+        audit_financial_export(request, "journal-entries.csv")
+        return csv_response(csv_text, filename="journal-entries.csv")
+
+
+class JournalEntryExportXlsxView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        xlsx_bytes = docs.export_journal_entries_xlsx(filters=_parse_doc_filters(request))
+        audit_financial_export(request, "journal-entries.xlsx")
+        return xlsx_response(xlsx_bytes, filename=f"journal-entries-{date.today().isoformat()}.xlsx")
+
+
+class JournalEntryExportPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        pdf_bytes = docs.export_journal_entries_pdf(filters=_parse_doc_filters(request))
+        audit_financial_export(request, "journal-entries.pdf")
+        return pdf_response(pdf_bytes, filename=f"journal-entries-{date.today().isoformat()}.pdf")
 
 
 class JournalEntryDetailView(APIView):
@@ -131,6 +171,30 @@ class JournalEntryDetailView(APIView):
         except Exception as exc:
             return fail("delete_failed", str(exc), status=400)
         return ok(None, message="Journal entry deleted.")
+
+
+class JournalEntryVoidView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def post(self, request: Request, entry_id: int) -> Response:
+        try:
+            row = docs.void_journal_entry(entry_id, request.user)
+        except Exception as exc:
+            return fail("void_failed", str(exc), status=400)
+        return ok(row, message="Journal entry voided.")
+
+
+class JournalEntryUnvoidView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def post(self, request: Request, entry_id: int) -> Response:
+        try:
+            row = docs.unvoid_journal_entry(entry_id, request.user)
+        except Exception as exc:
+            return fail("unvoid_failed", str(exc), status=400)
+        return ok(row, message="Journal entry unvoided.")
 
 
 class BankTransferListCreateView(APIView):
@@ -210,9 +274,61 @@ class SupplierExportCsvView(APIView):
 
     def get(self, request: Request) -> HttpResponse:
         csv_text = docs.export_suppliers_csv(filters=_parse_doc_filters(request))
-        response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="suppliers-{date.today().isoformat()}.csv"'
-        return response
+        audit_financial_export(request, "suppliers.csv")
+        return csv_response(csv_text, filename=f"suppliers-{date.today().isoformat()}.csv")
+
+
+class SupplierExportXlsxView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        xlsx_bytes = docs.export_suppliers_xlsx(filters=_parse_doc_filters(request))
+        audit_financial_export(request, "suppliers.xlsx")
+        return xlsx_response(xlsx_bytes, filename=f"suppliers-{date.today().isoformat()}.xlsx")
+
+
+class SupplierExportPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        pdf_bytes = docs.export_suppliers_pdf(filters=_parse_doc_filters(request))
+        audit_financial_export(request, "suppliers.pdf")
+        return pdf_response(pdf_bytes, filename=f"suppliers-{date.today().isoformat()}.pdf")
+
+
+class SupplierTransactionsView(SearchReadMixin, APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request, supplier_id: int) -> Response:
+        page, limit = _page_limit(request)
+        filters = _parse_supplier_tx_filters(request)
+        try:
+            return ok(
+                docs.list_supplier_transactions(
+                    supplier_id,
+                    page=page,
+                    limit=limit,
+                    search=filters["search"],
+                    date_from=filters["date_from"],
+                    date_to=filters["date_to"],
+                    tx_type=filters["tx_type"],
+                )
+            )
+        except Supplier.DoesNotExist:
+            return fail("not_found", "Supplier not found.", status=404)
+        except ProgrammingError as exc:
+            logger.exception("Supplier transactions schema error for supplier %s", supplier_id)
+            return fail(
+                "schema_error",
+                "Database schema out of date. Run migrations.",
+                status=500,
+                details={"detail": str(exc)},
+            )
+        except Exception:
+            logger.exception("Supplier transactions failed for supplier %s", supplier_id)
+            return fail("server_error", "Could not load supplier transactions.", status=500)
 
 
 class SupplierDetailView(APIView):
@@ -388,6 +504,36 @@ class BillListCreateView(APIView):
         return ok(row, message="Bill created.", status=201)
 
 
+class BillExportCsvView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        csv_text = docs.export_bills_csv(filters=_parse_doc_filters(request))
+        audit_financial_export(request, "bills.csv")
+        return csv_response(csv_text, filename=f"bills-{date.today().isoformat()}.csv")
+
+
+class BillExportXlsxView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        xlsx_bytes = docs.export_bills_xlsx(filters=_parse_doc_filters(request))
+        audit_financial_export(request, "bills.xlsx")
+        return xlsx_response(xlsx_bytes, filename=f"bills-{date.today().isoformat()}.xlsx")
+
+
+class BillExportPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        pdf_bytes = docs.export_bills_pdf(filters=_parse_doc_filters(request))
+        audit_financial_export(request, "bills.pdf")
+        return pdf_response(pdf_bytes, filename=f"bills-{date.today().isoformat()}.pdf")
+
+
 class BillDetailView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     throttle_classes = [FinancialWritesThrottle]
@@ -445,3 +591,108 @@ class PayBillsSummaryView(APIView):
         supplier_id = request.query_params.get("supplier_id")
         sid = int(supplier_id) if supplier_id else None
         return ok(docs.pay_bills_summary(supplier_id=sid))
+
+
+class ProjectListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def get(self, request: Request) -> Response:
+        params = request.query_params
+        return ok(
+            __import__("core.project_services", fromlist=["list_projects"]).list_projects(
+                search=params.get("search") or params.get("q") or "",
+                status=params.get("status") or "",
+                customer_id=int(params["customer_id"]) if params.get("customer_id") else None,
+                is_active=params.get("is_active"),
+                ordering=params.get("ordering") or "name",
+                page=max(int(params.get("page") or 1), 1),
+                limit=min(max(int(params.get("limit") or 50), 1), 100),
+            )
+        )
+
+    def post(self, request: Request) -> Response:
+        from core.accounting_docs_serializers import ProjectWriteSerializer
+        from core import project_services
+
+        ser = ProjectWriteSerializer(data=request.data)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
+        row = project_services.create_project(ser.validated_data)
+        return ok(row, message="Project created.", status=201)
+
+
+class ProjectDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def get(self, request: Request, project_id: int) -> Response:
+        from core import project_services
+
+        try:
+            return ok(project_services.get_project(project_id))
+        except Exception:
+            return fail("not_found", "Project not found.", status=404)
+
+    def put(self, request: Request, project_id: int) -> Response:
+        from core.accounting_docs_serializers import ProjectWriteSerializer
+        from core import project_services
+
+        ser = ProjectWriteSerializer(data=request.data, partial=True)
+        if not ser.is_valid():
+            return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
+        try:
+            row = project_services.update_project(project_id, ser.validated_data)
+        except Exception as exc:
+            return fail("update_failed", str(exc), status=400)
+        return ok(row, message="Project updated.")
+
+    def patch(self, request: Request, project_id: int) -> Response:
+        return self.put(request, project_id)
+
+    def delete(self, request: Request, project_id: int) -> Response:
+        from core import project_services
+
+        try:
+            project_services.delete_project(project_id)
+        except Exception as exc:
+            return fail("delete_failed", str(exc), status=404)
+        return ok(None, message="Project deleted.")
+
+
+class ProjectSummaryView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request, project_id: int) -> Response:
+        from core import project_services
+
+        try:
+            return ok(project_services.project_summary(project_id))
+        except Exception:
+            return fail("not_found", "Project not found.", status=404)
+
+
+class ProjectTransactionsView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request, project_id: int) -> Response:
+        from core import project_services
+
+        params = request.query_params
+        try:
+            return ok(
+                project_services.list_project_transactions(
+                    project_id,
+                    search=params.get("search") or "",
+                    tx_type=params.get("type") or "",
+                    date_from=params.get("date_from") or "",
+                    date_to=params.get("date_to") or "",
+                    ordering=params.get("ordering") or "-date",
+                    page=max(int(params.get("page") or 1), 1),
+                    limit=min(max(int(params.get("limit") or 100), 1), 500),
+                )
+            )
+        except CustomerProject.DoesNotExist:
+            return fail("not_found", "Project not found.", status=404)
+        except Exception:
+            return fail("not_found", "Project not found.", status=404)

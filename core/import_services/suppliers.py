@@ -308,11 +308,14 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             created += 1
 
         ref_balance = parse_decimal(str(row.get("reference_balance") or ""))
-        if import_balances and ref_balance is not None and ref_balance != 0:
+        if ref_balance is not None:
+            supplier_obj.reported_open_balance = _quantize(ref_balance)
+            supplier_obj.save(update_fields=["reported_open_balance", "updated_at"])
+
+        balance_sync_only = options.get("balance_sync_only", False) is True
+        if import_balances and not balance_sync_only and ref_balance is not None:
             _upsert_opening_balance_bill(supplier_obj, ref_balance, user, import_balances=True)
             opening_bills += 1
-        elif import_balances and ref_balance is not None and ref_balance == 0:
-            _upsert_opening_balance_bill(supplier_obj, ref_balance, user, import_balances=True)
 
     return {
         "entity": ENTITY,
