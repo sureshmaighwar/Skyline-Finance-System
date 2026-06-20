@@ -11,3 +11,16 @@ frontend/tsconfig.tsbuildinfo
 /var/
 .cursor/
 cursor/
+# QuickBooks local exports (large/sensitive; do not commit)
+QB-Data/
+
+# Local database backups
+backup-before-qb*.sql
+
+# One-off local scripts and analysis artifacts
+_run_rebuild_*.py
+recreate_test_db.py
+scripts/_tmp_*.py
+scripts_analyze_*.py
+tools/
+data/unit108_gl_analysis.json
