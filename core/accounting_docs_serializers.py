@@ -98,9 +98,60 @@ class SupplierWriteSerializer(serializers.Serializer):
 
 
 class CustomerWriteSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=255)
+    name = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    display_name = serializers.CharField(max_length=255, required=False, allow_blank=True)
     currency_id = serializers.IntegerField(required=False, allow_null=True)
+    title = serializers.CharField(required=False, allow_blank=True, max_length=50)
+    first_name = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    middle_name = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    last_name = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    suffix = serializers.CharField(required=False, allow_blank=True, max_length=50)
+    company_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    phone = serializers.CharField(required=False, allow_blank=True, max_length=50)
+    mobile = serializers.CharField(required=False, allow_blank=True, max_length=50)
+    fax = serializers.CharField(required=False, allow_blank=True, max_length=50)
+    email_cc = serializers.EmailField(required=False, allow_blank=True)
+    email_bcc = serializers.EmailField(required=False, allow_blank=True)
+    other = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    website = serializers.URLField(required=False, allow_blank=True)
+    is_sub_customer = serializers.BooleanField(required=False, default=False)
+    parent_customer_id = serializers.IntegerField(required=False, allow_null=True)
+    billing_address_line_1 = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    billing_address_line_2 = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    billing_city = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    billing_province = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    billing_postal_code = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    billing_country = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    shipping_same_as_billing = serializers.BooleanField(required=False, default=True)
+    shipping_address_line_1 = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    shipping_address_line_2 = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    shipping_city = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    shipping_province = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    shipping_postal_code = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    shipping_country = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    payment_term_id = serializers.IntegerField(required=False, allow_null=True)
+    primary_payment_method_id = serializers.IntegerField(required=False, allow_null=True)
+    sales_form_delivery = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    invoice_language = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    sales_tax_registration = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    opening_balance = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, allow_null=True, min_value=Decimal("0")
+    )
+    opening_balance_as_of = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
     is_active = serializers.BooleanField(required=False, default=True)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        display = (attrs.get("display_name") or attrs.get("name") or "").strip()
+        if not display and not self.partial:
+            raise serializers.ValidationError({"display_name": "Customer display name is required."})
+        if display:
+            attrs["display_name"] = display
+        parent_id = attrs.get("parent_customer_id")
+        if attrs.get("is_sub_customer") and not parent_id:
+            raise serializers.ValidationError({"parent_customer_id": "Parent customer is required for sub-customers."})
+        return attrs
 
 
 class BillCategoryLineWriteSerializer(serializers.Serializer):

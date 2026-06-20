@@ -70,7 +70,7 @@ def serialize_project(row: CustomerProject, *, include_summary: bool = False) ->
         "id": row.id,
         "name": row.name,
         "customer_id": row.customer_id,
-        "customer_name": customer.name if customer else "",
+        "customer_name": (customer.display_name or customer.name) if customer else "",
         "customer_currency_code": customer.currency.code if customer and customer.currency_id else None,
         "status": row.status,
         "start_date": row.start_date.isoformat() if row.start_date else None,
@@ -184,7 +184,9 @@ def get_project(project_id: int) -> dict[str, Any]:
 
 @transaction.atomic
 def create_project(payload: dict[str, Any]) -> dict[str, Any]:
-    customer = Customer.objects.get(pk=payload["customer_id"])
+    customer = Customer.objects.filter(pk=payload["customer_id"], is_active=True).first()
+    if not customer:
+        raise ValueError("Valid active customer is required.")
     row = CustomerProject.objects.create(
         customer=customer,
         name=payload["name"][:255],
@@ -204,6 +206,8 @@ def create_project(payload: dict[str, Any]) -> dict[str, Any]:
 def update_project(project_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     row = CustomerProject.objects.select_related("customer").get(pk=project_id)
     if "customer_id" in payload and payload["customer_id"]:
+        if not Customer.objects.filter(pk=payload["customer_id"], is_active=True).exists():
+            raise ValueError("Valid active customer is required.")
         row.customer_id = payload["customer_id"]
     for field in ("name", "status", "start_date", "end_date", "notes", "external_ref", "budget_amount", "room_id", "is_active"):
         if field in payload:

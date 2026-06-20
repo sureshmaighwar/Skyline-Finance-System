@@ -398,10 +398,19 @@ class CustomerListCreateView(APIView):
 
     def get(self, request: Request) -> Response:
         params = request.query_params
+        page, limit = _page_limit(request)
+        if params.get("all") == "true":
+            return ok(
+                docs.list_customers_legacy(
+                    search=params.get("search") or params.get("q") or "",
+                    is_active=params.get("is_active"),
+                )
+            )
         return ok(
             docs.list_customers(
-                search=params.get("search") or params.get("q") or "",
-                is_active=params.get("is_active"),
+                filters=_parse_doc_filters(request),
+                page=page,
+                limit=limit,
             )
         )
 
@@ -409,8 +418,27 @@ class CustomerListCreateView(APIView):
         ser = CustomerWriteSerializer(data=request.data)
         if not ser.is_valid():
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
-        row = docs.create_customer(ser.validated_data)
+        try:
+            row = docs.create_customer(ser.validated_data, request.user)
+        except Exception as exc:
+            return fail("create_failed", str(exc), status=400)
         return ok(row, message="Customer created.", status=201)
+
+
+class CustomerDropdownView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request) -> Response:
+        params = request.query_params
+        try:
+            limit = int(params.get("limit") or 25)
+        except (TypeError, ValueError):
+            limit = 25
+        rows = docs.list_customers_dropdown(
+            search=params.get("q") or params.get("search") or "",
+            limit=limit,
+        )
+        return ok({"results": rows})
 
 
 class CustomerDetailView(APIView):
@@ -419,10 +447,7 @@ class CustomerDetailView(APIView):
 
     def get(self, request: Request, customer_id: int) -> Response:
         try:
-            from core.models import Customer as CustomerModel
-
-            row = CustomerModel.objects.select_related("currency").get(pk=customer_id)
-            return ok(docs.serialize_customer(row))
+            return ok(docs.get_customer(customer_id))
         except Exception:
             return fail("not_found", "Customer not found.", status=404)
 
@@ -431,7 +456,7 @@ class CustomerDetailView(APIView):
         if not ser.is_valid():
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
         try:
-            row = docs.update_customer(customer_id, ser.validated_data)
+            row = docs.update_customer(customer_id, ser.validated_data, request.user)
         except Exception as exc:
             return fail("update_failed", str(exc), status=400)
         return ok(row, message="Customer updated.")
@@ -442,6 +467,11 @@ class CustomerDetailView(APIView):
     def delete(self, request: Request, customer_id: int) -> Response:
         try:
             docs.delete_customer(customer_id)
+        except ValueError as exc:
+            msg = str(exc)
+            if "deactivated" in msg:
+                return ok(None, message=msg)
+            return fail("delete_failed", msg, status=400)
         except Exception as exc:
             return fail("delete_failed", str(exc), status=404)
         return ok(None, message="Customer deleted.")

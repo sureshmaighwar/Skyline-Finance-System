@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { QbDrawer } from "../expenses/qb/QbShell";
-import { fetchCustomers } from "../../lib/accountingDocs";
+import { CustomerFormDrawer } from "../customers/CustomerFormDrawer";
+import { CustomerSearchSelect } from "../customers/CustomerSearchSelect";
 import { createProject, updateProject, type ProjectDetail } from "../../lib/projects";
 
 type Props = {
@@ -22,12 +23,7 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [notes, setNotes] = useState("");
-
-  const customersQuery = useQuery({
-    queryKey: ["customers-dropdown"],
-    queryFn: fetchCustomers,
-    enabled: open,
-  });
+  const [customerDrawerOpen, setCustomerDrawerOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -65,24 +61,18 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
   });
 
   return (
-    <QbDrawer open={open} title={isEdit ? "Edit project" : "New project"} onClose={onClose}>
-      <div className="space-y-4 p-4">
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Project name *</label>
-          <input value={name} onChange={(e) => setName(e.target.value)} className="qb-input w-full rounded border border-slate-200 px-3 py-2 text-sm" placeholder="What's the project?" />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Customer *</label>
-          <select value={customerId} onChange={(e) => setCustomerId(e.target.value ? Number(e.target.value) : "")} className="qb-input w-full rounded border border-slate-200 px-3 py-2 text-sm">
-            <option value="">Who's the project for?</option>
-            {(customersQuery.data ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.currency_code ? ` (${c.currency_code})` : ""}
-              </option>
-            ))}
-          </select>
-        </div>
+    <>
+      <QbDrawer open={open} title={isEdit ? "Edit project" : "New project"} onClose={onClose}>
+        <div className="space-y-4 p-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Project name *</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} className="qb-input w-full rounded border border-slate-200 px-3 py-2 text-sm" placeholder="What's the project?" />
+          </div>
+          <CustomerSearchSelect
+            value={customerId}
+            onChange={setCustomerId}
+            onAddNew={() => setCustomerDrawerOpen(true)}
+          />
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">File / unit ref</label>
           <input value={externalRef} onChange={(e) => setExternalRef(e.target.value)} className="qb-input w-full rounded border border-slate-200 px-3 py-2 text-sm" placeholder="e.g. 4932, Unit 108" />
@@ -115,6 +105,15 @@ export function ProjectFormDrawer({ open, project, onClose, onSaved }: Props) {
           Save
         </button>
       </div>
-    </QbDrawer>
+      </QbDrawer>
+      <CustomerFormDrawer
+        open={customerDrawerOpen}
+        customerId={null}
+        onClose={() => setCustomerDrawerOpen(false)}
+        onSaved={(customer) => {
+          if (customer?.id) setCustomerId(customer.id);
+        }}
+      />
+    </>
   );
 }

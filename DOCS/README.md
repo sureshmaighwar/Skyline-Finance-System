@@ -30,6 +30,7 @@
 | UI patterns (React) | [**Frontend UI guide**](FRONTEND-UI-GUIDE.md) |
 | QuickBooks bulk import (COA, history, suppliers, documents) | [**Bulk import guide**](guides/BULK-IMPORT.md) |
 | **Live VPS QuickBooks migration** (deploy, reset, import order) | [**Live QB migration**](guides/LIVE-QB-MIGRATION.md) |
+| Customer master + financial reports QA | [**Customer & reports QA**](guides/CUSTOMER-REPORTS-QA.md) |
 | QB source-of-truth / gap analysis / column linking | [**QB-SOURCE-OF-TRUTH**](guides/QB-SOURCE-OF-TRUTH.md), [**GAP-ANALYSIS**](guides/QB-IMPORT-GAP-ANALYSIS.md), [**COLUMN-LINKING**](guides/QB-COLUMN-LINKING.md) |
 | Payment collection + currency rates (PKR) | [**Reception collection & currency**](RECEPTION-COLLECTION-AND-CURRENCY.md) |
 | Visual animated hub | [**index.html**](index.html) |

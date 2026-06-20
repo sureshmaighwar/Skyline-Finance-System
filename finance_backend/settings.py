@@ -168,6 +168,7 @@ CORS_ALLOWED_ORIGINS = [
 ]
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
 CSRF_TRUSTED_ORIGINS = [
     o.strip()
@@ -205,6 +206,7 @@ IP_BLOCK_FAIL_THRESHOLD = int(os.environ.get("IP_BLOCK_FAIL_THRESHOLD", "20"))
 IP_BLOCK_FAIL_WINDOW_SECONDS = int(os.environ.get("IP_BLOCK_FAIL_WINDOW_SECONDS", "900"))
 IP_BLOCK_AUTO_DURATION_HOURS = int(os.environ.get("IP_BLOCK_AUTO_DURATION_HOURS", "24"))
 APP_VERSION = os.environ.get("APP_VERSION", "2.0")
+FINANCE_COMPANY_NAME = os.getenv("FINANCE_COMPANY_NAME", "SkyLine Tours")
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "var" / "media"

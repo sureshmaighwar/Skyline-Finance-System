@@ -11,12 +11,9 @@ export function apiValidateStatus(status: number): boolean {
   return shouldSilenceApiErrors() ? status < 500 : status >= 200 && status < 300;
 }
 
-/** Auth bootstrap (me / refresh): accept expected 401 on live without console noise. */
+/** Auth bootstrap (me / refresh): accept expected 401 so refresh can run on localhost too. */
 export function authBootstrapValidateStatus(status: number): boolean {
-  if (shouldSilenceApiErrors()) {
-    return status === 200 || status === 401;
-  }
-  return status >= 200 && status < 300;
+  return status === 200 || status === 401;
 }
 
 /** Login POST: accept 401/429 on live for inline error handling. */

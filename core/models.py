@@ -1125,16 +1125,107 @@ class SupplierAttachment(models.Model):
 
 
 class Customer(models.Model):
+    SALES_FORM_PRINT = "print"
+    SALES_FORM_EMAIL = "email"
+    SALES_FORM_BOTH = "both"
+    SALES_FORM_DELIVERY_CHOICES = [
+        (SALES_FORM_PRINT, "Print"),
+        (SALES_FORM_EMAIL, "Email"),
+        (SALES_FORM_BOTH, "Print and email"),
+    ]
+
     name = models.CharField(max_length=255)
+    display_name = models.CharField(max_length=255, default="")
     currency = models.ForeignKey(Currency, models.SET_NULL, null=True, blank=True, related_name="customers")
+    title = models.CharField(max_length=50, blank=True, default="")
+    first_name = models.CharField(max_length=100, blank=True, default="")
+    middle_name = models.CharField(max_length=100, blank=True, default="")
+    last_name = models.CharField(max_length=100, blank=True, default="")
+    suffix = models.CharField(max_length=50, blank=True, default="")
+    company_name = models.CharField(max_length=255, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=50, blank=True, default="")
+    mobile = models.CharField(max_length=50, blank=True, default="")
+    fax = models.CharField(max_length=50, blank=True, default="")
+    email_cc = models.EmailField(blank=True, default="")
+    email_bcc = models.EmailField(blank=True, default="")
+    other = models.CharField(max_length=100, blank=True, default="")
+    website = models.URLField(blank=True, default="")
+    is_sub_customer = models.BooleanField(default=False)
+    parent_customer = models.ForeignKey(
+        "self",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sub_customers",
+    )
+    billing_address_line_1 = models.CharField(max_length=255, blank=True, default="")
+    billing_address_line_2 = models.CharField(max_length=255, blank=True, default="")
+    billing_city = models.CharField(max_length=100, blank=True, default="")
+    billing_province = models.CharField(max_length=100, blank=True, default="")
+    billing_postal_code = models.CharField(max_length=20, blank=True, default="")
+    billing_country = models.CharField(max_length=100, blank=True, default="")
+    shipping_same_as_billing = models.BooleanField(default=True)
+    shipping_address_line_1 = models.CharField(max_length=255, blank=True, default="")
+    shipping_address_line_2 = models.CharField(max_length=255, blank=True, default="")
+    shipping_city = models.CharField(max_length=100, blank=True, default="")
+    shipping_province = models.CharField(max_length=100, blank=True, default="")
+    shipping_postal_code = models.CharField(max_length=20, blank=True, default="")
+    shipping_country = models.CharField(max_length=100, blank=True, default="")
+    payment_term = models.ForeignKey(
+        BillPaymentTerm,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="customers",
+    )
+    primary_payment_method = models.ForeignKey(
+        ExpensePaymentMethod,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="customers",
+    )
+    sales_form_delivery = models.CharField(
+        max_length=20,
+        choices=SALES_FORM_DELIVERY_CHOICES,
+        blank=True,
+        default="",
+    )
+    invoice_language = models.CharField(max_length=20, blank=True, default="en")
+    sales_tax_registration = models.CharField(max_length=100, blank=True, default="")
+    opening_balance = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    opening_balance_as_of = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="customers_created",
+        db_constraint=False,
+    )
+    updated_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="customers_updated",
+        db_constraint=False,
+    )
 
     class Meta:
         managed = True
         db_table = "core_customer"
-        ordering = ["name"]
+        ordering = ["display_name", "name"]
+        indexes = [
+            models.Index(fields=["display_name"]),
+            models.Index(fields=["company_name"]),
+            models.Index(fields=["email"]),
+        ]
 
 
 class CustomerProject(models.Model):

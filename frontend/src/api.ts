@@ -14,8 +14,19 @@ import { getApiErrorMessage } from "./lib/apiErrors";
 
 function resolveApiBase(): string {
   const configured = (import.meta.env.VITE_API_BASE || "").trim();
-  if (!configured || typeof window === "undefined") {
+  if (typeof window === "undefined") {
     return configured;
+  }
+
+  const host = window.location.hostname;
+  const port = window.location.port;
+  const isLocalDevHost = host === "localhost" || host === "127.0.0.1";
+  if (isLocalDevHost && port !== "8000") {
+    return "";
+  }
+
+  if (!configured) {
+    return "";
   }
 
   try {

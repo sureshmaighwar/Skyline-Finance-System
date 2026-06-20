@@ -381,8 +381,90 @@ export async function exportJournalEntries(format: ExportFormat, params: Record<
 
 export async function fetchCustomers() {
   return apiData<
-    { id: number; name: string; currency_code?: string | null; projects: { id: number; name: string }[] }[]
-  >(await api.get("/api/customers/"));
+    { id: number; name: string; display_name?: string; currency_code?: string | null; projects: { id: number; name: string }[] }[]
+  >(await api.get("/api/customers/", { params: { all: "true" } }));
+}
+
+export type CustomerListRow = {
+  id: number;
+  name: string;
+  display_name: string;
+  company_name: string;
+  email: string;
+  phone: string;
+  currency_code: string | null;
+  is_active: boolean;
+};
+
+export type CustomerDetail = CustomerListRow & {
+  title: string;
+  first_name: string;
+  middle_name: string;
+  last_name: string;
+  suffix: string;
+  mobile: string;
+  fax: string;
+  email_cc: string;
+  email_bcc: string;
+  other: string;
+  website: string;
+  is_sub_customer: boolean;
+  parent_customer_id: number | null;
+  billing_address_line_1: string;
+  billing_address_line_2: string;
+  billing_city: string;
+  billing_province: string;
+  billing_postal_code: string;
+  billing_country: string;
+  shipping_same_as_billing: boolean;
+  shipping_address_line_1: string;
+  shipping_address_line_2: string;
+  shipping_city: string;
+  shipping_province: string;
+  shipping_postal_code: string;
+  shipping_country: string;
+  payment_term_id: number | null;
+  primary_payment_method_id: number | null;
+  sales_form_delivery: string;
+  invoice_language: string;
+  sales_tax_registration: string;
+  opening_balance: string | null;
+  opening_balance_as_of: string | null;
+  notes: string;
+  currency_id: number | null;
+  projects?: { id: number; name: string }[];
+};
+
+export async function fetchCustomersPaginated(params: Record<string, string | number | undefined>) {
+  return apiData<{
+    count: number;
+    page: number;
+    limit: number;
+    total_pages: number;
+    results: CustomerListRow[];
+  }>(await api.get("/api/customers/", { params }));
+}
+
+export async function fetchCustomerDropdown(q: string, limit = 25) {
+  return apiData<{
+    results: { id: number; display_name: string; name: string; company_name: string; currency_code: string | null }[];
+  }>(await api.get("/api/customers/dropdown/", { params: { q, limit } }));
+}
+
+export async function fetchCustomer(id: number) {
+  return apiData<CustomerDetail>(await api.get(`/api/customers/${id}/`));
+}
+
+export async function createCustomer(payload: Record<string, unknown>) {
+  return apiData<CustomerDetail>(await api.post("/api/customers/", payload));
+}
+
+export async function updateCustomer(id: number, payload: Record<string, unknown>) {
+  return apiData<CustomerDetail>(await api.put(`/api/customers/${id}/`, payload));
+}
+
+export async function deleteCustomer(id: number) {
+  return apiData<null>(await api.delete(`/api/customers/${id}/`));
 }
 
 export async function fetchBillPaymentTerms() {

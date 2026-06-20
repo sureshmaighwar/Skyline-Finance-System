@@ -1,0 +1,458 @@
+"""Shared schemas and column definitions for financial reports."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from enum import Enum
+from typing import Any
+
+
+class ReportDatePreset(str, Enum):
+    """Named date ranges for report parameters."""
+
+    TODAY = "today"
+    THIS_WEEK = "this_week"
+    THIS_MONTH = "this_month"
+    LAST_MONTH = "last_month"
+    THIS_QUARTER = "this_quarter"
+    LAST_QUARTER = "last_quarter"
+    THIS_YEAR = "this_year"
+    THIS_YEAR_TO_DATE = "this_year_to_date"
+    LAST_YEAR = "last_year"
+    CUSTOM = "custom"
+
+
+ColumnDef = dict[str, Any]
+
+
+@dataclass
+class BaseReportParams:
+    """Normalized parameters passed to each report runner."""
+
+    report_id: str
+    from_date: date
+    to_date: date
+    columns: list[str] | None = None
+    filters: dict[str, Any] = field(default_factory=dict)
+    number_format: dict[str, Any] | None = None
+    page: int = 1
+    limit: int = 50
+    account_id: int | None = None
+    sort_by: str | None = None
+    sort_dir: str = "asc"
+    export_all: bool = False
+
+
+ReportResult = dict[str, Any]
+
+HIERARCHY_EXTRA_COLUMNS: list[ColumnDef] = [
+    {"id": "section", "label": "Section", "default_visible": False, "align": "left"},
+    {"id": "account_type", "label": "Account Type", "default_visible": False, "align": "left"},
+    {"id": "account_code", "label": "Code", "default_visible": False, "align": "left"},
+    {"id": "account_name", "label": "Account Name", "default_visible": False, "align": "left"},
+]
+
+BALANCE_SHEET_COLUMNS: list[ColumnDef] = [
+    {"id": "label", "label": "Account", "default_visible": True, "align": "left"},
+    {"id": "balance", "label": "Balance", "default_visible": True, "align": "right"},
+    *HIERARCHY_EXTRA_COLUMNS,
+]
+
+PROFIT_LOSS_COLUMNS: list[ColumnDef] = [
+    {"id": "label", "label": "Account", "default_visible": True, "align": "left"},
+    {"id": "amount", "label": "Amount", "default_visible": True, "align": "right"},
+    *HIERARCHY_EXTRA_COLUMNS,
+]
+
+GENERAL_LEDGER_COLUMNS: list[ColumnDef] = [
+    {"id": "entry_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "source", "label": "Source", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "reference", "label": "Reference", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "account_code", "label": "Account", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_name", "label": "Account Name", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "description", "label": "Description", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "memo", "label": "Memo", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "journal_no", "label": "Journal No.", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "debit", "label": "Debit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "credit", "label": "Credit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "balance", "label": "Balance", "default_visible": False, "sortable": True, "align": "right"},
+]
+
+TRANSACTION_LIST_COLUMNS: list[ColumnDef] = [
+    {"id": "entry_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "source", "label": "Source", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "reference", "label": "Reference", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_code", "label": "Account", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "description", "label": "Description", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "debit", "label": "Debit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "credit", "label": "Credit", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+TRIAL_BALANCE_COLUMNS: list[ColumnDef] = [
+    {"id": "account_code", "label": "Code", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_name", "label": "Account Name", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "debit", "label": "Debit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "credit", "label": "Credit", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+ACCOUNT_LIST_COLUMNS: list[ColumnDef] = [
+    {"id": "code", "label": "Code", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "name", "label": "Name", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "section", "label": "Section", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_type", "label": "Account Type", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "currency", "label": "Currency", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "is_active", "label": "Active", "default_visible": True, "sortable": True, "align": "left"},
+]
+
+OPEN_INVOICES_COLUMNS: list[ColumnDef] = [
+    {"id": "invoice_no", "label": "Invoice No.", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "customer", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "invoice_date", "label": "Invoice Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "due_date", "label": "Due Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "balance_due", "label": "Balance Due", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "status", "label": "Status", "default_visible": True, "sortable": True, "align": "left"},
+]
+
+UNPAID_BILLS_COLUMNS: list[ColumnDef] = [
+    {"id": "bill_no", "label": "Bill No.", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "supplier", "label": "Supplier", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "bill_date", "label": "Bill Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "due_date", "label": "Due Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "balance_due", "label": "Balance Due", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "status", "label": "Status", "default_visible": True, "sortable": True, "align": "left"},
+]
+
+AGING_SUMMARY_COLUMNS: list[ColumnDef] = [
+    {"id": "party", "label": "Party", "default_visible": True, "align": "left"},
+    {"id": "current", "label": "Current", "default_visible": True, "align": "right"},
+    {"id": "days_1_30", "label": "1-30", "default_visible": True, "align": "right"},
+    {"id": "days_31_60", "label": "31-60", "default_visible": True, "align": "right"},
+    {"id": "days_61_90", "label": "61-90", "default_visible": True, "align": "right"},
+    {"id": "days_91_plus", "label": "91+", "default_visible": True, "align": "right"},
+    {"id": "total", "label": "Total", "default_visible": True, "align": "right"},
+]
+
+AR_AGING_DETAIL_COLUMNS: list[ColumnDef] = [
+    {"id": "party", "label": "Customer", "default_visible": True, "align": "left"},
+    {"id": "invoice_no", "label": "Invoice No.", "default_visible": True, "align": "left"},
+    {"id": "invoice_date", "label": "Invoice Date", "default_visible": True, "align": "left"},
+    {"id": "due_date", "label": "Due Date", "default_visible": True, "align": "left"},
+    {"id": "days_past_due", "label": "Days Past Due", "default_visible": True, "align": "right"},
+    {"id": "bucket", "label": "Bucket", "default_visible": True, "align": "left"},
+    {"id": "balance_due", "label": "Balance Due", "default_visible": True, "align": "right"},
+]
+
+AP_AGING_DETAIL_COLUMNS: list[ColumnDef] = [
+    {"id": "party", "label": "Supplier", "default_visible": True, "align": "left"},
+    {"id": "bill_no", "label": "Bill No.", "default_visible": True, "align": "left"},
+    {"id": "bill_date", "label": "Bill Date", "default_visible": True, "align": "left"},
+    {"id": "due_date", "label": "Due Date", "default_visible": True, "align": "left"},
+    {"id": "days_past_due", "label": "Days Past Due", "default_visible": True, "align": "right"},
+    {"id": "bucket", "label": "Bucket", "default_visible": True, "align": "left"},
+    {"id": "balance_due", "label": "Balance Due", "default_visible": True, "align": "right"},
+]
+
+JOURNAL_LIST_COLUMNS: list[ColumnDef] = [
+    {"id": "journal_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "journal_no", "label": "Journal No.", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "memo", "label": "Memo", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "total_debit", "label": "Debit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "total_credit", "label": "Credit", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+BS_SUMMARY_COLUMNS: list[ColumnDef] = [
+    {"id": "section", "label": "Section", "default_visible": True, "align": "left"},
+    {"id": "total_balance", "label": "Total", "default_visible": True, "align": "right"},
+]
+
+BS_DETAIL_COLUMNS: list[ColumnDef] = [
+    {"id": "section", "label": "Section", "default_visible": True, "align": "left"},
+    {"id": "account_type", "label": "Account Type", "default_visible": True, "align": "left"},
+    {"id": "account_code", "label": "Code", "default_visible": True, "align": "left"},
+    {"id": "account_name", "label": "Account Name", "default_visible": True, "align": "left"},
+    {"id": "balance", "label": "Balance", "default_visible": True, "align": "right"},
+]
+
+SALES_BY_CUSTOMER_COLUMNS: list[ColumnDef] = [
+    {"id": "customer", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "invoice_count", "label": "Invoices", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "total_sales", "label": "Total Sales", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+EXPENSES_BY_SUPPLIER_COLUMNS: list[ColumnDef] = [
+    {"id": "supplier", "label": "Supplier", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "bill_count", "label": "Bills", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "total_expenses", "label": "Total Expenses", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+ACCOUNT_BALANCES_COLUMNS: list[ColumnDef] = [
+    {"id": "account_code", "label": "Code", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_name", "label": "Account Name", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "section", "label": "Section", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_type", "label": "Account Type", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "currency_code", "label": "Currency", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "starting_balance", "label": "Starting Balance", "default_visible": False, "sortable": True, "align": "right"},
+    {"id": "register_delta", "label": "Register Activity", "default_visible": False, "sortable": True, "align": "right"},
+    {"id": "balance", "label": "Balance", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+VENDOR_BALANCES_COLUMNS: list[ColumnDef] = [
+    {"id": "supplier_name", "label": "Supplier", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "currency_code", "label": "Currency", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "open_balance", "label": "Open Balance", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+PROJECT_PROFITABILITY_COLUMNS: list[ColumnDef] = [
+    {"id": "project_name", "label": "Project", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "customer_name", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "status", "label": "Status", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "income", "label": "Income", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "costs", "label": "Costs", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "profit", "label": "Profit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "profit_margin_pct", "label": "Margin %", "default_visible": False, "sortable": True, "align": "right"},
+]
+
+REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
+    "balance_sheet": BALANCE_SHEET_COLUMNS,
+    "balance_sheet_summary": BS_SUMMARY_COLUMNS,
+    "balance_sheet_detail": BS_DETAIL_COLUMNS,
+    "profit_loss": PROFIT_LOSS_COLUMNS,
+    "general_ledger": GENERAL_LEDGER_COLUMNS,
+    "transaction_list_by_date": TRANSACTION_LIST_COLUMNS,
+    "transaction_detail_by_account": GENERAL_LEDGER_COLUMNS,
+    "trial_balance": TRIAL_BALANCE_COLUMNS,
+    "account_list": ACCOUNT_LIST_COLUMNS,
+    "account_balances": ACCOUNT_BALANCES_COLUMNS,
+    "open_invoices": OPEN_INVOICES_COLUMNS,
+    "unpaid_bills": UNPAID_BILLS_COLUMNS,
+    "ar_aging_summary": AGING_SUMMARY_COLUMNS,
+    "ar_aging_detail": AR_AGING_DETAIL_COLUMNS,
+    "ap_aging_summary": AGING_SUMMARY_COLUMNS,
+    "ap_aging_detail": AP_AGING_DETAIL_COLUMNS,
+    "journal_list": JOURNAL_LIST_COLUMNS,
+    "sales_by_customer_summary": SALES_BY_CUSTOMER_COLUMNS,
+    "expenses_by_supplier_summary": EXPENSES_BY_SUPPLIER_COLUMNS,
+    "vendor_balances": VENDOR_BALANCES_COLUMNS,
+    "project_profitability": PROJECT_PROFITABILITY_COLUMNS,
+    "profit_loss_by_customer": PROFIT_LOSS_COLUMNS,
+    "profit_loss_by_month": PROFIT_LOSS_COLUMNS,
+    "statement_of_cash_flows": BS_SUMMARY_COLUMNS,
+    "budget_overview": BS_SUMMARY_COLUMNS,
+    "budget_vs_actual": BS_SUMMARY_COLUMNS,
+    "sales_by_customer_detail": SALES_BY_CUSTOMER_COLUMNS,
+    "expenses_by_supplier_detail": EXPENSES_BY_SUPPLIER_COLUMNS,
+    "project_profitability_detail": PROJECT_PROFITABILITY_COLUMNS,
+}
+
+REPORT_TITLES: dict[str, str] = {
+    "balance_sheet": "Balance Sheet",
+    "balance_sheet_summary": "Balance Sheet Summary",
+    "balance_sheet_detail": "Balance Sheet Detail",
+    "profit_loss": "Profit and Loss",
+    "profit_loss_by_customer": "Profit and Loss by Customer",
+    "profit_loss_by_month": "Profit and Loss by Month",
+    "general_ledger": "General Ledger",
+    "transaction_list_by_date": "Transaction List by Date",
+    "transaction_detail_by_account": "Transaction Detail by Account",
+    "trial_balance": "Trial Balance",
+    "account_list": "Account List",
+    "account_balances": "Account Balances",
+    "open_invoices": "Open Invoices",
+    "unpaid_bills": "Unpaid Bills",
+    "ar_aging_summary": "Accounts Receivable Aging Summary",
+    "ar_aging_detail": "Accounts Receivable Aging Detail",
+    "ap_aging_summary": "Accounts Payable Aging Summary",
+    "ap_aging_detail": "Accounts Payable Aging Detail",
+    "journal_list": "Journal",
+    "sales_by_customer_summary": "Sales by Customer Summary",
+    "sales_by_customer_detail": "Sales by Customer Detail",
+    "expenses_by_supplier_summary": "Expenses by Supplier Summary",
+    "expenses_by_supplier_detail": "Expenses by Supplier Detail",
+    "statement_of_cash_flows": "Statement of Cash Flows",
+    "budget_overview": "Budget Overview",
+    "budget_vs_actual": "Budget vs Actuals",
+    "vendor_balances": "Vendor Balances",
+    "project_profitability": "Project Profitability",
+    "project_profitability_detail": "Project Profitability Detail",
+}
+
+REPORT_DESCRIPTIONS: dict[str, str] = {
+    "balance_sheet": "Assets, liabilities, and equity as of a selected date.",
+    "balance_sheet_summary": "High-level balance sheet sections and totals.",
+    "balance_sheet_detail": "All balance sheet accounts in a flat list.",
+    "profit_loss": "Income and expenses for a selected period.",
+    "profit_loss_by_customer": "Income and expenses grouped by customer (coming soon).",
+    "profit_loss_by_month": "Income and expenses by month (coming soon).",
+    "general_ledger": "Detailed register and journal activity for a period.",
+    "transaction_list_by_date": "All transactions sorted by date.",
+    "transaction_detail_by_account": "Detailed activity for one account.",
+    "trial_balance": "Debit and credit balances with tie-out validation.",
+    "account_list": "Chart of accounts listing.",
+    "account_balances": "Chart of accounts with balances as of a selected date.",
+    "open_invoices": "Open and partially paid customer invoices.",
+    "unpaid_bills": "Open supplier bills with balances due.",
+    "ar_aging_summary": "Customer receivables by aging bucket.",
+    "ar_aging_detail": "Open invoices with aging buckets.",
+    "ap_aging_summary": "Supplier payables by aging bucket.",
+    "ap_aging_detail": "Open bills with aging buckets.",
+    "journal_list": "Journal entry headers for a period.",
+    "sales_by_customer_summary": "Invoice totals grouped by customer.",
+    "sales_by_customer_detail": "Detailed sales by customer (coming soon).",
+    "expenses_by_supplier_summary": "Bill totals grouped by supplier.",
+    "expenses_by_supplier_detail": "Detailed expenses by supplier (coming soon).",
+    "statement_of_cash_flows": "Cash flow statement (coming soon).",
+    "budget_overview": "Budget summary (coming soon).",
+    "budget_vs_actual": "Budget compared to actuals (coming soon).",
+    "vendor_balances": "Open supplier balances.",
+    "project_profitability": "Project income, costs, and margin.",
+    "project_profitability_detail": "Detailed project profitability (coming soon).",
+}
+
+REPORT_CATEGORIES: dict[str, str] = {
+    "balance_sheet": "business_overview",
+    "balance_sheet_summary": "business_overview",
+    "balance_sheet_detail": "business_overview",
+    "profit_loss": "business_overview",
+    "profit_loss_by_customer": "business_overview",
+    "profit_loss_by_month": "business_overview",
+    "trial_balance": "for_accountant",
+    "general_ledger": "for_accountant",
+    "transaction_list_by_date": "for_accountant",
+    "transaction_detail_by_account": "for_accountant",
+    "journal_list": "for_accountant",
+    "account_list": "for_accountant",
+    "account_balances": "business_overview",
+    "statement_of_cash_flows": "business_overview",
+    "budget_overview": "management",
+    "budget_vs_actual": "management",
+    "open_invoices": "sales",
+    "sales_by_customer_summary": "sales",
+    "sales_by_customer_detail": "sales",
+    "ar_aging_summary": "sales",
+    "ar_aging_detail": "sales",
+    "unpaid_bills": "expenses",
+    "expenses_by_supplier_summary": "expenses",
+    "expenses_by_supplier_detail": "expenses",
+    "ap_aging_summary": "payables",
+    "ap_aging_detail": "payables",
+    "vendor_balances": "payables",
+    "project_profitability": "projects",
+    "project_profitability_detail": "projects",
+}
+
+FEATURED_REPORT_IDS = frozenset(
+    {
+        "balance_sheet",
+        "profit_loss",
+        "general_ledger",
+        "trial_balance",
+        "account_balances",
+        "open_invoices",
+        "unpaid_bills",
+    }
+)
+
+COMING_SOON_REPORT_IDS = frozenset(
+    {
+        "profit_loss_by_customer",
+        "profit_loss_by_month",
+        "statement_of_cash_flows",
+        "budget_overview",
+        "budget_vs_actual",
+        "sales_by_customer_detail",
+        "expenses_by_supplier_detail",
+        "project_profitability_detail",
+    }
+)
+
+RENDER_MODES: dict[str, str] = {
+    "balance_sheet": "hierarchy",
+    "balance_sheet_summary": "table",
+    "balance_sheet_detail": "table",
+    "profit_loss": "hierarchy",
+    "general_ledger": "table",
+    "transaction_list_by_date": "table",
+    "transaction_detail_by_account": "table",
+    "trial_balance": "table",
+    "account_list": "table",
+    "account_balances": "table",
+    "open_invoices": "table",
+    "unpaid_bills": "table",
+    "ar_aging_summary": "table",
+    "ar_aging_detail": "table",
+    "ap_aging_summary": "table",
+    "ap_aging_detail": "table",
+    "journal_list": "table",
+    "sales_by_customer_summary": "table",
+    "expenses_by_supplier_summary": "table",
+    "vendor_balances": "table",
+    "project_profitability": "table",
+}
+
+USES_AS_OF_DATE: dict[str, bool] = {
+    "balance_sheet": True,
+    "balance_sheet_summary": True,
+    "balance_sheet_detail": True,
+    "profit_loss": False,
+    "general_ledger": False,
+    "transaction_list_by_date": False,
+    "transaction_detail_by_account": False,
+    "trial_balance": True,
+    "account_list": False,
+    "account_balances": True,
+    "open_invoices": False,
+    "unpaid_bills": False,
+    "ar_aging_summary": True,
+    "ar_aging_detail": True,
+    "ap_aging_summary": True,
+    "ap_aging_detail": True,
+    "journal_list": False,
+    "sales_by_customer_summary": False,
+    "expenses_by_supplier_summary": False,
+    "vendor_balances": False,
+    "project_profitability": False,
+}
+
+
+def default_column_ids(report_id: str) -> list[str]:
+    """Return column ids marked default_visible for a report."""
+    defs = REPORT_COLUMN_DEFS.get(report_id, [])
+    return [col["id"] for col in defs if col.get("default_visible", True)]
+
+
+def resolve_columns(report_id: str, selected: list[str] | None) -> list[ColumnDef]:
+    """Return column defs, optionally filtered to selected ids in client order."""
+    defs = REPORT_COLUMN_DEFS.get(report_id, [])
+    if not selected:
+        defaults = default_column_ids(report_id)
+        if defaults:
+            selected = defaults
+        else:
+            return list(defs)
+    allowed = {col["id"] for col in defs}
+    ids = [col_id for col_id in selected if col_id in allowed]
+    if not ids:
+        ids = default_column_ids(report_id) or [col["id"] for col in defs]
+    by_id = {col["id"]: col for col in defs}
+    return [by_id[col_id] for col_id in ids]
+
+
+def sortable_column_ids(report_id: str) -> frozenset[str]:
+    """Column ids that may be used for sort_by."""
+    return frozenset(
+        col["id"] for col in REPORT_COLUMN_DEFS.get(report_id, []) if col.get("sortable")
+    )
+
+
+def validate_sort(report_id: str, sort_by: str | None, sort_dir: str | None) -> tuple[str | None, str]:
+    """Validate sort params; return normalized (sort_by, sort_dir)."""
+    allowed = sortable_column_ids(report_id)
+    direction = (sort_dir or "asc").lower()
+    if direction not in ("asc", "desc"):
+        raise ValueError("sort_dir must be asc or desc.")
+    if not sort_by:
+        return None, direction
+    if sort_by not in allowed:
+        raise ValueError(f"sort_by {sort_by!r} is not allowed for this report.")
+    return sort_by, direction

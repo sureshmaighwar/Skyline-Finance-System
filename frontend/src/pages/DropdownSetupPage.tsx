@@ -1,9 +1,9 @@
-import { Link } from "react-router-dom";
 import { useState } from "react";
 
 import { DashboardLayout } from "../components/dashboard-layout";
 import { ExpenseMasterPanel, MasterStatusBadge } from "../components/expenses/ExpenseMasterPanel";
 import { CurrencyManagementPanel } from "../components/accounting/CurrencyManagementPanel";
+import { CustomerMasterPanel } from "../components/customers/CustomerMasterPanel";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import ExpenseTaxRatesPage from "./ExpenseTaxRatesPage";
@@ -143,16 +143,7 @@ export default function DropdownSetupPage() {
             />
           ) : null}
           {tab === "currencies" ? <CurrencyManagementPanel /> : null}
-          {tab === "customers-projects" ? (
-            <div className="space-y-4 p-4">
-              <p className="text-sm text-slate-600">
-                Manage customers and projects from the Projects workspace. Import project master data from QuickBooks Projects Excel exports.
-              </p>
-              <Link to="/dashboard/accounting-team/projects" className="qb-link text-sm font-semibold">
-                Open Projects →
-              </Link>
-            </div>
-          ) : null}
+          {tab === "customers-projects" ? <CustomerMasterPanel /> : null}
         </QbCard>
       </QbPageShell>
     </DashboardLayout>

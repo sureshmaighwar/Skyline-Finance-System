@@ -42,6 +42,8 @@ const InvoiceFormPage = lazy(() => import("./pages/InvoiceFormPage"));
 const ReceivePaymentPage = lazy(() => import("./pages/ReceivePaymentPage"));
 const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
 const ExpenseFormPage = lazy(() => import("./pages/ExpenseFormPage"));
+const ReportsPage = lazy(() => import("./pages/ReportsPage"));
+const ReportViewerPage = lazy(() => import("./pages/ReportViewerPage"));
 
 function RouteFallback() {
   return (
@@ -431,6 +433,26 @@ export default function App() {
           <RequireAuth>
             <RequireRole role="accounting_team">
               <ReceivePaymentPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/reports"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ReportsPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/reports/:reportId"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <ReportViewerPage />
             </RequireRole>
           </RequireAuth>
         }

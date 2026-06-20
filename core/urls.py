@@ -10,6 +10,7 @@ from core import accounting_docs_views
 from core import invoice_views
 from core import admin_security_views
 from core import import_views
+from core.financial_reports import views as financial_report_views
 
 router = DefaultRouter()
 router.register(r"config/currencies", views.CurrencyViewSet, basename="currencies")
@@ -113,6 +114,7 @@ urlpatterns = [
     path("suppliers/<int:supplier_id>/", accounting_docs_views.SupplierDetailView.as_view()),
     path("suppliers/<int:supplier_id>/attachments/", accounting_docs_views.SupplierAttachmentUploadView.as_view()),
     path("suppliers/attachments/<int:attachment_id>/", accounting_docs_views.SupplierAttachmentDeleteView.as_view()),
+    path("customers/dropdown/", accounting_docs_views.CustomerDropdownView.as_view()),
     path("customers/", accounting_docs_views.CustomerListCreateView.as_view()),
     path("customers/<int:customer_id>/", accounting_docs_views.CustomerDetailView.as_view()),
     path("projects/", accounting_docs_views.ProjectListCreateView.as_view()),
@@ -152,4 +154,8 @@ urlpatterns = [
     path("imports/commit/", import_views.ImportCommitView.as_view()),
     path("imports/entities/", import_views.ImportEntitiesView.as_view()),
     path("imports/templates/<str:entity>/", import_views.ImportTemplateView.as_view()),
+    path("financial-reports/catalog/", financial_report_views.FinancialReportCatalogView.as_view()),
+    path("financial-reports/run/", financial_report_views.FinancialReportRunView.as_view()),
+    path("financial-reports/download/", financial_report_views.FinancialReportExportView.as_view()),
+    path("financial-reports/export/", financial_report_views.FinancialReportExportView.as_view()),
 ] + router.urls

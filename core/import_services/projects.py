@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 
 from core.import_services.base import MAX_IMPORT_ROWS, preview_error_rows, preview_slice, summarize_preview_rows
 from core.models import Currency, Customer, CustomerProject
@@ -129,7 +130,7 @@ def _resolve_customer(name: str) -> tuple[Customer | None, list[str]]:
     clean = (name or "").strip()
     if not clean:
         return None, ["Customer name is required."]
-    row = Customer.objects.filter(name__iexact=clean).first()
+    row = Customer.objects.filter(Q(name__iexact=clean) | Q(display_name__iexact=clean)).first()
     if row:
         return row, errors
     currency = Currency.objects.filter(code="EGP", is_active=True).first()
@@ -137,7 +138,12 @@ def _resolve_customer(name: str) -> tuple[Customer | None, list[str]]:
         currency = Currency.objects.filter(is_active=True).order_by("code").first()
     if not currency:
         return None, ["No active currency for new customer."]
-    row = Customer.objects.create(name=clean[:255], currency_id=currency.id, is_active=True)
+    row = Customer.objects.create(
+        name=clean[:255],
+        display_name=clean[:255],
+        currency_id=currency.id,
+        is_active=True,
+    )
     return row, errors
 
 
@@ -170,7 +176,7 @@ def _parse_row(row: dict[str, str], mapping: dict[str, str | None], source_row: 
     return {
         "project_name": project_name,
         "customer_id": customer.id if customer else None,
-        "customer_name": customer.name if customer else customer_name,
+        "customer_name": (customer.display_name or customer.name) if customer else customer_name,
         "external_ref": external_ref,
         "status": status,
         "start_date": start_date.isoformat() if start_date else None,

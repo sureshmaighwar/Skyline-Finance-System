@@ -32,6 +32,7 @@ from core.models import (
     Customer,
     CustomerProject,
     Expense,
+    ExpenseLine,
     ExpenseTaxRate,
     JournalEntry,
     JournalEntryLine,
@@ -283,29 +284,254 @@ def serialize_supplier(row: Supplier, *, include_balance: bool = True) -> dict[s
     return data
 
 
-def serialize_customer(row: Customer) -> dict[str, Any]:
-    projects_qs = getattr(row, "projects", None)
-    if projects_qs is not None and hasattr(projects_qs, "all"):
-        projects = [{"id": p.id, "name": p.name} for p in projects_qs.all() if p.is_active]
-    else:
-        projects = [
-            {
-                "id": p.id,
-                "name": p.name,
-                "external_ref": p.external_ref or "",
-                "status": p.status,
-            }
-            for p in CustomerProject.objects.filter(customer_id=row.id, is_active=True).order_by("name")
-        ]
+def serialize_customer(row: Customer, *, include_projects: bool = True) -> dict[str, Any]:
+    display = (row.display_name or row.name or "").strip()
+    projects: list[dict[str, Any]] = []
+    if include_projects:
+        projects_qs = getattr(row, "projects", None)
+        if projects_qs is not None and hasattr(projects_qs, "all"):
+            projects = [{"id": p.id, "name": p.name} for p in projects_qs.all() if p.is_active]
+        else:
+            projects = [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "external_ref": p.external_ref or "",
+                    "status": p.status,
+                }
+                for p in CustomerProject.objects.filter(customer_id=row.id, is_active=True).order_by("name")
+            ]
     return {
         "id": row.id,
-        "name": row.name,
+        "name": display,
+        "display_name": display,
         "currency_id": row.currency_id,
         "currency_code": row.currency.code if row.currency_id else None,
+        "title": row.title or "",
+        "first_name": row.first_name or "",
+        "middle_name": row.middle_name or "",
+        "last_name": row.last_name or "",
+        "suffix": row.suffix or "",
+        "company_name": row.company_name or "",
+        "email": row.email or "",
+        "phone": row.phone or "",
+        "mobile": row.mobile or "",
+        "fax": row.fax or "",
+        "email_cc": row.email_cc or "",
+        "email_bcc": row.email_bcc or "",
+        "other": row.other or "",
+        "website": row.website or "",
+        "is_sub_customer": row.is_sub_customer,
+        "parent_customer_id": row.parent_customer_id,
+        "billing_address_line_1": row.billing_address_line_1 or "",
+        "billing_address_line_2": row.billing_address_line_2 or "",
+        "billing_city": row.billing_city or "",
+        "billing_province": row.billing_province or "",
+        "billing_postal_code": row.billing_postal_code or "",
+        "billing_country": row.billing_country or "",
+        "shipping_same_as_billing": row.shipping_same_as_billing,
+        "shipping_address_line_1": row.shipping_address_line_1 or "",
+        "shipping_address_line_2": row.shipping_address_line_2 or "",
+        "shipping_city": row.shipping_city or "",
+        "shipping_province": row.shipping_province or "",
+        "shipping_postal_code": row.shipping_postal_code or "",
+        "shipping_country": row.shipping_country or "",
+        "payment_term_id": row.payment_term_id,
+        "primary_payment_method_id": row.primary_payment_method_id,
+        "sales_form_delivery": row.sales_form_delivery or "",
+        "invoice_language": row.invoice_language or "en",
+        "sales_tax_registration": row.sales_tax_registration or "",
+        "opening_balance": str(row.opening_balance) if row.opening_balance is not None else None,
+        "opening_balance_as_of": row.opening_balance_as_of.isoformat() if row.opening_balance_as_of else None,
+        "notes": row.notes or "",
         "is_active": row.is_active,
         "projects": projects,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
+
+
+def _customer_write_fields() -> list[str]:
+    return [
+        "display_name",
+        "currency_id",
+        "title",
+        "first_name",
+        "middle_name",
+        "last_name",
+        "suffix",
+        "company_name",
+        "email",
+        "phone",
+        "mobile",
+        "fax",
+        "email_cc",
+        "email_bcc",
+        "other",
+        "website",
+        "is_sub_customer",
+        "parent_customer_id",
+        "billing_address_line_1",
+        "billing_address_line_2",
+        "billing_city",
+        "billing_province",
+        "billing_postal_code",
+        "billing_country",
+        "shipping_same_as_billing",
+        "shipping_address_line_1",
+        "shipping_address_line_2",
+        "shipping_city",
+        "shipping_province",
+        "shipping_postal_code",
+        "shipping_country",
+        "payment_term_id",
+        "primary_payment_method_id",
+        "sales_form_delivery",
+        "invoice_language",
+        "sales_tax_registration",
+        "opening_balance",
+        "opening_balance_as_of",
+        "notes",
+        "is_active",
+    ]
+
+
+def _apply_customer_payload(row: Customer, payload: dict[str, Any], *, user=None) -> None:
+    if "display_name" in payload and payload["display_name"]:
+        row.display_name = str(payload["display_name"])[:255]
+        row.name = row.display_name
+    elif "name" in payload and payload["name"]:
+        row.name = str(payload["name"])[:255]
+        if not row.display_name:
+            row.display_name = row.name
+    for key in _customer_write_fields():
+        if key in payload and key != "display_name":
+            setattr(row, key, payload[key])
+    if payload.get("shipping_same_as_billing"):
+        row.shipping_address_line_1 = row.billing_address_line_1
+        row.shipping_address_line_2 = row.billing_address_line_2
+        row.shipping_city = row.billing_city
+        row.shipping_province = row.billing_province
+        row.shipping_postal_code = row.billing_postal_code
+        row.shipping_country = row.billing_country
+    if user is not None:
+        row.updated_by = user
+
+
+def list_customers(*, filters: dict[str, Any] | None = None, page: int = 1, limit: int = 50) -> dict[str, Any]:
+    filters = filters or {}
+    qs = Customer.objects.select_related("currency", "payment_term", "primary_payment_method").order_by("display_name")
+    search = (filters.get("search") or filters.get("q") or "").strip()
+    if search:
+        qs = qs.filter(
+            Q(display_name__icontains=search)
+            | Q(name__icontains=search)
+            | Q(company_name__icontains=search)
+            | Q(email__icontains=search)
+            | Q(phone__icontains=search)
+        )
+    if filters.get("is_active") in ("true", "false"):
+        qs = qs.filter(is_active=(filters["is_active"] == "true"))
+    if filters.get("currency_id"):
+        try:
+            qs = qs.filter(currency_id=int(filters["currency_id"]))
+        except (TypeError, ValueError):
+            pass
+    ordering = filters.get("ordering") or "display_name"
+    allowed = {"display_name", "-display_name", "company_name", "-company_name", "email", "-email", "name", "-name"}
+    if ordering in allowed:
+        qs = qs.order_by(ordering, "id")
+    total = qs.count()
+    start = (page - 1) * limit
+    rows = [serialize_customer(row, include_projects=False) for row in qs[start : start + limit]]
+    return {
+        "count": total,
+        "page": page,
+        "limit": limit,
+        "total_pages": max((total + limit - 1) // limit, 1),
+        "results": rows,
+    }
+
+
+def list_customers_legacy(*, search: str = "", is_active: str | None = None) -> list[dict[str, Any]]:
+    """Backward-compatible flat list for callers expecting all rows."""
+    data = list_customers(
+        filters={"search": search, "is_active": is_active},
+        page=1,
+        limit=10000,
+    )
+    return data["results"]
+
+
+def list_customers_dropdown(*, search: str = "", limit: int = 25) -> list[dict[str, Any]]:
+    qs = Customer.objects.select_related("currency").filter(is_active=True).order_by("display_name", "name")
+    if search.strip():
+        term = search.strip()
+        qs = qs.filter(
+            Q(display_name__icontains=term)
+            | Q(name__icontains=term)
+            | Q(company_name__icontains=term)
+        )
+    results: list[dict[str, Any]] = []
+    for row in qs[: max(1, min(limit, 100))]:
+        display = (row.display_name or row.name or "").strip()
+        results.append(
+            {
+                "id": row.id,
+                "display_name": display,
+                "name": display,
+                "company_name": row.company_name or "",
+                "currency_code": row.currency.code if row.currency_id else None,
+                "is_active": row.is_active,
+            }
+        )
+    return results
+
+
+def get_customer(customer_id: int) -> dict[str, Any]:
+    row = Customer.objects.select_related("currency", "payment_term", "primary_payment_method").get(pk=customer_id)
+    return serialize_customer(row)
+
+
+@transaction.atomic
+def create_customer(payload: dict[str, Any], user=None) -> dict[str, Any]:
+    display = (payload.get("display_name") or payload.get("name") or "").strip()
+    if not display:
+        raise ValueError("Customer display name is required.")
+    row = Customer(display_name=display, name=display)
+    _apply_customer_payload(row, payload, user=user)
+    if user is not None:
+        row.created_by = user
+    row.save()
+    return get_customer(row.id)
+
+
+@transaction.atomic
+def update_customer(customer_id: int, payload: dict[str, Any], user=None) -> dict[str, Any]:
+    row = Customer.objects.get(pk=customer_id)
+    _apply_customer_payload(row, payload, user=user)
+    row.save()
+    return get_customer(row.id)
+
+
+def delete_customer(customer_id: int) -> None:
+    row = Customer.objects.filter(pk=customer_id).first()
+    if not row:
+        raise ValueError("Customer not found.")
+    in_use = (
+        CustomerProject.objects.filter(customer_id=customer_id, is_active=True).exists()
+        or JournalEntryLine.objects.filter(customer_id=customer_id).exists()
+        or BillCategoryLine.objects.filter(customer_id=customer_id).exists()
+        or BillItemLine.objects.filter(customer_id=customer_id).exists()
+        or ExpenseLine.objects.filter(customer_id=customer_id).exists()
+        or Bill.objects.filter(customer_id=customer_id).exists()
+    )
+    if in_use:
+        row.is_active = False
+        row.save(update_fields=["is_active", "updated_at"])
+        raise ValueError("Customer is in use and was deactivated instead of deleted.")
+    deleted, _ = Customer.objects.filter(pk=customer_id).delete()
+    if not deleted:
+        raise ValueError("Customer not found.")
 
 
 def serialize_payment_term(row: BillPaymentTerm) -> dict[str, Any]:
@@ -2438,44 +2664,6 @@ def delete_supplier_attachment(attachment_id: int) -> None:
     deleted, _ = SupplierAttachment.objects.filter(pk=attachment_id).delete()
     if not deleted:
         raise ValueError("Attachment not found.")
-
-
-def list_customers(*, search: str = "", is_active: str | None = None) -> list[dict[str, Any]]:
-    qs = Customer.objects.select_related("currency").prefetch_related("projects").order_by("name")
-    if search.strip():
-        qs = qs.filter(name__icontains=search.strip())
-    if is_active in ("true", "false"):
-        qs = qs.filter(is_active=(is_active == "true"))
-    return [serialize_customer(row) for row in qs]
-
-
-@transaction.atomic
-def create_customer(payload: dict[str, Any]) -> dict[str, Any]:
-    row = Customer.objects.create(
-        name=payload["name"][:255],
-        currency_id=payload.get("currency_id") or None,
-        is_active=payload.get("is_active", True),
-    )
-    return serialize_customer(Customer.objects.select_related("currency").get(pk=row.id))
-
-
-@transaction.atomic
-def update_customer(customer_id: int, payload: dict[str, Any]) -> dict[str, Any]:
-    row = Customer.objects.get(pk=customer_id)
-    if "name" in payload:
-        row.name = payload["name"][:255]
-    if "currency_id" in payload:
-        row.currency_id = payload.get("currency_id") or None
-    if "is_active" in payload:
-        row.is_active = payload["is_active"]
-    row.save()
-    return serialize_customer(Customer.objects.select_related("currency").get(pk=row.id))
-
-
-def delete_customer(customer_id: int) -> None:
-    deleted, _ = Customer.objects.filter(pk=customer_id).delete()
-    if not deleted:
-        raise ValueError("Customer not found.")
 
 
 def list_payment_terms(*, search: str = "", is_active: str | None = None) -> list[dict[str, Any]]:
