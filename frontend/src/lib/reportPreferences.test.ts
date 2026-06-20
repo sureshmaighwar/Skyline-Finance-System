@@ -46,7 +46,7 @@ describe("reportPreferences", () => {
 
   it("resolveEffectiveColumns prefers selected columns", () => {
     const catalogItem = {
-      columns: [{ id: "label" }, { id: "balance" }],
+      columns: [{ id: "label", label: "Label" }, { id: "balance", label: "Balance" }],
       default_columns: ["label", "balance"],
     };
     expect(resolveEffectiveColumns(catalogItem, ["label"])).toEqual(["label"]);
@@ -54,7 +54,7 @@ describe("reportPreferences", () => {
 
   it("resolveEffectiveColumns falls back to default_columns", () => {
     const catalogItem = {
-      columns: [{ id: "label" }, { id: "balance" }, { id: "section" }],
+      columns: [{ id: "label", label: "Label" }, { id: "balance", label: "Balance" }, { id: "section", label: "Section" }],
       default_columns: ["label", "balance"],
     };
     expect(resolveEffectiveColumns(catalogItem, [])).toEqual(["label", "balance"]);
@@ -62,7 +62,7 @@ describe("reportPreferences", () => {
 
   it("resolveEffectiveColumns falls back to all catalog columns", () => {
     const catalogItem = {
-      columns: [{ id: "entry_date" }, { id: "debit" }],
+      columns: [{ id: "entry_date", label: "Entry date" }, { id: "debit", label: "Debit" }],
       default_columns: [],
     };
     expect(resolveEffectiveColumns(catalogItem, [])).toEqual(["entry_date", "debit"]);
