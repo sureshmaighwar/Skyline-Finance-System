@@ -9,6 +9,7 @@ import { QbBatchBar } from "../expenses/qb/QbBatchBar";
 import { QbSortableHeader } from "../expenses/qb/QbSortableHeader";
 import { QbSplitButton } from "../expenses/qb/QbShell";
 import { BulkImportModal } from "../import/BulkImportModal";
+import { QbListFooterMeta, sortHintFromOrdering } from "../accounting/qb/QbListFooterMeta";
 import type { ImportEntity } from "../../lib/imports";
 import { Modal, Pagination } from "../ui";
 import {
@@ -36,8 +37,8 @@ export const BANK_ACCOUNT_COLUMNS: { id: BankAccountColumnId; label: string; def
   { id: "name", label: "Name", default: true, sortKey: "name" },
   { id: "account_type", label: "Account Type", default: true, sortKey: "account_type" },
   { id: "currency", label: "Currency", default: true, sortKey: "currency_code" },
-  { id: "quickbooks_balance", label: "QuickBooks balance", default: true, sortKey: "starting_balance" },
-  { id: "bank_balance", label: "Bank balance", default: true, sortKey: "bank_balance" },
+  { id: "quickbooks_balance", label: "QuickBooks Balance", default: true, sortKey: "starting_balance" },
+  { id: "bank_balance", label: "Bank Balance", default: true, sortKey: "bank_balance" },
   { id: "description", label: "Description", default: false },
   { id: "is_active", label: "Status", default: false, sortKey: "is_active" },
 ];
@@ -213,9 +214,6 @@ export function BankAccountsTableShell({
     if (row) setDeleteTarget(row);
   };
 
-  const pageStart = totalCount === 0 ? 0 : (page - 1) * limit + 1;
-  const pageEnd = Math.min(page * limit, totalCount);
-
   const handleExport = async () => {
     try {
       await exportBankAccountsCsv({
@@ -386,6 +384,7 @@ export function BankAccountsTableShell({
                   sortDir={sortDir}
                   onSort={toggleSort}
                   align="right"
+                  title="Reference balance from QuickBooks Account List (static)"
                 />
               ) : null}
               {colVisible("bank_balance") ? (
@@ -396,6 +395,7 @@ export function BankAccountsTableShell({
                   sortDir={sortDir}
                   onSort={toggleSort}
                   align="right"
+                  title="Live balance: QuickBooks reference plus register activity"
                 />
               ) : null}
               {colVisible("description") ? <th className="px-4 py-3 text-left font-semibold">Description</th> : null}
@@ -512,9 +512,13 @@ export function BankAccountsTableShell({
       </div>
 
       <div className="flex flex-col gap-2 border-t border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs text-slate-500">
-          Showing {pageStart}–{pageEnd} of {totalCount}
-        </p>
+        <QbListFooterMeta
+          page={page}
+          limit={limit}
+          totalCount={totalCount}
+          itemLabel="account"
+          sortHint={sortHintFromOrdering(ordering)}
+        />
         <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
       </div>
 

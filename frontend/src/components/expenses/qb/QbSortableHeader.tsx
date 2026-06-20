@@ -7,6 +7,7 @@ type QbSortableHeaderProps = {
   sortDir: "asc" | "desc";
   onSort: (key: string) => void;
   align?: "left" | "right";
+  title?: string;
 };
 
 export function QbSortableHeader({
@@ -16,6 +17,7 @@ export function QbSortableHeader({
   sortDir,
   onSort,
   align = "left",
+  title,
 }: QbSortableHeaderProps) {
   if (!sortKey) {
     return (
@@ -33,6 +35,7 @@ export function QbSortableHeader({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
+        title={title}
         className={`inline-flex items-center gap-1 font-semibold transition ${
           active ? "text-sky-700" : "text-slate-500 hover:text-sky-600"
         } ${align === "right" ? "ml-auto" : ""}`}

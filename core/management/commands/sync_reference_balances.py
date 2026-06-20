@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -11,9 +10,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from core.import_services.base import parse_decimal
-from core.import_services.chart_of_accounts import preview_rows as coa_preview_rows, suggested_mapping as coa_mapping
+from core.import_services.reference_file_io import read_csv_rows, read_xls_rows
 from core.import_services.suppliers import preview_rows as supplier_preview_rows, suggested_mapping as supplier_mapping
 from core.models import BankAccount, Supplier
+from core.reference_balance_services import resolve_supplier_for_qb_name
+from core.import_services.chart_of_accounts import preview_rows as coa_preview_rows, suggested_mapping as coa_mapping
 
 _TWO = Decimal("0.01")
 
@@ -23,33 +24,14 @@ def _quantize(value: Decimal) -> Decimal:
 
 
 def _read_csv_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        reader = csv.DictReader(handle)
-        headers = list(reader.fieldnames or [])
-        rows = [{k: (v or "").strip() for k, v in row.items()} for row in reader]
-    return headers, rows
+    return read_csv_rows(path)
 
 
 def _read_xls_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
     try:
-        import xlrd
-    except ImportError as exc:
-        raise CommandError("xlrd required for .xls files. pip install xlrd") from exc
-
-    book = xlrd.open_workbook(str(path))
-    sheet = book.sheet_by_index(0)
-    if sheet.nrows < 2:
-        return [], []
-    headers = [str(sheet.cell_value(0, col)).strip() for col in range(sheet.ncols)]
-    rows: list[dict[str, str]] = []
-    for row_idx in range(1, sheet.nrows):
-        row: dict[str, str] = {}
-        for col_idx, header in enumerate(headers):
-            if not header:
-                continue
-            row[header] = str(sheet.cell_value(row_idx, col_idx) or "").strip()
-        rows.append(row)
-    return headers, rows
+        return read_xls_rows(path)
+    except RuntimeError as exc:
+        raise CommandError(str(exc)) from exc
 
 
 def sync_supplier_reported_balances(
@@ -76,7 +58,7 @@ def sync_supplier_reported_balances(
         if ref_balance is None:
             skipped += 1
             continue
-        supplier = Supplier.objects.filter(display_name__iexact=display_name).first()
+        supplier = resolve_supplier_for_qb_name(display_name, str(row.get("account_no") or ""))
         if not supplier:
             missing += 1
             continue

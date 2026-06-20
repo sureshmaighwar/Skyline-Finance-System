@@ -9,7 +9,7 @@ from typing import Any
 
 from django.db import transaction
 
-from core.import_services.base import MAX_IMPORT_ROWS, preview_slice, summarize_preview_rows
+from core.import_services.base import MAX_IMPORT_ROWS, preview_error_rows, preview_slice, summarize_preview_rows
 from core.models import Currency, Customer, CustomerProject
 
 ENTITY = "projects"
@@ -195,8 +195,18 @@ def preview_rows(
     options: dict[str, Any],
 ) -> dict[str, Any]:
     parsed = [_parse_row(row, mapping, idx + 2) for idx, row in enumerate(rows)]
-    summary = summarize_preview_rows(parsed)
-    return {"parsed_rows": preview_slice(parsed), **summary}
+    effective_mapping = mapping or suggested_mapping(headers)
+    return {
+        "entity": ENTITY,
+        "system_fields": SYSTEM_FIELDS,
+        "suggested_mapping": suggested_mapping(headers),
+        "column_mapping": effective_mapping,
+        "rows": preview_slice(parsed),
+        "error_rows": preview_error_rows(parsed),
+        "total_rows": len(parsed),
+        "summary": summarize_preview_rows(parsed),
+        "parsed_rows": parsed,
+    }
 
 
 @transaction.atomic

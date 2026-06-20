@@ -5,13 +5,13 @@ from __future__ import annotations
 from decimal import Decimal
 from pathlib import Path
 
-from django.core.management.base import BaseCommand, CommandError
-
 from core.accounting_docs_services import _currency_rates_map, calc_supplier_open_balance, suppliers_dashboard_summary
+from core.console_safe import console_safe, safe_write
 from core.fx_services import amount_to_egp, document_rate_to_egp
 from core.import_services.gl_ap_simulator import simulate_gl_ap_from_files
 from core.import_services.gl_backfill import resolve_gl_csv_paths
 from core.models import Bill, Supplier
+from django.core.management.base import BaseCommand, CommandError
 
 
 def _load_unpaid_xls_summary(path: Path) -> dict[str, Decimal | int]:
@@ -211,7 +211,7 @@ class Command(BaseCommand):
                         line = self.style.WARNING(line)
                     elif native > 0:
                         line = self.style.SUCCESS(line)
-            self.stdout.write(line)
+            safe_write(self.stdout, line + "\n")
             shown += 1
 
         if shown == 0:
@@ -250,7 +250,7 @@ class Command(BaseCommand):
                         )
                     )
                     for msg in simulator_mismatches[:30]:
-                        self.stdout.write(self.style.WARNING(f"  - {msg}"))
+                        safe_write(self.stdout, f"  - {msg}\n", self.style.WARNING)
                 if banner_delta is not None and banner_delta > tolerance:
                     self.stdout.write(
                         self.style.WARNING(
@@ -279,7 +279,7 @@ class Command(BaseCommand):
         if fatal_mismatches:
             self.stdout.write(self.style.ERROR(f"\n{len(fatal_mismatches)} mismatch(es):"))
             for msg in fatal_mismatches[:30]:
-                self.stdout.write(self.style.ERROR(f"  - {msg}"))
+                safe_write(self.stdout, f"  - {console_safe(msg)}\n", self.style.ERROR)
             raise CommandError("GL vs DB AP parity check failed.")
 
         if compare_db:

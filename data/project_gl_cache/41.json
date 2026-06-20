@@ -1,0 +1,48 @@
+{
+  "project_id": 41,
+  "project_ref": "41",
+  "project_name": "client hij",
+  "updated_at": "2026-06-20T02:26:12.186437+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-41-2025-03-02-1018-52000-00",
+      "date": "2025-03-02",
+      "type": "Invoice",
+      "number": "1018",
+      "name": "omrah:client hij",
+      "memo": "",
+      "amount": "52000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-41-2025-03-02-11101-52000-00",
+      "date": "2025-03-02",
+      "type": "Payment",
+      "number": "11101",
+      "name": "omrah:client hij",
+      "memo": "",
+      "amount": "52000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-41-2025-03-02-13100-52000-00",
+      "date": "2025-03-02",
+      "type": "Payment",
+      "number": "13100",
+      "name": "omrah:client hij",
+      "memo": "",
+      "amount": "52000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

@@ -6,7 +6,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from core.accounting_docs_services import (
     _aggregate_bills_by_currency_egp,
@@ -20,7 +20,7 @@ from core.accounting_docs_services import (
 )
 from core.accounting_docs_serializers import BillCategoryLineWriteSerializer
 from core.import_services.gl_transaction_router import _route_target_for_type
-from core.models import Bill
+from core.models import Bill, Currency, Supplier
 from datetime import date, timedelta
 
 
@@ -152,6 +152,39 @@ class SupplierDisplayOpenBalanceTests(SimpleTestCase):
             data = serialize_supplier(supplier)
         self.assertEqual(data["open_balance"], "2500.00")
         self.assertEqual(data["open_balance_source"], "quickbooks_import")
+
+
+class SupplierFuzzyMatchTests(TestCase):
+    def test_normalize_supplier_label_strips_currency_suffix(self) -> None:
+        from core.reference_balance_services import normalize_supplier_label
+
+        self.assertEqual(normalize_supplier_label("Fairmont Nile USD"), "fairmont nile")
+
+    def test_resolve_supplier_matches_normalized_name(self) -> None:
+        from core.reference_balance_services import resolve_supplier_for_qb_name
+
+        currency, _ = Currency.objects.get_or_create(
+            code="TST",
+            defaults={"name": "Test", "conversion_rate_to_egp": "1"},
+        )
+        supplier = Supplier.objects.create(display_name="Parity Vendor Up Scale", currency=currency)
+        matched = resolve_supplier_for_qb_name("Parity Vendor Up Scale USD")
+        self.assertEqual(matched.id, supplier.id)
+
+    def test_resolve_supplier_matches_account_no(self) -> None:
+        from core.reference_balance_services import resolve_supplier_for_qb_name
+
+        currency, _ = Currency.objects.get_or_create(
+            code="TST2",
+            defaults={"name": "Test2", "conversion_rate_to_egp": "1"},
+        )
+        supplier = Supplier.objects.create(
+            display_name="Vendor X",
+            account_no="V-9001",
+            currency=currency,
+        )
+        matched = resolve_supplier_for_qb_name("Unknown Label", account_no="V-9001")
+        self.assertEqual(matched.id, supplier.id)
 
 
 class BillBalanceConversionTests(SimpleTestCase):

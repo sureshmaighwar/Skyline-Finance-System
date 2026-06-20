@@ -5,6 +5,7 @@ import { ChevronDown, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta } from "../components/accounting/qb/QbListFooterMeta";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
@@ -261,7 +262,8 @@ export default function SupplierTransactionsPage() {
                 <div className="flex items-center gap-2">
                   <span className="h-8 w-1 rounded bg-amber-400" aria-hidden />
                   <div>
-                    <p className="text-xs text-slate-500">Open balance</p>
+                    <p className="text-xs text-slate-500">Live open balance</p>
+                    <p className="text-[10px] text-slate-400">From open bills in the system (may differ from supplier list QB reference)</p>
                     <p className="text-lg font-semibold tabular-nums text-slate-900">
                       {formatAccountingMoney(supplier.open_balance, supplier.currency_code)}
                     </p>
@@ -328,12 +330,10 @@ export default function SupplierTransactionsPage() {
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
             footerExtra={
-              !showAll ? (
-                <p className="text-xs text-slate-500">
-                  Showing {rows.length} of {totalCount} transactions
-                </p>
+              showAll ? (
+                <QbListFooterMeta page={1} limit={totalCount} totalCount={totalCount} itemLabel="transaction" />
               ) : (
-                <p className="text-xs text-slate-500">Showing all {totalCount} transactions</p>
+                <QbListFooterMeta page={page} limit={pageLimit} totalCount={totalCount} itemLabel="transaction" />
               )
             }
             toolbar={

@@ -229,7 +229,21 @@ def delete_project(project_id: int) -> None:
 
 
 def _project_transaction_dedup_key(row: dict[str, Any]) -> tuple[str, str, str]:
-    """Cross-source dedup: same date+number+amount merges Invoice GL with register payment."""
+    """Cross-source dedup aligned with GL economic-event keys where applicable."""
+    if str(row.get("source") or "").lower() == "gl":
+        from core.project_gl_index_services import gl_economic_event_key
+
+        return gl_economic_event_key(
+            {
+                "entry_date": row.get("date"),
+                "date": row.get("date"),
+                "num": row.get("number"),
+                "number": row.get("number"),
+                "transaction_type": row.get("type"),
+                "type": row.get("type"),
+                "amount": row.get("amount"),
+            }
+        )
     num = str(row.get("number") or "").strip()
     return (
         str(row.get("date") or "")[:10],

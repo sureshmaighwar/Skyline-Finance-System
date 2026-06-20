@@ -192,3 +192,12 @@ class Command(BaseCommand):
                 f"payments={backfill.get('bill_payments_created', 0)}, "
                 f"skipped={backfill.get('skipped', 0)}"
             )
+        validate_status = report.get("validate")
+        if validate_status == "failed":
+            self.stdout.write(
+                self.style.WARNING(
+                    f"\nRe-import finished but validate failed: {report.get('validate_error', '')}\n"
+                    "Imported GL data was NOT rolled back. Run validate_gl_supplier_ap manually."
+                )
+            )
+            raise CommandError("Re-import completed; validate step failed (data not rolled back).")

@@ -1,0 +1,100 @@
+{
+  "project_id": 42,
+  "project_ref": "42",
+  "project_name": "File ##4661",
+  "updated_at": "2026-06-20T02:26:12.191346+00:00",
+  "count": 7,
+  "rows": [
+    {
+      "id": "gl-42-2025-04-08-198-17200-00",
+      "date": "2025-04-08",
+      "type": "Journal Entry",
+      "number": "198",
+      "name": "File ##4661",
+      "memo": "الملف 4661 من الغردقة للقاهرة",
+      "amount": "17200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-42-2025-12-22-51101-23040-00",
+      "date": "2025-12-22",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Azal Lagoons USD",
+      "memo": "مصاريف ملف 4661 ما يعادل 480 دولار (AZAL LAGOONS )",
+      "amount": "23040.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-42-2025-12-23-51101-22944-00",
+      "date": "2025-12-23",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Le Méridien USD",
+      "memo": "مصاريف ملف 4661 ( لو مارديان ) ما يعادل 478 $",
+      "amount": "22944.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-42-2025-12-25-51101-110400-00",
+      "date": "2025-12-25",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hyatt Regency USD",
+      "memo": "مصاريف ملف 4661 حياة ريجنسي ما يعادل 2300 دولار",
+      "amount": "110400.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-42-2025-12-31-51101-40320-00",
+      "date": "2025-12-31",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Nile Dolphin",
+      "memo": "مصاريف ملف 4661 دولفين كروز ما يعادل 840 دولار",
+      "amount": "40320.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-42-2026-06-01-4329-6750-00",
+      "date": "2026-06-01",
+      "type": "Invoice",
+      "number": "4329",
+      "name": "Cash customer EGP:File ##4661",
+      "memo": "رد باقي عهدة المرشدة شيماء الي ح\\مدام فري  فايل 4661",
+      "amount": "6750.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-42-2026-11-01-51101-28400-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Elgaafary Fly Travel",
+      "memo": "تذاكر طيران الجعفري فايل 4661",
+      "amount": "28400.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

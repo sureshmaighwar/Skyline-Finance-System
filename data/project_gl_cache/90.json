@@ -1,0 +1,48 @@
+{
+  "project_id": 90,
+  "project_ref": "4846",
+  "project_name": "Fill#4846",
+  "updated_at": "2026-06-20T02:26:12.336205+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-90-2025-12-18-51101-223680-00",
+      "date": "2025-12-18",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "مصاريف حجز فندق فيرمونت ملف 4846 ما يعادل 4660 $",
+      "amount": "223680.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-90-2026-05-01-11101-46040-00",
+      "date": "2026-05-01",
+      "type": "Deposit",
+      "number": "11101",
+      "name": "",
+      "memo": "تذاكر مرتجعة الجعفري احمد عبدالله + فايل 4846",
+      "amount": "46040.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-90-2026-05-01-44800-46040-00",
+      "date": "2026-05-01",
+      "type": "Deposit",
+      "number": "44800",
+      "name": "",
+      "memo": "تذاكر مرتجعة الجعفري احمد عبدالله + فايل 4846",
+      "amount": "46040.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

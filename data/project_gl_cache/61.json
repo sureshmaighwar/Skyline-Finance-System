@@ -1,0 +1,35 @@
+{
+  "project_id": 61,
+  "project_ref": "4930",
+  "project_name": "Fill 4930",
+  "updated_at": "2026-06-20T02:26:12.250383+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-61-2026-02-15-21101-20160-00",
+      "date": "2026-02-15",
+      "type": "Bill",
+      "number": "21101",
+      "name": "TiYi Nile Cruise USD",
+      "memo": "Nile cruise ti yi فايل 4930 مايعادل 420دولار",
+      "amount": "20160.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-61-2026-02-15-51101-20160-00",
+      "date": "2026-02-15",
+      "type": "Bill",
+      "number": "51101",
+      "name": "TiYi Nile Cruise USD",
+      "memo": "Nile cruise ti yi فايل 4930 مايعادل 420دولار",
+      "amount": "20160.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

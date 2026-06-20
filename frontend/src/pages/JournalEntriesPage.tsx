@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell, QbSplitButton } from "../components/expenses/qb/QbShell";
@@ -35,6 +36,7 @@ export default function JournalEntriesPage() {
   const [unvoidTarget, setUnvoidTarget] = useState<JournalEntryListRow | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
+  const listLimit = 20;
 
   const listQuery = useQuery({
     queryKey: ["journal-entries", debouncedSearch, dateFrom, dateTo, page, ordering, statusFilter],
@@ -44,7 +46,7 @@ export default function JournalEntriesPage() {
         date_from: dateFrom,
         date_to: dateTo,
         page,
-        limit: 20,
+        limit: listLimit,
         ordering,
         status: statusFilter || undefined,
       }),
@@ -138,6 +140,16 @@ export default function JournalEntriesPage() {
             page={page}
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
+            footerExtra={
+              <QbListFooterMeta
+                page={page}
+                limit={listLimit}
+                totalCount={listQuery.data?.count ?? 0}
+                itemLabel="journal entry"
+                itemLabelPlural="journal entries"
+                sortHint={sortHintFromOrdering(ordering)}
+              />
+            }
             toolbar={
               <>
                 <input

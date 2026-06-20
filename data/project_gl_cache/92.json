@@ -1,0 +1,35 @@
+{
+  "project_id": 92,
+  "project_ref": "4856",
+  "project_name": "Fill#4856",
+  "updated_at": "2026-06-20T02:26:12.344375+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-92-2025-12-24-51101-7200-00",
+      "date": "2025-12-24",
+      "type": "Bill",
+      "number": "51101",
+      "name": "sonista usd $",
+      "memo": "مصاريف ملف 4856 سونستا الاقصر",
+      "amount": "7200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-92-2026-04-01-51101-26880-00",
+      "date": "2026-04-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Nile Dolphin",
+      "memo": "مصاريف ملف 4856 دولفين ما يعادل 560 دولار",
+      "amount": "26880.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

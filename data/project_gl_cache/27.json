@@ -1,0 +1,61 @@
+{
+  "project_id": 27,
+  "project_ref": "27",
+  "project_name": "4471#file",
+  "updated_at": "2026-06-20T02:26:12.163986+00:00",
+  "count": 4,
+  "rows": [
+    {
+      "id": "gl-27-2025-03-15-123-6040-00",
+      "date": "2025-03-15",
+      "type": "Journal Entry",
+      "number": "123",
+      "name": "4471#file",
+      "memo": "حساب تذكرة القاهرة الاقصر",
+      "amount": "6040.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-27-2025-03-29-124-9510-00",
+      "date": "2025-03-29",
+      "type": "Journal Entry",
+      "number": "124",
+      "name": "4471#file",
+      "memo": "ترانسفير + يوميات المرشد عادل",
+      "amount": "9510.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-27-2025-03-29-125-4981-80",
+      "date": "2025-03-29",
+      "type": "Journal Entry",
+      "number": "125",
+      "name": "4471#file",
+      "memo": "م .ايجار سياره الاقصر",
+      "amount": "4981.80",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-27-2025-03-29-126-800-00",
+      "date": "2025-03-29",
+      "type": "Journal Entry",
+      "number": "126",
+      "name": "4471#file",
+      "memo": "م.انتقالات عنتر",
+      "amount": "800.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

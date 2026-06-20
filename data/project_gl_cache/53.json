@@ -1,0 +1,74 @@
+{
+  "project_id": 53,
+  "project_ref": "1457",
+  "project_name": "Fill 1457",
+  "updated_at": "2026-06-20T02:26:12.225100+00:00",
+  "count": 5,
+  "rows": [
+    {
+      "id": "gl-53-2026-01-26-51100-241110-00",
+      "date": "2026-01-26",
+      "type": "Bill",
+      "number": "51100",
+      "name": "Benben Aswan Hotel",
+      "memo": "مصاريف ملف 1457 فندق بن بن اسوان ما يعادل 5130 دولار",
+      "amount": "241110.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-53-2026-01-26-51100-315135-00",
+      "date": "2026-01-26",
+      "type": "Bill",
+      "number": "51100",
+      "name": "Sofitel Aswan USD",
+      "memo": "م\\ ملف 1457 سوفيتيل الاقصر ما يعادل 6705 دولار",
+      "amount": "315135.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-53-2026-01-28-21101-62400-00",
+      "date": "2026-01-28",
+      "type": "Bill",
+      "number": "21101",
+      "name": "InterContinental Hotels",
+      "memo": "حجز فندق الانتركونتينتال فايل 1457 ما يعادل 1300 دولار",
+      "amount": "62400.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-53-2026-01-28-51100-62400-00",
+      "date": "2026-01-28",
+      "type": "Bill",
+      "number": "51100",
+      "name": "InterContinental Hotels",
+      "memo": "حجز فندق الانتركونتينتال فايل 1457 ما يعادل 1300 دولار",
+      "amount": "62400.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-53-2026-11-01-51101-144000-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hyatt Regency USD",
+      "memo": "مصاريف ملف 1457 حياة ريجنسي ما يعادل 3000 دولار",
+      "amount": "144000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

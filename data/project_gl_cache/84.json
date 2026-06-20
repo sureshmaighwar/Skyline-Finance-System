@@ -1,0 +1,35 @@
+{
+  "project_id": 84,
+  "project_ref": "4679",
+  "project_name": "Fill#4679",
+  "updated_at": "2026-06-20T02:26:12.319101+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-84-2025-12-16-51101-102912-00",
+      "date": "2025-12-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hyatt Regency USD",
+      "memo": "مصاريف ملف 4679 حياة ريجنسي",
+      "amount": "102912.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-84-2025-12-16-51101-51600-00",
+      "date": "2025-12-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Oberi Hurghada USD",
+      "memo": "مصاريف ملف 4679 ما يعادل 1057 $  (اوبري الغردقة )",
+      "amount": "51600.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

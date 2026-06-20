@@ -1,0 +1,35 @@
+{
+  "project_id": 83,
+  "project_ref": "4631",
+  "project_name": "Fill#4631",
+  "updated_at": "2026-06-20T02:26:12.315713+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-83-2025-10-15-51104-21000-00",
+      "date": "2025-10-15",
+      "type": "Bill",
+      "number": "51104",
+      "name": "طيران ناساس",
+      "memo": "مصاريف طيران ملف 4631",
+      "amount": "21000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-83-2025-10-20-51101-144480-00",
+      "date": "2025-10-20",
+      "type": "Bill",
+      "number": "51101",
+      "name": "TNC",
+      "memo": "حجز كروزا ملف رقم 4631 ما يعادل 3010 $",
+      "amount": "144480.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

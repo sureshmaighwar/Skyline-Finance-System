@@ -1,0 +1,48 @@
+{
+  "project_id": 82,
+  "project_ref": "4619",
+  "project_name": "Fill#4619",
+  "updated_at": "2026-06-20T02:26:12.311782+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-82-2025-12-14-51101-195840-00",
+      "date": "2025-12-14",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "مصاريف ملف 4619 ما يعادل 4080 دولار ( فيرمونت )",
+      "amount": "195840.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-82-2025-12-16-51101-13440-00",
+      "date": "2025-12-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "مصاريف ملف 4619 ما يعادل 280 دولار (فيرمونت )",
+      "amount": "13440.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-82-2026-01-13-173-56400-00",
+      "date": "2026-01-13",
+      "type": "Bill Payment (Cheque)",
+      "number": "173",
+      "name": "up scale",
+      "memo": "تم تحميل 1200 دولار علي المركب UP SCALE  فايل 4619",
+      "amount": "56400.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

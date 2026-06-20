@@ -1,0 +1,22 @@
+{
+  "project_id": 78,
+  "project_ref": "1548",
+  "project_name": "Fill#1548",
+  "updated_at": "2026-06-20T02:26:12.294358+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-78-2025-11-30-51104-59460-00",
+      "date": "2025-11-30",
+      "type": "Bill",
+      "number": "51104",
+      "name": "طيران ناساس",
+      "memo": "مصاريف طيران ناساس ملف رقم 1548",
+      "amount": "59460.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

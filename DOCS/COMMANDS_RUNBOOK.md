@@ -458,3 +458,15 @@ Short, sequence-based log of commands used on this codebase.
 [228] **Live QB verify**: `sudo bash scripts/live-qb-migration.sh verify` — validate_gl_supplier_ap + Unit 108 transaction count. Guide: `DOCS/guides/LIVE-QB-MIGRATION.md`.
 
 [229] **Supplier master import fix**: GL pipeline `import_suppliers_master` no longer sets `reported_open_balance` when `import_balances=False`; partial reset clears stale reported balances. After full GL: `sync_reference_balances --suppliers-xls ... --confirm` optional for list display parity.
+
+[230] **Phase A hotfixes**: `python manage.py test core.tests.test_import_services.ConsoleSafeTests core.tests.test_import_services.CoaCountGuardTests core.tests.test_import_services.ValidateUnicodeVendorOutputTests -v 2 --keepdb` — ASCII-safe validate, COA guard, pipeline validate wrapper.
+
+[231] **Unified QB CLI**: `python manage.py qb_migration assess --csv-dir QB-Data` | `qb_migration master --confirm` | `gl --confirm` | `repair-banner --confirm` | `post-steps --confirm` | `verify`.
+
+[232] **Live banner repair** (GL already 13/13): `export QB_DATA_DIR=/var/www/stayline/skyline-finance/DATA DB_NAME=skyline_booking` → `sudo bash scripts/live-qb-migration.sh repair --confirm` → `verify`.
+
+[233] **GL checkpoint resume**: interrupted GL re-run skips files recorded in `data/import_checkpoints/gl_*.json` (per-file resume in `import_gl_files`).
+
+[235] **Post-import parity (no GL re-import)**: `diagnose_project_transactions --project-ref 108` | `validate_supplier_list_balances --suppliers-xls "$DATA/Suppliers.xls"` | `validate_coa_reference_balances --coa-csv "$DATA/SkyLine Tours_Account List.csv"` → `sync_reference_balances --suppliers-xls ... --coa-csv ... --confirm` → `validate_gl_supplier_ap --compare-db --egp-banner`. Tests: `python manage.py test core.tests.test_accounting_docs core.tests.test_coa_reference_balance core.tests.test_project_services core.tests.test_project_backfill_performance -v 2 --keepdb`.
+
+[236] **VPS post-deploy parity sync** (code deploy only): `export DATA=/var/www/stayline/skyline-finance/DATA DB_NAME=skyline_booking` → `python manage.py sync_reference_balances --suppliers-xls "$DATA/Suppliers.xls" --coa-csv "$DATA/SkyLine Tours_Account List.csv" --confirm` → `validate_gl_supplier_ap --compare-db --egp-banner --csv-dir "$DATA/General Ledger" --unpaid-xls "$DATA/Unpaid Bills.xls"` → `diagnose_project_transactions --project-ref 108`.

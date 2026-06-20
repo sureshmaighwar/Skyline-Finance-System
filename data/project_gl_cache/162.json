@@ -1,0 +1,22 @@
+{
+  "project_id": 162,
+  "project_ref": "162",
+  "project_name": "Yasmin",
+  "updated_at": "2026-06-20T02:26:12.994642+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-162-2025-05-19-1020-0-00",
+      "date": "2025-05-19",
+      "type": "Invoice",
+      "number": "1020",
+      "name": "Cash customer EGP:Yasmin",
+      "memo": "",
+      "amount": "0.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

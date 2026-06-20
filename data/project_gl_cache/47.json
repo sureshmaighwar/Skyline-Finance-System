@@ -1,0 +1,22 @@
+{
+  "project_id": 47,
+  "project_ref": "47",
+  "project_name": "file# 4742",
+  "updated_at": "2026-06-20T02:26:12.207941+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-47-2025-10-14-51101-76800-00",
+      "date": "2025-10-14",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "مصاريف فندق فيرمونت ملف رقم 4742",
+      "amount": "76800.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

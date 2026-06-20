@@ -1,0 +1,61 @@
+{
+  "project_id": 64,
+  "project_ref": "4946",
+  "project_name": "Fill 4946",
+  "updated_at": "2026-06-20T02:26:12.258420+00:00",
+  "count": 4,
+  "rows": [
+    {
+      "id": "gl-64-2026-02-16-21101-43200-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Mövenpick Royal Lotus Nile Cruise USD",
+      "memo": "مصاريف حجز موفنبيك لوتس كروز فايل 4946 مايعادل 900 دولار",
+      "amount": "43200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-64-2026-02-16-21101-60480-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Hilton Luxor usd",
+      "memo": "مصاريف حجز هيلتون الاقصر فايل 4946 مايعادل 1260 دولار",
+      "amount": "60480.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-64-2026-02-16-51101-43200-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Mövenpick Royal Lotus Nile Cruise USD",
+      "memo": "مصاريف حجز موفنبيك لوتس كروز فايل 4946 مايعادل 900 دولار",
+      "amount": "43200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-64-2026-02-16-51101-60480-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hilton Luxor usd",
+      "memo": "مصاريف حجز هيلتون الاقصر فايل 4946 مايعادل 1260 دولار",
+      "amount": "60480.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

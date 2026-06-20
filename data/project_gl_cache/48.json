@@ -1,0 +1,22 @@
+{
+  "project_id": 48,
+  "project_ref": "48",
+  "project_name": "File#1483",
+  "updated_at": "2026-06-20T02:26:12.212022+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-48-2026-12-01-4456-1280-00",
+      "date": "2026-12-01",
+      "type": "Invoice",
+      "number": "4456",
+      "name": "Cash customer EGP:File#1483",
+      "memo": "رد م حيدر المرشد فايل 1483",
+      "amount": "1280.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

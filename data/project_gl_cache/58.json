@@ -1,0 +1,87 @@
+{
+  "project_id": 58,
+  "project_ref": "4900",
+  "project_name": "Fill 4900",
+  "updated_at": "2026-06-20T02:26:12.242112+00:00",
+  "count": 6,
+  "rows": [
+    {
+      "id": "gl-58-2026-03-18-21101-26880-00",
+      "date": "2026-03-18",
+      "type": "Bill",
+      "number": "21101",
+      "name": "FOUR SEASOIN USD",
+      "memo": "م حجز فندق فور سيزون فايل 4900 ليلة من 20\\3 : 21\\3 مايعادل 560 دولار",
+      "amount": "26880.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-58-2026-03-18-51101-26880-00",
+      "date": "2026-03-18",
+      "type": "Bill",
+      "number": "51101",
+      "name": "FOUR SEASOIN USD",
+      "memo": "م حجز فندق فور سيزون فايل 4900 ليلة من 20\\3 : 21\\3 مايعادل 560 دولار",
+      "amount": "26880.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-58-2026-08-03-21101-107520-00",
+      "date": "2026-08-03",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Fairmont Nile",
+      "memo": "م حجز فندق فيرمونت فايل 4900 مايعادل 2240 دولار",
+      "amount": "107520.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-58-2026-08-03-21101-76800-00",
+      "date": "2026-08-03",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Ciela Nile Cruise",
+      "memo": "م حجز كروز سيلا فايل 4900 مايعادل 1600 دولار",
+      "amount": "76800.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-58-2026-08-03-51101-107520-00",
+      "date": "2026-08-03",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "م حجز فندق فيرمونت فايل 4900 مايعادل 2240 دولار",
+      "amount": "107520.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-58-2026-08-03-51101-76800-00",
+      "date": "2026-08-03",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Ciela Nile Cruise",
+      "memo": "م حجز كروز سيلا فايل 4900 مايعادل 1600 دولار",
+      "amount": "76800.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

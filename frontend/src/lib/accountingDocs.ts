@@ -86,6 +86,7 @@ export type SupplierListRow = {
   email: string;
   phone: string;
   open_balance: string;
+  open_balance_source?: "quickbooks_import" | "open_bills";
   is_active: boolean;
 };
 

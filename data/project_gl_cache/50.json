@@ -1,0 +1,48 @@
+{
+  "project_id": 50,
+  "project_ref": "50",
+  "project_name": "File#4590",
+  "updated_at": "2026-06-20T02:26:12.216081+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-50-2025-02-10-51100-19200-00",
+      "date": "2025-02-10",
+      "type": "Bill",
+      "number": "51100",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف ملف رقم 4590",
+      "amount": "19200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-50-2025-02-10-51101-42240-00",
+      "date": "2025-02-10",
+      "type": "Bill",
+      "number": "51101",
+      "name": "ROYAL SIGNATURE USD",
+      "memo": "مصاريف حجز رويال سجنتشر ملف 4590",
+      "amount": "42240.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-50-2025-05-10-51100-17280-00",
+      "date": "2025-05-10",
+      "type": "Bill",
+      "number": "51100",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف ملف رقم 4590",
+      "amount": "17280.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

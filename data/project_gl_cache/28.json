@@ -1,0 +1,35 @@
+{
+  "project_id": 28,
+  "project_ref": "4551",
+  "project_name": "4551",
+  "updated_at": "2026-06-20T02:26:12.169604+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-28-2025-02-10-51100-11753-40",
+      "date": "2025-02-10",
+      "type": "Bill",
+      "number": "51100",
+      "name": "الحاج ناصر",
+      "memo": "مصاريف ملف 4551",
+      "amount": "11753.40",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-28-2025-02-10-51100-4736-70",
+      "date": "2025-02-10",
+      "type": "Bill",
+      "number": "51100",
+      "name": "عبدالرحمن",
+      "memo": "مصاريف ملف 4551",
+      "amount": "4736.70",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

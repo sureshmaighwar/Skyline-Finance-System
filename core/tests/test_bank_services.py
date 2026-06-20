@@ -48,6 +48,45 @@ class RegisterSearchFilterTests(TestCase):
         self.assertTrue(_register_row_matches_search(row, "unit"))
         self.assertFalse(_register_row_matches_search(row, "missing"))
 
+    def test_build_register_search_bypasses_date_filter(self) -> None:
+        from datetime import date
+        from decimal import Decimal
+
+        from core.bank_constants import SIDE_DEBIT
+        from core.bank_services import build_account_register
+        from core.models import BankAccount, BankRegisterEntry, BankTransactionType, Currency
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        account = BankAccount.objects.create(
+            code=f"SRCH{date.today().strftime('%Y%m%d%H%M%S')}",
+            name="Search Test Bank",
+            account_type="bank",
+            currency=currency,
+            starting_balance=Decimal("0"),
+        )
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="Payment")
+        old_date = date(2019, 1, 15)
+        BankRegisterEntry.objects.create(
+            bank_account=account,
+            entry_date=old_date,
+            transaction_type=tx_type,
+            entry_name="Old Unit 108 payment",
+            memo="Unit 108 legacy",
+            side=SIDE_DEBIT,
+            amount=Decimal("50.00"),
+            source_type=BankRegisterEntry.SOURCE_MANUAL,
+        )
+        filtered = build_account_register(
+            account,
+            filters={"search": "Unit 108", "date_from": "2025-01-01", "date_to": "2025-12-31"},
+            page=1,
+            limit=50,
+        )
+        self.assertGreaterEqual(filtered["count"], 1)
+
 
 class DefaultSideForKindTests(SimpleTestCase):
     def test_expense_is_credit(self):

@@ -1,0 +1,22 @@
+{
+  "project_id": 91,
+  "project_ref": "4850",
+  "project_name": "Fill#4850",
+  "updated_at": "2026-06-20T02:26:12.340156+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-91-2025-12-15-51101-63360-00",
+      "date": "2025-12-15",
+      "type": "Bill",
+      "number": "51101",
+      "name": "ROYAL SIGNATURE USD",
+      "memo": "مصاريف ملف 4850 رويال سجنتشر",
+      "amount": "63360.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "project_id": 89,
+  "project_ref": "4844",
+  "project_name": "Fill#4844",
+  "updated_at": "2026-06-20T02:26:12.332184+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-89-2025-10-26-51101-72960-00",
+      "date": "2025-10-26",
+      "type": "Bill",
+      "number": "51101",
+      "name": "TNC Cruise",
+      "memo": "تحت حساب حجز كروز فنادق tnc",
+      "amount": "72960.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

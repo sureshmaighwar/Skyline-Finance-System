@@ -1,0 +1,61 @@
+{
+  "project_id": 25,
+  "project_ref": "25",
+  "project_name": "4452##FILE",
+  "updated_at": "2026-06-20T02:26:12.154963+00:00",
+  "count": 4,
+  "rows": [
+    {
+      "id": "gl-25-2025-08-17-51101-198000-00",
+      "date": "2025-08-17",
+      "type": "Bill",
+      "number": "51101",
+      "name": "HISTORIA",
+      "memo": "م . حجز ملف 4452 كروز هيستوريا",
+      "amount": "198000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-25-2025-09-29-51100-95040-00",
+      "date": "2025-09-29",
+      "type": "Bill",
+      "number": "51100",
+      "name": "HISTORIA",
+      "memo": "مصاريف ملف 4452 للفترة من 24\\10 : 27\\10",
+      "amount": "95040.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-25-2025-10-16-51101-222720-00",
+      "date": "2025-10-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "مصاريف حجز فندق فيرمونت ملف 4452",
+      "amount": "222720.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-25-2025-10-16-51101-33120-00",
+      "date": "2025-10-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Mövenpick Aswan",
+      "memo": "مصاريف حجز فندق موفينبك اسوان ملف 4452",
+      "amount": "33120.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

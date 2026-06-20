@@ -12,6 +12,12 @@ from django.db import transaction
 from core.import_services.account_history import commit_rows, preview_rows, suggested_mapping
 from core.import_services.base import load_tabular_rows
 from core.import_services.gl_backfill import backfill_gl_ap_documents, resolve_gl_csv_paths
+from core.import_services.migration_checkpoint import (
+    clear_checkpoint,
+    default_gl_pipeline_id,
+    get_completed_files,
+    mark_file_complete,
+)
 from core.models import (
     BankAccount,
     BankRegisterEntry,
@@ -91,6 +97,10 @@ def import_chart_of_accounts(csv_dir: Path, user, *, progress: ProgressFn = None
     ]
     result = coa_module.commit_rows(parsed, options, user)
     result["source_file"] = path.name
+    guard = coa_module.verify_coa_count_guard()
+    result["coa_guard"] = guard
+    if guard.get("exceeded"):
+        result["coa_guard_warning"] = guard.get("warning")
     return result
 
 
@@ -196,11 +206,16 @@ def import_gl_files(
     *,
     progress: ProgressFn = None,
     max_files: int | None = None,
+    resume: bool = True,
+    checkpoint_id: str | None = None,
 ) -> dict[str, Any]:
     """Import all resolved GL CSV files in chronological order (one pass each)."""
     paths = resolve_gl_csv_paths(csv_dir)
     if max_files is not None and max_files > 0:
         paths = paths[:max_files]
+
+    pipeline_id = checkpoint_id or default_gl_pipeline_id(csv_dir)
+    completed = get_completed_files(pipeline_id) if resume else set()
 
     totals: dict[str, Any] = {
         "files_processed": 0,
@@ -213,9 +228,16 @@ def import_gl_files(
         "bills_created": 0,
         "bill_payments_created": 0,
         "journals_created": 0,
+        "checkpoint_id": pipeline_id,
+        "skipped_checkpoint_files": [],
     }
 
     for index, csv_path in enumerate(paths, start=1):
+        if resume and csv_path.name in completed:
+            totals["skipped_checkpoint_files"].append(csv_path.name)
+            if progress:
+                progress(f"  [{index}/{len(paths)}] Skipping {csv_path.name} (checkpoint)...")
+            continue
         if progress:
             progress(f"  [{index}/{len(paths)}] Importing {csv_path.name}...")
         file_bytes = csv_path.read_bytes()
@@ -241,9 +263,13 @@ def import_gl_files(
                 "journals_created",
             ):
                 totals[doc_key] += int(result.get(doc_key) or 0)
+            mark_file_complete(pipeline_id, csv_path.name)
         finally:
             del file_bytes
             gc.collect()
+
+    if resume and totals["files_processed"] and len(completed) + totals["files_processed"] >= len(paths):
+        clear_checkpoint(pipeline_id)
 
     return totals
 
@@ -309,6 +335,9 @@ def run_gl_reimport_pipeline(
     if not skip_coa:
         step_msg("Importing Chart of Accounts (Account List.csv)...")
         report["coa_import"] = import_chart_of_accounts(csv_dir, user, progress=progress)
+        coa_guard = (report.get("coa_import") or {}).get("coa_guard") if isinstance(report.get("coa_import"), dict) else None
+        if coa_guard and coa_guard.get("exceeded") and progress:
+            progress(f"  WARN: {coa_guard.get('warning')}")
     else:
         report["coa_import"] = "skipped"
 
@@ -361,8 +390,19 @@ def run_gl_reimport_pipeline(
         ]
         if unpaid_xls and unpaid_xls.is_file():
             validate_args.append(f"--unpaid-xls={unpaid_xls}")
-        call_command(*validate_args)
-        report["validate"] = "done"
+        try:
+            call_command(*validate_args)
+            report["validate"] = "done"
+        except Exception as exc:
+            from core.console_safe import console_safe
+
+            report["validate"] = "failed"
+            report["validate_error"] = console_safe(str(exc))
+            if progress:
+                progress(
+                    f"  WARN: validate step failed (import data NOT rolled back): "
+                    f"{report['validate_error']}"
+                )
     else:
         report["validate"] = "skipped"
 

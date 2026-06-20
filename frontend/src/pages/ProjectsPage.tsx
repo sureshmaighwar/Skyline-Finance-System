@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
@@ -46,13 +47,15 @@ export default function ProjectsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ProjectListRow | null>(null);
   const debouncedSearch = useDebouncedValue(search, 350);
 
+  const listLimit = 50;
+
   const listQuery = useQuery({
     queryKey: ["projects", debouncedSearch, page, ordering, statusFilter],
     queryFn: () =>
       fetchProjects({
         search: debouncedSearch,
         page,
-        limit: 50,
+        limit: listLimit,
         ordering,
         status: statusFilter || undefined,
         is_active: "true",
@@ -179,9 +182,13 @@ export default function ProjectsPage() {
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
             footerExtra={
-              <span className="text-sm text-slate-600">
-                {totalCount} project{totalCount === 1 ? "" : "s"} total
-              </span>
+              <QbListFooterMeta
+                page={page}
+                limit={listLimit}
+                totalCount={listQuery.data?.count ?? 0}
+                itemLabel="project"
+                sortHint={sortHintFromOrdering(ordering)}
+              />
             }
             toolbar={
               <input

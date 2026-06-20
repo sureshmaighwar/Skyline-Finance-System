@@ -1,0 +1,22 @@
+{
+  "project_id": 40,
+  "project_ref": "9048",
+  "project_name": "9048",
+  "updated_at": "2026-06-20T02:26:12.181963+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-40-2025-12-01-1017-2500-00",
+      "date": "2025-12-01",
+      "type": "Invoice",
+      "number": "1017",
+      "name": "Cash customer EGP:9048",
+      "memo": "",
+      "amount": "2500.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "project_id": 73,
+  "project_ref": "73",
+  "project_name": "fill##4666",
+  "updated_at": "2026-06-20T02:26:12.286039+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-73-2025-02-10-51100-12551-40",
+      "date": "2025-02-10",
+      "type": "Bill",
+      "number": "51100",
+      "name": "الحاج ناصر",
+      "memo": "مصاريف ملف 4666",
+      "amount": "12551.40",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-73-2025-08-27-51101-19500-00",
+      "date": "2025-08-27",
+      "type": "Bill",
+      "number": "51101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف حجز غرف جراند نايل",
+      "amount": "19500.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-73-2025-08-27-51104-30300-00",
+      "date": "2025-08-27",
+      "type": "Bill",
+      "number": "51104",
+      "name": "ndc egp",
+      "memo": "حجز تذاكر طيران  فايل 4666",
+      "amount": "30300.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

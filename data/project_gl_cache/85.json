@@ -1,0 +1,48 @@
+{
+  "project_id": 85,
+  "project_ref": "4705",
+  "project_name": "Fill#4705",
+  "updated_at": "2026-06-20T02:26:12.323333+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-85-2025-12-14-51101-204480-00",
+      "date": "2025-12-14",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "مصاريف ملف 4705 ما يعادل 4260 دولار ( فيرمونت )",
+      "amount": "204480.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-85-2025-12-16-51101-43200-00",
+      "date": "2025-12-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Fairmont Nile",
+      "memo": "مصاريف ملف 4705 ما يعادل 900 $ ( فيرمونت )",
+      "amount": "43200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-85-2025-12-17-51101-39840-00",
+      "date": "2025-12-17",
+      "type": "Bill",
+      "number": "51101",
+      "name": "FOUR SEASOIN USD",
+      "memo": "مصاريف حجز فندق فورسيزون ملف 4705",
+      "amount": "39840.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

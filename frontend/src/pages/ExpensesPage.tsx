@@ -31,6 +31,7 @@ import {
 } from "../components/expenses/qb/QbShell";
 import { Button, Modal } from "../components/ui";
 import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { useListSearchFilters } from "../lib/useListSearchFilters";
 import "../styles/quickbooks-expenses.css";
 
@@ -141,6 +142,8 @@ export default function ExpensesPage() {
     [roomsQuery.data],
   );
 
+  const listLimit = 20;
+
   const listQuery = useQuery({
     queryKey: ["expenses", debouncedSearch, dateFrom, dateTo, page, ordering, advanced],
     queryFn: () =>
@@ -149,7 +152,7 @@ export default function ExpensesPage() {
         date_from: dateFrom,
         date_to: dateTo,
         page,
-        limit: 20,
+        limit: listLimit,
         ordering,
         payee_room_id: advanced.payee_room_id || undefined,
         category_id: advanced.category_id || undefined,
@@ -410,9 +413,13 @@ export default function ExpensesPage() {
           </div>
 
           <div className="qb-no-print flex items-center justify-between border-t px-4 py-3 text-sm text-slate-600">
-            <span>
-              Page {listQuery.data?.page ?? 1} of {listQuery.data?.total_pages ?? 1} · {listQuery.data?.count ?? 0} total
-            </span>
+            <QbListFooterMeta
+              page={page}
+              limit={listLimit}
+              totalCount={listQuery.data?.count ?? 0}
+              itemLabel="expense"
+              sortHint={sortHintFromOrdering(ordering)}
+            />
             <div className="flex gap-2">
               <button type="button" disabled={page <= 1} className="rounded border px-3 py-1 disabled:opacity-40" onClick={() => setPage((p) => p - 1)}>
                 Prev

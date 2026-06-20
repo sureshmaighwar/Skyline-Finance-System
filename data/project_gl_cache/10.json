@@ -1,0 +1,74 @@
+{
+  "project_id": 10,
+  "project_ref": "10",
+  "project_name": "1485#FILE",
+  "updated_at": "2026-06-20T02:26:12.131897+00:00",
+  "count": 5,
+  "rows": [
+    {
+      "id": "gl-10-2025-05-27-1111-109500-00",
+      "date": "2025-05-27",
+      "type": "Invoice",
+      "number": "1111",
+      "name": "Cash customer EGP:1485#FILE",
+      "memo": "",
+      "amount": "109500.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-10-2025-05-27-11201-109500-00",
+      "date": "2025-05-27",
+      "type": "Payment",
+      "number": "11201",
+      "name": "Cash customer EGP:1485#FILE",
+      "memo": "",
+      "amount": "109500.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-10-2025-05-27-13100-109500-00",
+      "date": "2025-05-27",
+      "type": "Payment",
+      "number": "13100",
+      "name": "Cash customer EGP:1485#FILE",
+      "memo": "",
+      "amount": "109500.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-10-2025-07-21-1113-99000-00",
+      "date": "2025-07-21",
+      "type": "Credit Note",
+      "number": "1113",
+      "name": "Cash customer EGP:1485#FILE",
+      "memo": "",
+      "amount": "99000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-10-2025-07-21-13100-x",
+      "date": "2025-07-21",
+      "type": "Payment",
+      "number": "13100",
+      "name": "Cash customer EGP:1485#FILE",
+      "memo": "",
+      "amount": "",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterator
@@ -16,7 +17,12 @@ from core.import_services.account_history import (
     _resolve_amount_and_side,
     suggested_mapping,
 )
-from core.import_services.account_resolve import resolve_bank_account, resolve_split_account
+from core.import_services.account_resolve import (
+    clear_bank_account_cache,
+    prefetch_bank_accounts,
+    resolve_bank_account,
+    resolve_split_account,
+)
 from core.import_services.base import load_tabular_rows, parse_decimal, row_value
 from core.import_services.gl_backfill import resolve_gl_csv_paths
 from core.import_services.gl_transaction_router import find_gl_import_match, prefetch_gl_import_state
@@ -29,6 +35,41 @@ _REGISTER_SOURCE_TO_DOC = {
     BankRegisterEntry.SOURCE_EXPENSE: "expense",
     BankRegisterEntry.SOURCE_JOURNAL: "journal_entry",
 }
+
+# In-memory register index for bulk GL scans (see prefetch_register_lookup).
+_RegisterLookupKey = tuple[int, Any, str, Decimal]
+_register_lookup: dict[_RegisterLookupKey, list[BankRegisterEntry]] | None = None
+_register_loose_lookup: dict[tuple[int, Any, Decimal], list[BankRegisterEntry]] | None = None
+
+
+def clear_register_lookup() -> None:
+    """Clear prefetched register lookups (e.g. after tests)."""
+    global _register_lookup, _register_loose_lookup
+    _register_lookup = None
+    _register_loose_lookup = None
+
+
+def prefetch_register_lookup() -> int:
+    """Build in-memory index of register rows for fast GL row matching."""
+    global _register_lookup, _register_loose_lookup
+    exact: dict[_RegisterLookupKey, list[BankRegisterEntry]] = defaultdict(list)
+    loose: dict[tuple[int, Any, Decimal], list[BankRegisterEntry]] = defaultdict(list)
+    for entry in BankRegisterEntry.objects.all().order_by("id"):
+        amount = entry.amount.quantize(_TWO) if entry.amount is not None else None
+        if amount is None:
+            continue
+        exact[(int(entry.bank_account_id), entry.entry_date, entry.side, amount)].append(entry)
+        loose[(int(entry.bank_account_id), entry.entry_date, amount)].append(entry)
+    _register_lookup = dict(exact)
+    _register_loose_lookup = dict(loose)
+    return len(_register_lookup)
+
+
+def prefetch_gl_scan_state() -> tuple[int, int]:
+    """Prefetch bank accounts and register rows for bulk GL CSV processing."""
+    account_count = prefetch_bank_accounts()
+    register_count = prefetch_register_lookup()
+    return account_count, register_count
 
 
 def _row_quick_text(row: dict[str, Any]) -> str:
@@ -62,6 +103,7 @@ def _iter_gl_route_rows(csv_path: Path) -> Iterator[dict[str, Any]]:
     rows = _expand_section_rows(rows, headers)
     effective_mapping = _build_effective_mapping(headers, rows, suggested_mapping(headers))
     account_cache: dict[str, Any] = {}
+    split_cache: dict[str, tuple[Any, str | None]] = {}
 
     def get_account(label: str):
         key = (label or "").strip()
@@ -70,6 +112,14 @@ def _iter_gl_route_rows(csv_path: Path) -> Iterator[dict[str, Any]]:
         if key not in account_cache:
             account_cache[key] = resolve_bank_account(key)
         return account_cache[key]
+
+    def get_split_account(label: str) -> tuple[Any, str | None]:
+        key = (label or "").strip()
+        if not key:
+            return None, None
+        if key not in split_cache:
+            split_cache[key] = resolve_split_account(key)
+        return split_cache[key]
 
     for row in rows:
         section = row_value(row, effective_mapping, "section_account") or row.get("__section_account__", "")
@@ -105,7 +155,7 @@ def _iter_gl_route_rows(csv_path: Path) -> Iterator[dict[str, Any]]:
 
         entry_date = _parse_date(entry_date_raw)
         bank_account = get_account(section)
-        split_account, _ = resolve_split_account(split_raw) if split_raw else (None, None)
+        split_account, _ = get_split_account(split_raw) if split_raw else (None, None)
 
         yield {
             "transaction_type": tx_type_name,
@@ -144,6 +194,23 @@ def _register_candidates_for_side(
     amount: Decimal,
     side: str,
 ) -> list[BankRegisterEntry]:
+    if _register_lookup is not None:
+        exact = _register_lookup.get((bank_account_id, entry_date, side, amount), [])
+        if exact:
+            return list(exact)
+        low = amount - _TWO
+        high = amount + _TWO
+        tolerance: list[BankRegisterEntry] = []
+        for key, candidates in _register_lookup.items():
+            if (
+                key[0] == bank_account_id
+                and key[1] == entry_date
+                and key[2] == side
+                and low <= key[3] <= high
+            ):
+                tolerance.extend(candidates)
+        return tolerance
+
     exact = list(
         BankRegisterEntry.objects.filter(
             bank_account_id=bank_account_id,
@@ -208,13 +275,16 @@ def _find_register_for_gl_row(route_row: dict[str, Any]) -> BankRegisterEntry | 
 
     memo_hint = str(route_row.get("memo") or route_row.get("entry_name") or "").strip().lower()
     if memo_hint:
-        loose = list(
-            BankRegisterEntry.objects.filter(
-                bank_account_id=int(bank_account_id),
-                entry_date=entry_date,
-                amount=amount,
-            ).order_by("id")
-        )
+        if _register_loose_lookup is not None:
+            loose = list(_register_loose_lookup.get((int(bank_account_id), entry_date, amount), []))
+        else:
+            loose = list(
+                BankRegisterEntry.objects.filter(
+                    bank_account_id=int(bank_account_id),
+                    entry_date=entry_date,
+                    amount=amount,
+                ).order_by("id")
+            )
         picked = _pick_register_candidate(loose, route_row)
         if picked:
             return picked
@@ -391,12 +461,14 @@ def backfill_project_links_from_gl(
     project_ref: str = "",
     dry_run: bool = True,
     progress=None,
+    skip_gl_index: bool = False,
 ) -> dict[str, Any]:
     """Scan GL CSVs and link project_id / register project tags from Customer/Memo/Name columns."""
     csv_paths = resolve_gl_csv_paths(csv_dir)
     if not csv_paths:
         return {"error": f"No GL CSV files found in {csv_dir}", "updated_lines": 0}
 
+    prefetch_gl_scan_state()
     known_keys, doc_index = prefetch_gl_import_state()
     project_filter = project_ref.strip().lower()
     projects_touched: set[int] = set()
@@ -452,24 +524,22 @@ def backfill_project_links_from_gl(
     stats["conflicts"] = stats["conflicts"][:25]
     stats["dry_run"] = dry_run
 
-    if not dry_run:
-        from core.project_gl_index_services import rebuild_project_gl_caches
+    if not skip_gl_index and (projects_touched or project_ref or not dry_run):
+        from core.project_gl_index_services import rebuild_project_gl_caches_single_pass
 
-        index_stats = rebuild_project_gl_caches(
+        index_stats = rebuild_project_gl_caches_single_pass(
             csv_dir,
             project_ref=project_ref,
-            project_ids=sorted(projects_touched),
-            dry_run=False,
+            project_ids=sorted(projects_touched) if projects_touched else None,
+            dry_run=dry_run,
+            progress=progress,
         )
-        stats["gl_index"] = index_stats
-    elif project_ref or projects_touched:
-        from core.project_gl_index_services import rebuild_project_gl_caches
+        if dry_run:
+            stats["gl_index_preview"] = index_stats
+        else:
+            stats["gl_index"] = index_stats
 
-        stats["gl_index_preview"] = rebuild_project_gl_caches(
-            csv_dir,
-            project_ref=project_ref,
-            project_ids=sorted(projects_touched),
-            dry_run=True,
-        )
+    clear_register_lookup()
+    clear_bank_account_cache()
 
     return stats

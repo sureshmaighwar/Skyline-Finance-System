@@ -1,0 +1,22 @@
+{
+  "project_id": 30,
+  "project_ref": "30",
+  "project_name": "4558##FILE",
+  "updated_at": "2026-06-20T02:26:12.177697+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-30-2025-02-07-51102-6663-30",
+      "date": "2025-02-07",
+      "type": "Bill",
+      "number": "51102",
+      "name": "عبدالرحمن",
+      "memo": "حساب عبد الرحمن",
+      "amount": "6663.30",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

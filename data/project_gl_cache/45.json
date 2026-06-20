@@ -1,0 +1,48 @@
+{
+  "project_id": 45,
+  "project_ref": "45",
+  "project_name": "file 4492",
+  "updated_at": "2026-06-20T02:26:12.200297+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-45-2025-02-12-51104-28315-00",
+      "date": "2025-02-12",
+      "type": "Bill",
+      "number": "51104",
+      "name": "طيران ناساس",
+      "memo": "طيران ناساس ملف رقم 4492",
+      "amount": "28315.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-45-2025-06-30-51101-49600-63",
+      "date": "2025-06-30",
+      "type": "Bill",
+      "number": "51101",
+      "name": "GRAND 2 NILE",
+      "memo": "تحت ح\\ جراند نايل ملف 4492",
+      "amount": "49600.63",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-45-2025-10-13-51101-502468-75",
+      "date": "2025-10-13",
+      "type": "Bill",
+      "number": "51101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف حجز جراند نايل ملف رقم 4492",
+      "amount": "502468.75",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

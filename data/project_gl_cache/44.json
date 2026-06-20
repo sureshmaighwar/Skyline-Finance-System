@@ -1,0 +1,22 @@
+{
+  "project_id": 44,
+  "project_ref": "44",
+  "project_name": "file 1413",
+  "updated_at": "2026-06-20T02:26:12.195602+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-44-2025-06-30-150-65000-00",
+      "date": "2025-06-30",
+      "type": "Journal Entry",
+      "number": "150",
+      "name": "file 1413",
+      "memo": "مرتد من ملف رقم 1413",
+      "amount": "65000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

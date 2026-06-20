@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
@@ -29,6 +30,7 @@ export default function TransfersPage() {
   const [deleteTarget, setDeleteTarget] = useState<TransferListRow | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
+  const listLimit = 20;
 
   const listQuery = useQuery({
     queryKey: ["transfers", debouncedSearch, dateFrom, dateTo, page, ordering],
@@ -38,7 +40,7 @@ export default function TransfersPage() {
         date_from: dateFrom,
         date_to: dateTo,
         page,
-        limit: 20,
+        limit: listLimit,
         ordering,
       }),
     placeholderData: keepPreviousData,
@@ -94,6 +96,15 @@ export default function TransfersPage() {
             page={page}
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
+            footerExtra={
+              <QbListFooterMeta
+                page={page}
+                limit={listLimit}
+                totalCount={listQuery.data?.count ?? 0}
+                itemLabel="transfer"
+                sortHint={sortHintFromOrdering(ordering)}
+              />
+            }
             toolbar={
               <>
                 <input

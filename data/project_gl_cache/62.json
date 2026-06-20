@@ -1,0 +1,61 @@
+{
+  "project_id": 62,
+  "project_ref": "4932",
+  "project_name": "Fill 4932",
+  "updated_at": "2026-06-20T02:26:12.254094+00:00",
+  "count": 4,
+  "rows": [
+    {
+      "id": "gl-62-2026-02-06-21101-31200-00",
+      "date": "2026-02-06",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Royal French Cruise usd",
+      "memo": "مصاريف حجز رويال فرنش كروز فايل 4932 مايعادل 600 دولار",
+      "amount": "31200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-62-2026-02-06-51101-31200-00",
+      "date": "2026-02-06",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Royal French Cruise usd",
+      "memo": "مصاريف حجز رويال فرنش كروز فايل 4932 مايعادل 600 دولار",
+      "amount": "31200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-62-2026-03-06-21101-34689-37",
+      "date": "2026-03-06",
+      "type": "Bill",
+      "number": "21101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف حجز جراند نايل فايل 4932 مايعادل 668 دولار \nتم خصم 532 دولار حساب قديم",
+      "amount": "34689.37",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-62-2026-03-06-51101-34689-37",
+      "date": "2026-03-06",
+      "type": "Bill",
+      "number": "51101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف حجز جراند نايل فايل 4932 مايعادل 668 دولار \nتم خصم 532 دولار حساب قديم",
+      "amount": "34689.37",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "project_id": 79,
+  "project_ref": "1552",
+  "project_name": "Fill#1552",
+  "updated_at": "2026-06-20T02:26:12.299298+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-79-2025-12-23-21101-72960-00",
+      "date": "2025-12-23",
+      "type": "Bill",
+      "number": "21101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف حجز جراند نايل فايل 1552 ما يعادل 1520 دولار",
+      "amount": "72960.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-79-2025-12-23-51101-72960-00",
+      "date": "2025-12-23",
+      "type": "Bill",
+      "number": "51101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف حجز جراند نايل فايل 1552 ما يعادل 1520 دولار",
+      "amount": "72960.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

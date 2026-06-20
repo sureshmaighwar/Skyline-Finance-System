@@ -16,11 +16,13 @@
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/var/www/stayline/skyline-finance}"
-QB_DATA_DIR="${QB_DATA_DIR:-/home/stayline/qb-data}"
-DB_NAME="${DB_NAME:-skyline_new_system}"
+QB_DATA_DIR="${QB_DATA_DIR:-/var/www/stayline/skyline-finance/DATA}"
+DB_NAME="${DB_NAME:-skyline_booking}"
 BACKUP_DIR="${BACKUP_DIR:-/home/stayline/backups}"
 PYTHON="${APP_DIR}/.venv/bin/python"
 MANAGE="${PYTHON} ${APP_DIR}/manage.py"
+export LANG="${LANG:-C.UTF-8}"
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
 
 log() { echo "[live-qb-migration] $*"; }
 die() { echo "[live-qb-migration] ERROR: $*" >&2; exit 1; }
@@ -134,6 +136,26 @@ cmd_import() {
   run_stayline "$MANAGE" validate_gl_supplier_ap "${validate_args[@]}"
 }
 
+cmd_repair() {
+  require_app
+  require_qb_dir
+  if [ "${1:-}" != "--confirm" ]; then
+    log "Dry-run repair (pass --confirm to execute restore + dedupe)"
+    return 0
+  fi
+  local unpaid
+  unpaid=$(unpaid_xls) || die "Unpaid Bills.xls not found in $QB_DATA_DIR"
+  log "Repair banner from Unpaid Bills.xls"
+  run_stayline "$MANAGE" restore_open_bills_from_unpaid_xls --xls "$unpaid" --confirm
+  run_stayline "$MANAGE" dedupe_open_bills --confirm --egp-only
+  log "Repair complete — run verify"
+}
+
+cmd_assess() {
+  require_app
+  run_stayline "$MANAGE" qb_migration assess --csv-dir "$QB_DATA_DIR"
+}
+
 cmd_verify() {
   require_app
   log "Supplier AP validation"
@@ -172,6 +194,8 @@ Commands:
   import [--confirm]  projects + GL pipeline + backfill + project links + reconcile + validate
                       (run COA + Suppliers master via UI before import --confirm)
   verify              validate_gl_supplier_ap + Unit 108 count
+  repair [--confirm]  restore_open_bills_from_unpaid_xls + dedupe_open_bills (banner repair)
+  assess              qb_migration assess (DB counts vs data dir)
 
 Example full flow:
   export QB_DATA_DIR=/home/stayline/qb-data
@@ -191,8 +215,10 @@ main() {
     reset) cmd_reset "$@" ;;
     import) cmd_import "$@" ;;
     verify) cmd_verify "$@" ;;
+    repair) cmd_repair "$@" ;;
+    assess) cmd_assess "$@" ;;
     help|--help|-h|"") usage ;;
-    *) die "Unknown command: $cmd (try: backup | reset | import | verify)" ;;
+    *) die "Unknown command: $cmd (try: backup | reset | import | verify | repair | assess)" ;;
   esac
 }
 

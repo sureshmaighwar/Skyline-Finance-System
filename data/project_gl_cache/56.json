@@ -1,0 +1,35 @@
+{
+  "project_id": 56,
+  "project_ref": "4629",
+  "project_name": "Fill 4629",
+  "updated_at": "2026-06-20T02:26:12.233460+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-56-2026-11-01-21100-19600-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "21100",
+      "name": "Elgaafary Fly Travel",
+      "memo": "تذاكر طيران الجعفري فايل 4629",
+      "amount": "19600.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-56-2026-11-01-51101-19600-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Elgaafary Fly Travel",
+      "memo": "تذاكر طيران الجعفري فايل 4629",
+      "amount": "19600.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

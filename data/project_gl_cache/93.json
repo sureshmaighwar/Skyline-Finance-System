@@ -1,0 +1,113 @@
+{
+  "project_id": 93,
+  "project_ref": "4859",
+  "project_name": "Fill#4859",
+  "updated_at": "2026-06-20T02:26:12.348421+00:00",
+  "count": 8,
+  "rows": [
+    {
+      "id": "gl-93-2026-02-02-21101-25920-00",
+      "date": "2026-02-02",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Mövenpick Aswan",
+      "memo": "مصاريف حجز فندق موفنبيك اسوان فايل 4859 ما يعادل 540 $",
+      "amount": "25920.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-93-2026-02-02-51101-25920-00",
+      "date": "2026-02-02",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Mövenpick Aswan",
+      "memo": "مصاريف حجز فندق موفنبيك اسوان فايل 4859 ما يعادل 540 $",
+      "amount": "25920.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-93-2026-02-16-21101-3840-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Mövenpick Aswan",
+      "memo": "مصاريف حجز موفنبيك اسوان فايل 4859 مايعادل 80 دولار",
+      "amount": "3840.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-93-2026-02-16-51101-3840-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Mövenpick Aswan",
+      "memo": "مصاريف حجز موفنبيك اسوان فايل 4859 مايعادل 80 دولار",
+      "amount": "3840.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-93-2026-02-23-21101-80640-00",
+      "date": "2026-02-23",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Nile cruise Lili USD",
+      "memo": "م حجز موفنبيك لي لي الاقصر فايل 4859 مايعادل 1680 دولار",
+      "amount": "80640.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-93-2026-02-23-51101-80640-00",
+      "date": "2026-02-23",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Nile cruise Lili USD",
+      "memo": "م حجز موفنبيك لي لي الاقصر فايل 4859 مايعادل 1680 دولار",
+      "amount": "80640.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-93-2026-03-06-8918-32240-00",
+      "date": "2026-03-06",
+      "type": "Invoice",
+      "number": "8918",
+      "name": "Cash customer USD:Fill#4859",
+      "memo": "مرتد من موفنبيك مايعادل 620 دولار",
+      "amount": "32240.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-93-2026-11-01-51101-11520-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Azal Lagoons USD",
+      "memo": "مصاريف ملف 4859 azal hotel ما يعادل 240 دولار",
+      "amount": "11520.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

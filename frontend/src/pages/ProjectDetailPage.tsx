@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { ChevronDown, ExternalLink } from "lucide-react";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
@@ -23,6 +24,20 @@ const ADD_LINKS = [
   { label: "Invoice", href: "/dashboard/accounting-team/invoices/new" },
   { label: "Receive payment", href: "/dashboard/accounting-team/receive-payments/new" },
 ];
+
+const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
+
+const SOURCE_LABELS: Record<string, string> = {
+  register: "Register",
+  gl: "GL",
+  expense: "Expense",
+  bill: "Bill",
+  journal: "Journal",
+};
+
+function formatTxSource(source: string): string {
+  return SOURCE_LABELS[source.toLowerCase()] ?? source;
+}
 
 const SOURCE_PATHS: Record<string, (id: number) => string> = {
   expense: (id) => `/dashboard/accounting-team/expenses/${id}`,
@@ -54,10 +69,13 @@ export default function ProjectDetailPage() {
   const [dateTo, setDateTo] = useState("");
   const [txType, setTxType] = useState("");
   const [page, setPage] = useState(1);
+  const [pageLimit, setPageLimit] = useState<number>(PAGE_SIZE_OPTIONS[0]);
   const [ordering, setOrdering] = useState("-date");
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 350);
+  const effectiveDateFrom = debouncedSearch.trim() ? "" : dateFrom;
+  const effectiveDateTo = debouncedSearch.trim() ? "" : dateTo;
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
@@ -72,16 +90,16 @@ export default function ProjectDetailPage() {
   });
 
   const txQuery = useQuery({
-    queryKey: ["project-transactions", projectId, debouncedSearch, dateFrom, dateTo, txType, page, ordering],
+    queryKey: ["project-transactions", projectId, debouncedSearch, effectiveDateFrom, effectiveDateTo, txType, page, pageLimit, ordering],
     queryFn: () =>
       fetchProjectTransactions(projectId, {
         search: debouncedSearch,
         type: txType || undefined,
-        date_from: dateFrom || undefined,
-        date_to: dateTo || undefined,
+        date_from: effectiveDateFrom || undefined,
+        date_to: effectiveDateTo || undefined,
         ordering,
         page,
-        limit: 100,
+        limit: pageLimit,
       }),
     enabled: Number.isFinite(projectId) && tab === "transactions",
     placeholderData: keepPreviousData,
@@ -204,7 +222,7 @@ export default function ProjectDetailPage() {
         {tab === "transactions" ? (
           <QbCard className="overflow-hidden">
             <QbDocumentListShell
-              colSpan={8}
+              colSpan={9}
               isLoading={txQuery.isLoading && !txQuery.data}
               isError={txQuery.isError}
               isEmpty={!txQuery.isLoading && txRows.length === 0}
@@ -215,9 +233,16 @@ export default function ProjectDetailPage() {
               onPageChange={setPage}
               footerExtra={
                 txQuery.data ? (
-                  <span className="text-xs text-slate-500">
-                    {txQuery.data.count} linked transaction{txQuery.data.count === 1 ? "" : "s"}
-                  </span>
+                  <div className="space-y-1">
+                    <QbListFooterMeta
+                      page={page}
+                      limit={pageLimit}
+                      totalCount={txQuery.data.count}
+                      itemLabel="transaction"
+                      sortHint={sortHintFromOrdering(ordering)}
+                    />
+                    <p className="text-[10px] text-slate-400">GL rows are display-only when not linked to a document or register entry.</p>
+                  </div>
                 ) : null
               }
               toolbar={
@@ -281,6 +306,21 @@ export default function ProjectDetailPage() {
                       </button>
                     ))}
                   </div>
+                  <select
+                    value={String(pageLimit)}
+                    onChange={(e) => {
+                      setPageLimit(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
+                    aria-label="Rows per page"
+                  >
+                    {PAGE_SIZE_OPTIONS.map((size) => (
+                      <option key={size} value={String(size)}>
+                        {size} per page
+                      </option>
+                    ))}
+                  </select>
                 </>
               }
               header={
@@ -291,6 +331,7 @@ export default function ProjectDetailPage() {
                     <QbSortableHeader label="No." sortKey="number" activeSortKey={activeSortKey} sortDir={sortDir} onSort={toggleSort} />
                     <QbSortableHeader label="Name" sortKey="name" activeSortKey={activeSortKey} sortDir={sortDir} onSort={toggleSort} />
                     <th className="px-4 py-3 text-left font-semibold">Memo</th>
+                    <th className="px-4 py-3 text-left font-semibold">Source</th>
                     <QbSortableHeader label="Amount" sortKey="amount" activeSortKey={activeSortKey} sortDir={sortDir} onSort={toggleSort} align="right" />
                     <th className="px-4 py-3 text-left font-semibold">Status</th>
                     <th className="w-10 px-4 py-3" />
@@ -308,6 +349,7 @@ export default function ProjectDetailPage() {
                         <td className="px-4 py-3">{row.number || "—"}</td>
                         <td className="px-4 py-3">{row.name || "—"}</td>
                         <td className="max-w-xs truncate px-4 py-3">{row.memo || "—"}</td>
+                        <td className="px-4 py-3 text-xs text-slate-500">{formatTxSource(row.source)}</td>
                         <td className="px-4 py-3 text-right tabular-nums">
                           {formatAccountingMoney(row.amount, row.currency_code)}
                         </td>

@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
@@ -47,6 +48,8 @@ export default function BillsPage() {
 
   const debouncedSearch = useDebouncedValue(search, 350);
 
+  const listLimit = 20;
+
   const listQuery = useQuery({
     queryKey: ["bills", debouncedSearch, dateFrom, dateTo, page, ordering, statusFilter],
     queryFn: () =>
@@ -55,7 +58,7 @@ export default function BillsPage() {
         date_from: dateFrom,
         date_to: dateTo,
         page,
-        limit: 20,
+        limit: listLimit,
         ordering,
         status: statusFilter || undefined,
       }),
@@ -137,6 +140,15 @@ export default function BillsPage() {
             page={page}
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
+            footerExtra={
+              <QbListFooterMeta
+                page={page}
+                limit={listLimit}
+                totalCount={listQuery.data?.count ?? 0}
+                itemLabel="bill"
+                sortHint={sortHintFromOrdering(ordering)}
+              />
+            }
             toolbar={
               <>
                 <input

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Plus, Settings2 } from "lucide-react";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { QbInvoiceCustomerSelect } from "../components/accounting/qb/QbInvoiceCustomerSelect";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
@@ -56,6 +57,8 @@ export default function InvoicesPage() {
     sessionStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumns));
   }, [visibleColumns]);
 
+  const listLimit = 20;
+
   const listQuery = useQuery({
     queryKey: ["invoices", debouncedSearch, dateFrom, dateTo, status, customer_room_id, customer_unit_label, page, ordering],
     queryFn: () =>
@@ -67,7 +70,7 @@ export default function InvoicesPage() {
         customer_room_id: customer_room_id ?? undefined,
         customer_unit_label: customer_unit_label || undefined,
         page,
-        limit: 20,
+        limit: listLimit,
         ordering,
       }),
     placeholderData: keepPreviousData,
@@ -114,6 +117,15 @@ export default function InvoicesPage() {
             page={page}
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
+            footerExtra={
+              <QbListFooterMeta
+                page={page}
+                limit={listLimit}
+                totalCount={listQuery.data?.count ?? 0}
+                itemLabel="invoice"
+                sortHint={sortHintFromOrdering(ordering)}
+              />
+            }
             toolbar={
               <>
                 <div className="qb-list-toolbar-filters">

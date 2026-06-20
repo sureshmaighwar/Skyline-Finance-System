@@ -1,0 +1,113 @@
+{
+  "project_id": 21,
+  "project_ref": "21",
+  "project_name": "4414#FILE",
+  "updated_at": "2026-06-20T02:26:12.142007+00:00",
+  "count": 8,
+  "rows": [
+    {
+      "id": "gl-21-2025-06-08-1494-600000-00",
+      "date": "2025-06-08",
+      "type": "Invoice",
+      "number": "1494",
+      "name": "Cash customer EGP:4414#FILE",
+      "memo": "ايرادات فايل 4414",
+      "amount": "600000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-21-2025-06-08-11201-600000-00",
+      "date": "2025-06-08",
+      "type": "Payment",
+      "number": "11201",
+      "name": "Cash customer EGP:4414#FILE",
+      "memo": "",
+      "amount": "600000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-21-2025-06-08-13100-600000-00",
+      "date": "2025-06-08",
+      "type": "Payment",
+      "number": "13100",
+      "name": "Cash customer EGP:4414#FILE",
+      "memo": "",
+      "amount": "600000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-21-2025-07-08-51102-2565-00",
+      "date": "2025-07-08",
+      "type": "Bill",
+      "number": "51102",
+      "name": "الحاج ناصر",
+      "memo": "مصاريف ايجار سيارة ملف4414",
+      "amount": "2565.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-21-2025-07-08-51102-3972-90",
+      "date": "2025-07-08",
+      "type": "Bill",
+      "number": "51102",
+      "name": "عبدالرحمن",
+      "memo": "ايجار سيارة الاقصر عبدالرحمن",
+      "amount": "3972.90",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-21-2025-07-08-51102-7750-00",
+      "date": "2025-07-08",
+      "type": "Bill",
+      "number": "51102",
+      "name": "Zanzdo",
+      "memo": "ايجار سياره زنادو",
+      "amount": "7750.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-21-2025-07-16-51101-49500-00",
+      "date": "2025-07-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "ROYAL ELITE ..",
+      "memo": "حجز رويال ايليت ملف4414",
+      "amount": "49500.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-21-2025-07-16-51101-54000-00",
+      "date": "2025-07-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "GRAND NILE USD",
+      "memo": "حجز جراند نايل لفايل 4414",
+      "amount": "54000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

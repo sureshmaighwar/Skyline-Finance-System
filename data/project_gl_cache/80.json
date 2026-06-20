@@ -1,0 +1,48 @@
+{
+  "project_id": 80,
+  "project_ref": "4501",
+  "project_name": "Fill#4501",
+  "updated_at": "2026-06-20T02:26:12.303175+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-80-2025-08-19-51101-22041-29",
+      "date": "2025-08-19",
+      "type": "Bill",
+      "number": "51101",
+      "name": "ROYAL SIGNATURE USD",
+      "memo": "حجز رويال سجنتشر ملف رقم 4501",
+      "amount": "22041.29",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-80-2025-10-16-51104-31800-00",
+      "date": "2025-10-16",
+      "type": "Bill",
+      "number": "51104",
+      "name": "Elgaafary Fly Travel",
+      "memo": "م حجز تذاكر طيران الجعفري ملف رقم 4501",
+      "amount": "31800.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-80-2025-10-27-51101-31680-00",
+      "date": "2025-10-27",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Royal lotus cruise Usd",
+      "memo": "حجز كروز رويال لوتس ملف رقم 4501",
+      "amount": "31680.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

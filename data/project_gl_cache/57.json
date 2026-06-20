@@ -1,0 +1,35 @@
+{
+  "project_id": 57,
+  "project_ref": "4876",
+  "project_name": "Fill 4876",
+  "updated_at": "2026-06-20T02:26:12.237669+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-57-2026-02-25-21101-38400-00",
+      "date": "2026-02-25",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Nile Dolphin",
+      "memo": "م حجز فايل 4876 دولفين مايعادل 800 دولار",
+      "amount": "38400.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-57-2026-02-25-51101-38400-00",
+      "date": "2026-02-25",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Nile Dolphin",
+      "memo": "م حجز فايل 4876 دولفين مايعادل 800 دولار",
+      "amount": "38400.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

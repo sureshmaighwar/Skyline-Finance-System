@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
+import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
 import { QbSuppliersSummaryBanner } from "../components/accounting/qb/QbSuppliersSummaryBanner";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
@@ -24,7 +25,8 @@ export default function SuppliersPage() {
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [ordering, setOrdering] = useState("-open_balance");
+  const [ordering, setOrdering] = useState("display_name");
+  const listLimit = 50;
   const [statusFilter, setStatusFilter] = useState<"" | "true" | "false">("");
   const [deleteTarget, setDeleteTarget] = useState<SupplierListRow | null>(null);
 
@@ -36,7 +38,7 @@ export default function SuppliersPage() {
       fetchSuppliers({
         search: debouncedSearch,
         page,
-        limit: 50,
+        limit: listLimit,
         ordering,
         is_active: statusFilter || undefined,
       }),
@@ -99,13 +101,13 @@ export default function SuppliersPage() {
             totalPages={listQuery.data?.total_pages ?? 1}
             onPageChange={setPage}
             footerExtra={
-              <p className="text-xs text-slate-500">
-                Showing {rows.length} of {totalSuppliers} suppliers
-                {ordering.startsWith("-open_balance") || ordering === "open_balance"
-                  ? " · sorted by open balance"
-                  : ""}
-                . Search e.g. &quot;up scale&quot; or &quot;Fairmont&quot; to verify QB parity.
-              </p>
+              <QbListFooterMeta
+                page={page}
+                limit={listLimit}
+                totalCount={totalSuppliers}
+                itemLabel="supplier"
+                sortHint={sortHintFromOrdering(ordering)}
+              />
             }
             toolbar={
               <>
@@ -181,7 +183,14 @@ export default function SuppliersPage() {
                     <td className="px-4 py-3">{row.email || "—"}</td>
                     <td className="px-4 py-3">{row.phone || "—"}</td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {formatAccountingMoney(row.open_balance, row.currency_code || "EGP")}
+                      <span title={row.open_balance_source === "quickbooks_import" ? "QuickBooks Suppliers.xls reference balance" : "Live open bills balance"}>
+                        {formatAccountingMoney(row.open_balance, row.currency_code || "EGP")}
+                      </span>
+                      {row.open_balance_source === "quickbooks_import" ? (
+                        <span className="ml-1 text-[10px] font-medium uppercase text-slate-400">QB</span>
+                      ) : (
+                        <span className="ml-1 text-[10px] font-medium uppercase text-amber-600">live</span>
+                      )}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <button

@@ -1,0 +1,35 @@
+{
+  "project_id": 54,
+  "project_ref": "1533",
+  "project_name": "Fill 1533",
+  "updated_at": "2026-06-20T02:26:12.228885+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-54-2026-02-16-21101-90048-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Hilton Plaza USD",
+      "memo": "مصاريف حجز فندق هيلتون بلازا فايل 1533 مايعادل 1876دولار",
+      "amount": "90048.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-54-2026-02-16-51101-90048-00",
+      "date": "2026-02-16",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hilton Plaza USD",
+      "memo": "مصاريف حجز فندق هيلتون بلازا فايل 1533 مايعادل 1876دولار",
+      "amount": "90048.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

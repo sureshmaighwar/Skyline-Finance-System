@@ -1,0 +1,22 @@
+{
+  "project_id": 88,
+  "project_ref": "4843",
+  "project_name": "Fill#4843",
+  "updated_at": "2026-06-20T02:26:12.328269+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-88-2025-11-13-51101-30240-00",
+      "date": "2025-11-13",
+      "type": "Bill",
+      "number": "51101",
+      "name": "royal elite USD",
+      "memo": "حجز رويال ايليت فايل 4843 بما يعادل 630 $",
+      "amount": "30240.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "project_id": 125,
+  "project_ref": "23",
+  "project_name": "Unit 23",
+  "updated_at": "2026-06-20T02:26:12.653959+00:00",
+  "count": 4,
+  "rows": [
+    {
+      "id": "gl-125-2026-05-14-8348-1550-00",
+      "date": "2026-05-14",
+      "type": "Invoice",
+      "number": "8348",
+      "name": "Cash customer EGP:Unit 23",
+      "memo": "حجز من يوم 14|5 : 15|5 مايعادل 25 يورو",
+      "amount": "1550.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-125-2026-05-14-11107-1550-00",
+      "date": "2026-05-14",
+      "type": "Payment",
+      "number": "11107",
+      "name": "Cash customer EGP:Unit 23",
+      "memo": "حجز من يوم 14|5 : 15|5 مايعادل 25 يورو",
+      "amount": "1550.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-125-2026-05-14-13100-1550-00",
+      "date": "2026-05-14",
+      "type": "Payment",
+      "number": "13100",
+      "name": "Cash customer EGP:Unit 23",
+      "memo": "حجز من يوم 14|5 : 15|5 مايعادل 25 يورو",
+      "amount": "1550.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-125-2026-08-05-8183-1000-00",
+      "date": "2026-08-05",
+      "type": "Invoice",
+      "number": "8183",
+      "name": "Cash customer EGP:Unit 23",
+      "memo": "حجز من يوم 8|5 : 9|5",
+      "amount": "1000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

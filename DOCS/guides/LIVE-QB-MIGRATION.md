@@ -63,13 +63,16 @@ Run Django as user **`stayline`**: `sudo -u stayline .venv/bin/python manage.py 
 
 ## Phase B — Backup (required before reset)
 
+Live database name is **`skyline_booking`** (not `skyline_new_system`).
+
 ```bash
-sudo -u postgres pg_dump skyline_new_system > ~/skyline-backup-$(date +%F-%H%M).sql
+sudo -u postgres pg_dump skyline_booking > ~/skyline-backup-$(date +%F-%H%M).sql
 ```
 
 Or run the scripted backup:
 
 ```bash
+export DB_NAME=skyline_booking
 sudo bash /var/www/stayline/skyline-finance/scripts/live-qb-migration.sh backup
 ```
 
@@ -84,10 +87,11 @@ Windows paths (`C:\Users\…`) do **not** work on Linux. Copy once:
 scp -r "C:\Users\sures\Downloads\Documents\DATA\*" stayline@YOUR_VPS:/home/stayline/qb-data/
 ```
 
-On VPS, set:
+On VPS, default data path is `/var/www/stayline/skyline-finance/DATA`:
 
 ```bash
-export QB_DATA_DIR=/home/stayline/qb-data
+export QB_DATA_DIR=/var/www/stayline/skyline-finance/DATA
+export DB_NAME=skyline_booking
 ```
 
 Required files:
@@ -101,6 +105,40 @@ Required files:
 | `Unpaid Bills.xls` | Validation (optional) |
 
 **Do not** import overlapping combined GL exports for the same dates — see [Bulk import — GL file set](BULK-IMPORT.md).
+
+---
+
+## Validate crashed but GL completed (repair path)
+
+If `~/gl-import.log` shows **13/13** GL files and backfill ran, **do not** re-import GL or wipe.
+
+1. Deploy Phase A hotfixes (`git pull` + `vps-deploy.sh`).
+2. Set UTF-8: `export LANG=C.UTF-8 PYTHONIOENCODING=utf-8`
+3. Validate:
+
+   ```bash
+   DATA=/var/www/stayline/skyline-finance/DATA
+   sudo -u stayline .venv/bin/python manage.py validate_gl_supplier_ap \
+     --compare-db --egp-banner --unpaid-xls "$DATA/Unpaid Bills.xls" --csv-dir "$DATA"
+   ```
+
+4. If banner ≠ EGP 4,650,000:
+
+   ```bash
+   sudo bash /var/www/stayline/skyline-finance/scripts/live-qb-migration.sh repair --confirm
+   ```
+
+   Or manually:
+
+   ```bash
+   sudo -u stayline .venv/bin/python manage.py restore_open_bills_from_unpaid_xls \
+     --xls "$DATA/Unpaid Bills.xls" --confirm
+   sudo -u stayline .venv/bin/python manage.py dedupe_open_bills --confirm --egp-only
+   ```
+
+5. Hard refresh Suppliers page (Ctrl+Shift+R).
+
+See also [QB source-of-truth matrix](QB-SOURCE-OF-TRUTH.md) and [gap analysis](QB-IMPORT-GAP-ANALYSIS.md).
 
 ---
 
@@ -232,6 +270,9 @@ On VPS use `.venv/bin/python` and `/home/stayline/qb-data`, not `C:\` paths.
 
 ## Related docs
 
+- [QB source-of-truth matrix](QB-SOURCE-OF-TRUTH.md)
+- [QB import gap analysis](QB-IMPORT-GAP-ANALYSIS.md)
+- [QB column linking](QB-COLUMN-LINKING.md)
 - [Bulk import](BULK-IMPORT.md)
 - [GL reset & re-import](GL-RESET-REIMPORT.md)
 - [Live deployment security](LIVE-DEPLOYMENT-SECURITY.md)

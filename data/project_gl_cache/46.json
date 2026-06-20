@@ -1,0 +1,48 @@
+{
+  "project_id": 46,
+  "project_ref": "46",
+  "project_name": "File 5105",
+  "updated_at": "2026-06-20T02:26:12.203795+00:00",
+  "count": 3,
+  "rows": [
+    {
+      "id": "gl-46-2026-05-13-51101-43160-00",
+      "date": "2026-05-13",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Al Moudira Hotel",
+      "memo": "مصاريف حجز فندق المديرة الاقصر فايل 5105 مايعادل 830 دولار",
+      "amount": "43160.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-46-2026-05-17-51101-7488-00",
+      "date": "2026-05-17",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Le Méridien USD",
+      "memo": "مصاريف حجز فندق لو مارديان فايل 5105 مايعادل 144 دولار",
+      "amount": "7488.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-46-2026-12-05-51101-126880-00",
+      "date": "2026-12-05",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Cataract Aswan Usd",
+      "memo": "م حجز فندق كتراكت فايل 5105 مايعادل 2440 دولار",
+      "amount": "126880.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

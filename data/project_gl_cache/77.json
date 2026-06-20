@@ -1,0 +1,61 @@
+{
+  "project_id": 77,
+  "project_ref": "1513",
+  "project_name": "Fill#1513",
+  "updated_at": "2026-06-20T02:26:12.289843+00:00",
+  "count": 4,
+  "rows": [
+    {
+      "id": "gl-77-2025-12-29-51101-135168-00",
+      "date": "2025-12-29",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hyatt Regency USD",
+      "memo": "مصاريف ملف 1513 حياة ريجنسي ما يعادل 2816 دولار",
+      "amount": "135168.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-77-2026-04-01-51101-34560-00",
+      "date": "2026-04-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hyatt Regency USD",
+      "memo": "مصاريف ملف 1513 حياة ريجنسي ما يعادل 720 دولار",
+      "amount": "34560.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-77-2026-11-01-21100-22080-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "21100",
+      "name": "Elgaafary Fly Travel",
+      "memo": "تذاكر طيران الجعفري فايل 1513",
+      "amount": "22080.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-77-2026-11-01-51104-22080-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "51104",
+      "name": "Elgaafary Fly Travel",
+      "memo": "تذاكر طيران الجعفري فايل 1513",
+      "amount": "22080.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

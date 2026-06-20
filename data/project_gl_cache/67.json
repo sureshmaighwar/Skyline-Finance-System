@@ -1,0 +1,61 @@
+{
+  "project_id": 67,
+  "project_ref": "4962",
+  "project_name": "Fill 4962",
+  "updated_at": "2026-06-20T02:26:12.264533+00:00",
+  "count": 4,
+  "rows": [
+    {
+      "id": "gl-67-2026-03-19-7001-292555-02",
+      "date": "2026-03-19",
+      "type": "Invoice",
+      "number": "7001",
+      "name": "Cash customer USD:Fill 4962",
+      "memo": "تم رد ال 5600 دولار الي مستر ياسر",
+      "amount": "292555.02",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-67-2026-03-19-11251-292555-02",
+      "date": "2026-03-19",
+      "type": "Payment",
+      "number": "11251",
+      "name": "Cash customer USD:Fill 4962",
+      "memo": "تم رد ال 5600 دولار الي مستر ياسر",
+      "amount": "292555.02",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-67-2026-03-19-13101-292555-02",
+      "date": "2026-03-19",
+      "type": "Payment",
+      "number": "13101",
+      "name": "Cash customer USD:Fill 4962",
+      "memo": "تم رد ال 5600 دولار الي مستر ياسر",
+      "amount": "292555.02",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-67-2026-09-02-51101-268800-00",
+      "date": "2026-09-02",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Mayfair Cruise USD",
+      "memo": "مصاريف ملف 4962 مايعادل 5600 دولار كروز ماي فاير",
+      "amount": "268800.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

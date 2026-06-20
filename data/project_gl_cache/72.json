@@ -1,0 +1,74 @@
+{
+  "project_id": 72,
+  "project_ref": "5043",
+  "project_name": "Fill 5043",
+  "updated_at": "2026-06-20T02:26:12.281799+00:00",
+  "count": 5,
+  "rows": [
+    {
+      "id": "gl-72-2026-03-24-21101-61920-00",
+      "date": "2026-03-24",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Royal Liberty USD",
+      "memo": "م حجز كروز رويال ليبرتي فايل 5043 مايعادل 1290 دولار",
+      "amount": "61920.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-72-2026-03-24-51101-61920-00",
+      "date": "2026-03-24",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Royal Liberty USD",
+      "memo": "م حجز كروز رويال ليبرتي فايل 5043 مايعادل 1290 دولار",
+      "amount": "61920.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-72-2026-03-25-6757-1005-12",
+      "date": "2026-03-25",
+      "type": "Invoice",
+      "number": "6757",
+      "name": "Cash customer USD:Fill 5043",
+      "memo": "مرتد من المرشد ابراهيم ب 1005 ج مصري",
+      "amount": "1005.12",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-72-2026-03-25-11251-1005-12",
+      "date": "2026-03-25",
+      "type": "Payment",
+      "number": "11251",
+      "name": "Cash customer USD:Fill 5043",
+      "memo": "مرتد من المرشد ابراهيم ب 1005 ج مصري",
+      "amount": "1005.12",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-72-2026-03-25-13101-1005-12",
+      "date": "2026-03-25",
+      "type": "Payment",
+      "number": "13101",
+      "name": "Cash customer USD:Fill 5043",
+      "memo": "مرتد من المرشد ابراهيم ب 1005 ج مصري",
+      "amount": "1005.12",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

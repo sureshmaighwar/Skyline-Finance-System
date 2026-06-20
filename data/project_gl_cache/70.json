@@ -1,0 +1,22 @@
+{
+  "project_id": 70,
+  "project_ref": "4981",
+  "project_name": "Fill 4981",
+  "updated_at": "2026-06-20T02:26:12.276862+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-70-2026-08-04-21101-56832-00",
+      "date": "2026-08-04",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Ramses Hilton Hotel USD",
+      "memo": "مصاريف حجز رمسيس هيلتون فايل 4981 مايعادل 1184 دولار",
+      "amount": "56832.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

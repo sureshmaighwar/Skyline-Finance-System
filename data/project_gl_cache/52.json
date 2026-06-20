@@ -1,0 +1,22 @@
+{
+  "project_id": 52,
+  "project_ref": "52",
+  "project_name": "File#4868",
+  "updated_at": "2026-06-20T02:26:12.220812+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-52-2025-11-17-51104-22370-00",
+      "date": "2025-11-17",
+      "type": "Bill",
+      "number": "51104",
+      "name": "ndc egp",
+      "memo": "مصاريف حجز طيران ناساس ملف 4868",
+      "amount": "22370.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

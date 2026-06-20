@@ -1,0 +1,74 @@
+{
+  "project_id": 81,
+  "project_ref": "4532",
+  "project_name": "Fill#4532",
+  "updated_at": "2026-06-20T02:26:12.306863+00:00",
+  "count": 5,
+  "rows": [
+    {
+      "id": "gl-81-2026-01-25-21101-80370-00",
+      "date": "2026-01-25",
+      "type": "Bill",
+      "number": "21101",
+      "name": "Sonesta Cairo Hotel USD",
+      "memo": "سونستا القاهرة فايل 4532 ما يعادل 1710 دولار",
+      "amount": "80370.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-81-2026-01-25-51101-80370-00",
+      "date": "2026-01-25",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Sonesta Cairo Hotel USD",
+      "memo": "سونستا القاهرة فايل 4532 ما يعادل 1710 دولار",
+      "amount": "80370.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-81-2026-01-25-169-1710-00",
+      "date": "2026-01-25",
+      "type": "Bill Payment (Cheque)",
+      "number": "169",
+      "name": "Sonesta Cairo Hotel USD",
+      "memo": "سونستا القاهرة فايل 4532 ما يعادل 1710 دولار",
+      "amount": "1710.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-81-2026-01-25-169-82080-00",
+      "date": "2026-01-25",
+      "type": "Bill Payment (Cheque)",
+      "number": "169",
+      "name": "Sonesta Cairo Hotel USD",
+      "memo": "سونستا القاهرة فايل 4532 ما يعادل 1710 دولار",
+      "amount": "82080.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-81-2026-04-01-51101-128160-00",
+      "date": "2026-04-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "Hyatt Regency USD",
+      "memo": "مصاريف ملف 4532حياة ريجنسي ما يعادل 2670 دولار",
+      "amount": "128160.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

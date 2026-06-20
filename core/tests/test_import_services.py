@@ -2812,6 +2812,22 @@ class GlUpsertFingerprintTests(SimpleTestCase):
         self.assertNotEqual(full_a, full_b)
         self.assertNotEqual(full_a, legacy)
 
+    def test_fingerprint_stable_for_identical_rows(self) -> None:
+        from core.import_services.gl_transaction_router import build_gl_row_fingerprint
+
+        kwargs = {
+            "bank_code": "21100",
+            "entry_date": "2025-06-01",
+            "tx_type": "Bill",
+            "number": "B-1",
+            "amount": "1000.00",
+            "side": "credit",
+            "entry_name": "Vendor ABC",
+            "memo": "test",
+            "split_account_raw": "51100",
+        }
+        self.assertEqual(build_gl_row_fingerprint(**kwargs), build_gl_row_fingerprint(**kwargs))
+
     @patch("core.import_services.gl_transaction_router.find_gl_import_match")
     def test_preview_route_update_when_exact_match(self, mock_match) -> None:
         from core.import_services.gl_transaction_router import GlImportMatch, preview_route
@@ -3995,3 +4011,141 @@ class ReportedProjectBalanceTests(TestCase):
         self.assertEqual(data["profit"], "2000.00")
         self.assertEqual(data["summary_source"], "quickbooks_import")
         self.assertEqual(data["live_income"], "0.00")
+
+
+class ConsoleSafeTests(SimpleTestCase):
+    def test_backslashreplace_for_latin1(self) -> None:
+        from core.console_safe import console_safe
+
+        arabic = "مورد تجريبي"
+        safe = console_safe(arabic, encoding="latin-1")
+        self.assertIn("\\", safe)
+        safe.encode("latin-1")
+
+
+class CoaCountGuardTests(SimpleTestCase):
+    def test_guard_flags_excess_accounts(self) -> None:
+        from unittest.mock import patch
+
+        from core.import_services.chart_of_accounts import COA_MAX_ACCOUNT_COUNT, verify_coa_count_guard
+
+        with patch("core.import_services.chart_of_accounts.BankAccount") as mock_bank:
+            mock_bank.objects.count.return_value = COA_MAX_ACCOUNT_COUNT + 10
+            guard = verify_coa_count_guard()
+        self.assertTrue(guard["exceeded"])
+        self.assertEqual(guard["coa_count"], COA_MAX_ACCOUNT_COUNT + 10)
+
+
+class MigrationCheckpointTests(SimpleTestCase):
+    def test_mark_and_resume_files(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from core.import_services.migration_checkpoint import (
+            clear_checkpoint,
+            get_completed_files,
+            mark_file_complete,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pipeline_id = "test_pipeline"
+            mark_file_complete(pipeline_id, "file1.csv")
+            self.assertIn("file1.csv", get_completed_files(pipeline_id))
+            clear_checkpoint(pipeline_id)
+            self.assertEqual(get_completed_files(pipeline_id), set())
+
+
+class ProjectsPreviewStructureTests(SimpleTestCase):
+    def test_preview_returns_full_parsed_rows_for_commit(self) -> None:
+        from core.import_services.projects import preview_rows
+
+        rows = [
+            {
+                "Project name": f"Unit {idx}",
+                "Customer": "Cash customer EGP",
+                "File / unit ref": str(idx),
+            }
+            for idx in range(60)
+        ]
+        headers = list(rows[0].keys())
+        preview = preview_rows(rows, headers, {}, {})
+        self.assertEqual(preview["total_rows"], 60)
+        self.assertEqual(len(preview["parsed_rows"]), 60)
+        self.assertEqual(len(preview["rows"]), 50)
+        self.assertIn("summary", preview)
+
+
+class ValidateUnicodeVendorOutputTests(TestCase):
+    def test_arabic_vendor_name_does_not_crash_stdout(self) -> None:
+        import io
+        import tempfile
+        from unittest.mock import patch
+
+        from django.core.management import call_command
+        from core.console_safe import console_safe
+
+        arabic_name = "مورد العربية"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "gl.csv").write_text("date,type\n", encoding="utf-8")
+            with patch(
+                "core.management.commands.validate_gl_supplier_ap.resolve_gl_csv_paths",
+                return_value=[Path(tmp) / "gl.csv"],
+            ), patch(
+                "core.management.commands.validate_gl_supplier_ap.simulate_gl_ap_from_files",
+                return_value={
+                    "expected_bills_owed_egp_native": Decimal("0"),
+                    "vendors": [
+                        {
+                            "supplier_name": arabic_name,
+                            "expected_open_native": "100.00",
+                            "currency_code": "EGP",
+                            "expected_open_egp": "100.00",
+                        }
+                    ],
+                },
+            ):
+                buf = io.StringIO()
+                call_command("validate_gl_supplier_ap", csv_dir=tmp, stdout=buf)
+                output = buf.getvalue()
+                self.assertTrue(output.strip())
+                # On cp1252/latin-1 consoles output uses backslashreplace, not raw Arabic
+                safe = console_safe(arabic_name, encoding="latin-1")
+                self.assertNotIn(arabic_name, safe)
+                safe.encode("latin-1")
+
+
+class SupplierMasterBannerIsolationTests(TestCase):
+    def test_master_import_without_balances_creates_no_open_bills(self) -> None:
+        from core.import_services import suppliers as suppliers_module
+        from core.models import Bill, Currency, Supplier, UsersProfile
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        admin = UsersProfile.objects.filter(role__iexact="admin").select_related("user").first()
+        user = admin.user if admin else None
+        if not user:
+            from django.contrib.auth import get_user_model
+
+            user = get_user_model().objects.create(email="banner-test@example.com", is_active=True)
+        open_bills_before = Bill.objects.filter(balance_due__gt=0).count()
+        parsed = [
+            {
+                "action": "create",
+                "display_name": "Banner Test Vendor Unique",
+                "currency_id": currency.id,
+                "reference_balance": "4650000.00",
+                "errors": [],
+            }
+        ]
+        suppliers_module.commit_rows(
+            parsed,
+            {"import_balances": False, "update_existing": True},
+            user,
+        )
+        open_bills_after = Bill.objects.filter(balance_due__gt=0).count()
+        self.assertEqual(open_bills_after, open_bills_before)
+        supplier = Supplier.objects.filter(display_name="Banner Test Vendor Unique").first()
+        self.assertIsNotNone(supplier)
+        self.assertEqual(Bill.objects.filter(supplier=supplier, balance_due__gt=0).count(), 0)

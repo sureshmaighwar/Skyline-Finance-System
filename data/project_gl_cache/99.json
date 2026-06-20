@@ -1,0 +1,35 @@
+{
+  "project_id": 99,
+  "project_ref": "99",
+  "project_name": "Kemet Soap",
+  "updated_at": "2026-06-20T02:26:12.361061+00:00",
+  "count": 2,
+  "rows": [
+    {
+      "id": "gl-99-2025-07-31-21100-20000-00",
+      "date": "2025-07-31",
+      "type": "Bill",
+      "number": "21100",
+      "name": "kemet soap",
+      "memo": "تحت حساب مصنع الصابون",
+      "amount": "20000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-99-2025-07-31-61037-20000-00",
+      "date": "2025-07-31",
+      "type": "Bill",
+      "number": "61037",
+      "name": "kemet soap",
+      "memo": "تحت حساب مصنع الصابون",
+      "amount": "20000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

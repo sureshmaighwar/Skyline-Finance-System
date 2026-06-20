@@ -1,0 +1,74 @@
+{
+  "project_id": 60,
+  "project_ref": "4928",
+  "project_name": "Fill 4928",
+  "updated_at": "2026-06-20T02:26:12.246154+00:00",
+  "count": 5,
+  "rows": [
+    {
+      "id": "gl-60-2026-02-17-21101-21600-00",
+      "date": "2026-02-17",
+      "type": "Bill",
+      "number": "21101",
+      "name": "sonista usd $",
+      "memo": "مصاريف حجز فندق سونستا الاقصر فايل 4928 مايعادل 450 دولار",
+      "amount": "21600.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-60-2026-02-17-21101-43200-00",
+      "date": "2026-02-17",
+      "type": "Bill",
+      "number": "21101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف فندق هيلتون جراند نايل فايل 4928 مايعادل 900 دولار",
+      "amount": "43200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-60-2026-02-17-51101-21600-00",
+      "date": "2026-02-17",
+      "type": "Bill",
+      "number": "51101",
+      "name": "sonista usd $",
+      "memo": "مصاريف حجز فندق سونستا الاقصر فايل 4928 مايعادل 450 دولار",
+      "amount": "21600.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-60-2026-02-17-51101-43200-00",
+      "date": "2026-02-17",
+      "type": "Bill",
+      "number": "51101",
+      "name": "GRAND NILE USD",
+      "memo": "مصاريف فندق هيلتون جراند نايل فايل 4928 مايعادل 900 دولار",
+      "amount": "43200.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    },
+    {
+      "id": "gl-60-2026-11-01-51101-21600-00",
+      "date": "2026-11-01",
+      "type": "Bill",
+      "number": "51101",
+      "name": "sonista usd $",
+      "memo": "مصاريف ملف 4928 فندق سونستا ما يعادل 450 $",
+      "amount": "21600.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "project_id": 6,
+  "project_ref": "1349",
+  "project_name": "1349",
+  "updated_at": "2026-06-20T02:26:12.119665+00:00",
+  "count": 1,
+  "rows": [
+    {
+      "id": "gl-6-2025-08-14-51101-33000-00",
+      "date": "2025-08-14",
+      "type": "Bill",
+      "number": "51101",
+      "name": "FOUR SEASOIN USD",
+      "memo": "اقامه فى فندق فور سيزون 19\\8 :22\\8",
+      "amount": "33000.00",
+      "currency_code": "EGP",
+      "status": "Posted",
+      "source": "gl",
+      "source_id": null
+    }
+  ]
+}

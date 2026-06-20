@@ -607,3 +607,16 @@ Sample fixtures for tests live under `core/tests/fixtures/imports/` (including `
 ## Export type detection (API)
 
 Preview responses include `detected_export_type` and `detected_export_label`. When the uploaded file does not match the selected entity, the API returns **400** with code `import_export_mismatch` and `suggested_entity` for the UI switch action.
+
+## Unified CLI (`qb_migration`)
+
+```bash
+python manage.py qb_migration assess --csv-dir QB-Data
+python manage.py qb_migration master --confirm --csv-dir QB-Data
+python manage.py qb_migration gl --confirm --csv-dir QB-Data
+python manage.py qb_migration repair-banner --confirm --csv-dir QB-Data
+python manage.py qb_migration post-steps --confirm --csv-dir QB-Data
+python manage.py qb_migration verify --csv-dir QB-Data
+```
+
+GL bulk import records completed files under `data/import_checkpoints/` for resume after interruption. See [QB import gap analysis](QB-IMPORT-GAP-ANALYSIS.md).

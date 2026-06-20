@@ -24,6 +24,9 @@ from core.models import BankAccount, Currency
 
 ENTITY = "chart_of_accounts"
 
+# QuickBooks Account List has ~432 rows; guard prevents overlap growth from repeat master imports.
+COA_MAX_ACCOUNT_COUNT = 450
+
 QB_CURRENCY_ALIASES: dict[str, str] = {
     "EURO": "EUR",
     "US$": "USD",
@@ -396,3 +399,20 @@ COA_TEMPLATE_CSV = """Number,Full name,Type,Detail type,Description,Total balanc
 
 def template_csv() -> str:
     return COA_TEMPLATE_CSV
+
+
+def verify_coa_count_guard(*, max_accounts: int = COA_MAX_ACCOUNT_COUNT) -> dict[str, Any]:
+    """Check live COA count against Account List size margin."""
+    count = BankAccount.objects.count()
+    exceeded = count > max_accounts
+    return {
+        "coa_count": count,
+        "max_allowed": max_accounts,
+        "exceeded": exceeded,
+        "warning": (
+            f"COA account count {count} exceeds guard max {max_accounts}. "
+            "Do not re-import Account List after GL — audit duplicate codes."
+            if exceeded
+            else ""
+        ),
+    }
