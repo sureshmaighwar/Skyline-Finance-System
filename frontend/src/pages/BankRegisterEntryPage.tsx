@@ -24,7 +24,10 @@ import {
   exportRegister,
   fetchBankAccount,
   fetchRegister,
+  filterManualRegisterTxTypes,
+  isManualRegisterTxTypeBlocked,
   type RegisterEntryRow,
+  type RegisterTxTypeOption,
 } from "../lib/bankAccounts";
 import { deskTodayIso, last12MonthsRange } from "../lib/expenses";
 import type { ImportCommitResponse } from "../lib/imports";
@@ -34,7 +37,6 @@ import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
 
-type TxType = { id: number; name: string; kind: string };
 type RoomOption = { id: number; label: string };
 
 export default function BankRegisterEntryPage() {
@@ -84,7 +86,7 @@ export default function BankRegisterEntryPage() {
 
   const txTypesQuery = useQuery({
     queryKey: ["bank-tx-types"],
-    queryFn: async () => apiData<TxType[]>(await api.get("/api/bank-register/transaction-types/?is_active=true")),
+    queryFn: async () => apiData<RegisterTxTypeOption[]>(await api.get("/api/bank-register/transaction-types/?is_active=true")),
   });
 
   const productsQuery = useQuery({
@@ -114,13 +116,23 @@ export default function BankRegisterEntryPage() {
       }),
   });
 
-  const txTypeOptions = useMemo(
-    () => (txTypesQuery.data ?? []).map((t) => ({ value: String(t.id), label: t.name, kind: t.kind })),
+  const manualRegisterTxTypes = useMemo(
+    () => filterManualRegisterTxTypes(txTypesQuery.data ?? []),
     [txTypesQuery.data],
   );
 
+  const txTypeOptions = useMemo(
+    () => manualRegisterTxTypes.map((t) => ({ value: String(t.id), label: t.name, kind: t.kind })),
+    [manualRegisterTxTypes],
+  );
+
   useEffect(() => {
-    const selected = txTypesQuery.data?.find((t) => String(t.id) === transactionTypeId);
+    if (!transactionTypeId || !txTypesQuery.data) return;
+    const selected = txTypesQuery.data.find((t) => String(t.id) === transactionTypeId);
+    if (selected && isManualRegisterTxTypeBlocked(selected.name)) {
+      setTransactionTypeId("");
+      return;
+    }
     if (!selected) return;
     if (selected.kind === "expense") setSide("credit");
     else if (selected.kind === "payment") setSide("debit");

@@ -9,12 +9,19 @@ import { apiData } from "../../envelope";
 import { QbChartAccountSelect } from "../bank/QbChartAccountSelect";
 import { QbDatePicker, QbDrawer, QbSearchableSelect } from "../expenses/qb/QbShell";
 import { QbGroupedUnitSelect } from "../accounting/qb/QbGroupedUnitSelect";
-import { deleteRegisterEntry, formatBankMoney, type RegisterEntryRow, updateRegisterEntry } from "../../lib/bankAccounts";
+import {
+  deleteRegisterEntry,
+  filterManualRegisterTxTypes,
+  formatBankMoney,
+  isManualRegisterTxTypeBlocked,
+  type RegisterEntryRow,
+  type RegisterTxTypeOption,
+  updateRegisterEntry,
+} from "../../lib/bankAccounts";
 import { getApiErrorMessage } from "../../lib/apiErrors";
 import { mergeRegisterUnitOptions, parseUnitSelection, rentalUnitValue } from "../../lib/rentalUnits";
 import { RegisterEntryDeleteModal } from "./RegisterEntryDeleteModal";
 
-type TxType = { id: number; name: string; kind: string };
 type RoomOption = { id: number; label: string };
 
 const SOURCE_BADGES: Record<string, { label: string; className: string }> = {
@@ -86,8 +93,21 @@ export function BankRegisterEntryDrawer({
 
   const txTypesQuery = useQuery({
     queryKey: ["bank-tx-types"],
-    queryFn: async () => apiData<TxType[]>(await api.get("/api/bank-register/transaction-types/?is_active=true")),
+    queryFn: async () => apiData<RegisterTxTypeOption[]>(await api.get("/api/bank-register/transaction-types/?is_active=true")),
   });
+
+  const manualRegisterTxTypeOptions = useMemo(() => {
+    const filtered = filterManualRegisterTxTypes(txTypesQuery.data ?? []);
+    return filtered.map((t) => ({ value: String(t.id), label: t.name }));
+  }, [txTypesQuery.data]);
+
+  useEffect(() => {
+    if (!transactionTypeId || !txTypesQuery.data) return;
+    const selected = txTypesQuery.data.find((t) => String(t.id) === transactionTypeId);
+    if (selected && isManualRegisterTxTypeBlocked(selected.name)) {
+      setTransactionTypeId("");
+    }
+  }, [transactionTypeId, txTypesQuery.data]);
 
   const productsQuery = useQuery({
     queryKey: ["bank-products"],
@@ -283,7 +303,7 @@ export function BankRegisterEntryDrawer({
           <QbSearchableSelect
             label="Transaction type"
             value={transactionTypeId}
-            options={(txTypesQuery.data ?? []).map((t) => ({ value: String(t.id), label: t.name }))}
+            options={manualRegisterTxTypeOptions}
             onChange={setTransactionTypeId}
           />
           <QbGroupedUnitSelect

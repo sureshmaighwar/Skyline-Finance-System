@@ -243,3 +243,16 @@ export function formatBankMoney(value: string | number, currency = "EGP"): strin
   if (!Number.isFinite(n)) return "—";
   return new Intl.NumberFormat("en-EG", { style: "currency", currency, minimumFractionDigits: 2 }).format(n);
 }
+
+/** Transaction type names blocked for manual register create/update (see bank_services.create_register_entry). */
+export const REGISTER_MANUAL_BLOCKED_TX_NAMES = new Set(["journal entry", "transfer"]);
+
+export type RegisterTxTypeOption = { id: number; name: string; kind: string };
+
+export function isManualRegisterTxTypeBlocked(name: string): boolean {
+  return REGISTER_MANUAL_BLOCKED_TX_NAMES.has((name || "").trim().toLowerCase());
+}
+
+export function filterManualRegisterTxTypes<T extends { name: string }>(types: T[]): T[] {
+  return types.filter((t) => !isManualRegisterTxTypeBlocked(t.name));
+}
