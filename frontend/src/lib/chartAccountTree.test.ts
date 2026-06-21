@@ -90,7 +90,9 @@ describe("buildChartAccountTreeOptions", () => {
     ]);
 
     const child = options.find((o) => o.value === "2");
-    expect(child?.subLabel).toMatch(/^Sub-account of 61000 General Admin/);
+    expect(child?.subLabel).toMatch(/^Sub-account of 61000/);
+    expect(child?.subLabel?.length).toBeLessThanOrEqual(28);
+    expect(child?.subLabel).toMatch(/\u2026$/);
   });
 
   it("expense_payment prioritizes ASSET section and still includes expense accounts", () => {
