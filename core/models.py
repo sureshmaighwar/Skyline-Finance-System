@@ -1100,6 +1100,8 @@ class BankRegisterEntry(models.Model):
     SOURCE_BILL_PAYMENT = "bill_payment"
     SOURCE_INVOICE_PAYMENT = "invoice_payment"
     SOURCE_EXPENSE = "expense"
+    SOURCE_BILL = "bill"
+    SOURCE_INVOICE = "invoice"
     SOURCE_CHOICES = [
         (SOURCE_MANUAL, "Manual"),
         (SOURCE_RECEPTIONIST, "Receptionist"),
@@ -1108,6 +1110,8 @@ class BankRegisterEntry(models.Model):
         (SOURCE_BILL_PAYMENT, "Bill Payment"),
         (SOURCE_INVOICE_PAYMENT, "Invoice Payment"),
         (SOURCE_EXPENSE, "Expense"),
+        (SOURCE_BILL, "Bill"),
+        (SOURCE_INVOICE, "Invoice"),
     ]
 
     bank_account = models.ForeignKey(BankAccount, models.CASCADE, related_name="register_entries")

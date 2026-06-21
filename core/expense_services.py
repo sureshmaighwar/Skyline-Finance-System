@@ -15,7 +15,6 @@ from django.utils import timezone
 
 from core import bank_services
 from core.audit import write_audit
-from core.bank_constants import SIDE_CREDIT
 from core.models import (
     BankRegisterEntry,
     BankTransactionType,
@@ -58,12 +57,16 @@ def _room_label(room: Room | None) -> str:
 
 
 def _category_summary(lines: list[ExpenseLine]) -> str:
-    categories = [ln.category for ln in lines if ln.category_id]
-    if not categories:
+    labels: list[str] = []
+    for ln in lines:
+        if ln.chart_account_id and ln.chart_account:
+            labels.append(f"{ln.chart_account.code} {ln.chart_account.name}")
+        elif ln.category_id and ln.category:
+            labels.append(f"{ln.category.code} {ln.category.name}")
+    if not labels:
         return ""
-    if len(categories) == 1:
-        cat = categories[0]
-        return f"{cat.code} {cat.name}"
+    if len(labels) == 1:
+        return labels[0]
     return "Split"
 
 
@@ -76,24 +79,17 @@ def _expense_tx_type() -> BankTransactionType:
 
 
 def post_expense_to_register(expense: Expense, user) -> None:
-    BankRegisterEntry.objects.filter(
+    from core.register_posting_services import build_expense_register_specs, replace_source_register_entries
+
+    specs = build_expense_register_specs(expense)
+    replace_source_register_entries(
         source_type=BankRegisterEntry.SOURCE_EXPENSE,
         source_id=expense.id,
-    ).delete()
-    first_line = expense.lines.select_related("chart_account").order_by("sort_order", "id").first()
-    chart_account_id = first_line.chart_account_id if first_line else None
-    BankRegisterEntry.objects.create(
-        bank_account=expense.payment_account,
+        specs=specs,
         entry_date=expense.payment_date,
         transaction_type=_expense_tx_type(),
-        memo=expense.memo or f"Expense #{expense.ref_no}",
-        entry_name=f"Expense #{expense.ref_no}",
-        chart_account_id=chart_account_id,
-        side=SIDE_CREDIT,
-        amount=expense.total,
-        source_type=BankRegisterEntry.SOURCE_EXPENSE,
-        source_id=expense.id,
-        created_by=user,
+        user=user,
+        ref_number=str(expense.ref_no or ""),
     )
 
 
@@ -205,7 +201,8 @@ def _apply_expense_filters(qs, filters: dict[str, Any]):
 
 
 def serialize_expense_list_row(expense: Expense) -> dict[str, Any]:
-    lines = list(expense.lines.select_related("category").all())
+    lines = list(expense.lines.select_related("category", "chart_account").all())
+    first_line = lines[0] if len(lines) == 1 else None
     return {
         "id": expense.id,
         "ref_no": expense.ref_no,
@@ -216,7 +213,8 @@ def serialize_expense_list_row(expense: Expense) -> dict[str, Any]:
         "supplier_id": expense.supplier_id,
         "supplier_label": expense.supplier.display_name if expense.supplier_id and expense.supplier else "",
         "category_summary": _category_summary(lines),
-        "category_id": lines[0].category_id if len(lines) == 1 else None,
+        "category_id": first_line.category_id if first_line else None,
+        "chart_account_id": first_line.chart_account_id if first_line else None,
         "subtotal": str(expense.subtotal),
         "tax_total": str(expense.tax_total),
         "total": str(expense.total),
@@ -330,10 +328,14 @@ def _sync_lines(expense: Expense, lines_payload: list[dict[str, Any]], tax_mode:
             if tax_rate:
                 rate_percent = tax_rate.rate_percent
         _, tax_amount, _ = compute_line_totals(amount, rate_percent, tax_mode)
+        chart_account_id = row.get("chart_account_id") or None
+        category_id = row.get("category_id") or None
+        if chart_account_id:
+            category_id = None
         ExpenseLine.objects.create(
             expense=expense,
-            category_id=row.get("category_id") or None,
-            chart_account_id=row.get("chart_account_id") or None,
+            category_id=category_id,
+            chart_account_id=chart_account_id,
             description=(row.get("description") or "")[:500],
             line_memo=(row.get("line_memo") or "")[:500],
             amount=_quantize_money(amount),

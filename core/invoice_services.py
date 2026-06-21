@@ -15,7 +15,7 @@ from django.db.models import Max, Q, Sum
 
 from core.accounting_docs_services import _compute_due_date, _quantize
 from core.audit import write_audit
-from core.bank_constants import SIDE_DEBIT, TRANSACTION_KIND_PAYMENT
+from core.bank_constants import TRANSACTION_KIND_PAYMENT
 from core.expense_services import compute_line_totals
 from core.models import (
     BankAccount,
@@ -44,6 +44,7 @@ ALLOWED_ATTACHMENT_TYPES = {
     "image/png",
     "image/jpg",
 }
+TX_INVOICE = "Invoice"
 TX_INVOICE_PAYMENT = "Invoice Payment"
 
 
@@ -53,6 +54,40 @@ def _transaction_type(name: str, *, kind: str = TRANSACTION_KIND_PAYMENT) -> Ban
         defaults={"kind": kind, "is_active": True},
     )
     return row
+
+
+def post_invoice_to_register(invoice: Invoice, user) -> None:
+    """Post A/R debit and income credit for an invoice."""
+    from core.register_posting_services import build_invoice_register_specs, replace_source_register_entries
+
+    specs = build_invoice_register_specs(invoice)
+    replace_source_register_entries(
+        source_type=BankRegisterEntry.SOURCE_INVOICE,
+        source_id=invoice.id,
+        specs=specs,
+        entry_date=invoice.invoice_date,
+        transaction_type=_transaction_type(TX_INVOICE, kind="other"),
+        user=user,
+        ref_number=invoice.invoice_no or str(invoice.id),
+    )
+
+
+def post_invoice_payment_to_register(payment: InvoicePayment, user) -> None:
+    """Post deposit debit and A/R credit for receive payment."""
+    from core.register_posting_services import build_invoice_payment_register_specs, replace_source_register_entries
+
+    specs = build_invoice_payment_register_specs(payment)
+    replace_source_register_entries(
+        source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+        source_id=payment.id,
+        specs=specs,
+        entry_date=payment.payment_date,
+        transaction_type=_transaction_type(TX_INVOICE_PAYMENT, kind=TRANSACTION_KIND_PAYMENT),
+        user=user,
+        ref_number=payment.reference_no or "",
+        unit_room_id=payment.customer_room_id,
+        unit_label=payment.customer_unit_label or "",
+    )
 
 
 def next_invoice_no() -> int:
@@ -322,7 +357,6 @@ def _sync_invoice_lines(invoice: Invoice, lines: list[dict[str, Any]], amounts_a
 
 @transaction.atomic
 def create_invoice(payload: dict[str, Any], user, *, post_to_register: bool = True) -> dict[str, Any]:
-    _ = post_to_register
     currency = Currency.objects.get(pk=payload["currency_id"])
     lines = payload.get("lines") or []
     if not lines:
@@ -367,6 +401,8 @@ def create_invoice(payload: dict[str, Any], user, *, post_to_register: bool = Tr
         created_by=user,
     )
     _sync_invoice_lines(invoice, lines, amounts_are)
+    if post_to_register and not payload.get("skip_register_post"):
+        post_invoice_to_register(invoice, user)
     result = serialize_invoice(
         Invoice.objects.select_related("currency", "term", "customer_room")
         .prefetch_related("lines", "attachments")
@@ -453,6 +489,8 @@ def update_invoice(invoice_id: int, payload: dict[str, Any], user) -> dict[str, 
     if "form_settings" in payload:
         invoice.form_settings = payload.get("form_settings") or {}
     invoice.save()
+    if not payload.get("skip_register_post"):
+        post_invoice_to_register(invoice, user)
     result = serialize_invoice(
         Invoice.objects.select_related("currency", "term", "customer_room")
         .prefetch_related("lines", "attachments")
@@ -555,6 +593,9 @@ def delete_invoice(invoice_id: int, user=None) -> None:
         raise ValueError("Only open invoices with no payments can be deleted.")
     if invoice.payment_lines.exists():
         raise ValueError("Invoices with payments cannot be deleted.")
+    from core.register_posting_services import delete_source_register_entries
+
+    delete_source_register_entries(BankRegisterEntry.SOURCE_INVOICE, invoice.id)
     invoice_no = invoice.invoice_no
     invoice.delete()
     write_audit(
@@ -740,21 +781,7 @@ def create_invoice_payment(payload: dict[str, Any], user, *, post_to_register: b
         invoice.status = Invoice.STATUS_PAID if invoice.balance_due <= 0 else Invoice.STATUS_PARTIAL
         invoice.save(update_fields=["balance_due", "status", "updated_at"])
     if post_to_register:
-        tx_type = _transaction_type(TX_INVOICE_PAYMENT, kind=TRANSACTION_KIND_PAYMENT)
-        BankRegisterEntry.objects.create(
-            bank_account=deposit_account,
-            entry_date=payment.payment_date,
-            transaction_type=tx_type,
-            memo=payment.memo or "Invoice payment",
-            entry_name=_customer_label(payment.customer_room_id, payment.customer_unit_label) or "Receive Payment",
-            side=SIDE_DEBIT,
-            amount=amount_received,
-            source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
-            source_id=payment.id,
-            unit_room_id=payment.customer_room_id,
-            unit_label=payment.customer_unit_label or "",
-            created_by=user,
-        )
+        post_invoice_payment_to_register(payment, user)
     result = serialize_invoice_payment(
         InvoicePayment.objects.select_related(
             "deposit_account", "currency", "payment_method", "customer_room"
@@ -850,51 +877,59 @@ def generate_invoice_pdf(invoice_id: int) -> bytes:
     """Generate a simple A4 PDF for an invoice."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
 
+    from core.pdf_fonts import pdf_cell_paragraph, pdf_title_paragraph, register_pdf_fonts
+
+    register_pdf_fonts()
     data = get_invoice(invoice_id)
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=A4)
-    styles = getSampleStyleSheet()
     story = [
-        Paragraph(f"Invoice {data['invoice_no']}", styles["Title"]),
-        Paragraph(f"Customer: {data['customer_label']}", styles["Normal"]),
-        Paragraph(f"Date: {data['invoice_date']} · Due: {data['due_date'] or '—'}", styles["Normal"]),
+        pdf_title_paragraph(f"Invoice {data['invoice_no']}", font_size=14, bold=True),
+        pdf_cell_paragraph(f"Customer: {data['customer_label']}", font_size=10),
+        pdf_cell_paragraph(f"Date: {data['invoice_date']} · Due: {data['due_date'] or '—'}", font_size=10),
         Spacer(1, 12),
     ]
-    table_data = [["Description", "Qty", "Rate", "Amount", "Tax"]]
+    table_data = [[pdf_cell_paragraph(h, bold=True) for h in ["Description", "Qty", "Rate", "Amount", "Tax"]]]
     for ln in data["lines"]:
         table_data.append(
             [
-                ln.get("description") or ln.get("product_service_name") or "",
-                ln["qty"],
-                ln["rate"],
-                ln["amount"],
-                ln["tax_amount"],
+                pdf_cell_paragraph(ln.get("description") or ln.get("product_service_name") or ""),
+                pdf_cell_paragraph(ln["qty"], align="right"),
+                pdf_cell_paragraph(ln["rate"], align="right"),
+                pdf_cell_paragraph(ln["amount"], align="right"),
+                pdf_cell_paragraph(ln["tax_amount"], align="right"),
             ]
         )
-    table_data.extend(
-        [
-            ["", "", "Subtotal", data["subtotal"], ""],
-            ["", "", "Tax", data["tax_total"], ""],
-            ["", "", "Discount", data["discount_amount"], ""],
-            ["", "", "Total", data["total"], ""],
-            ["", "", "Balance due", data["balance_due"], ""],
-        ]
-    )
+    for label, value in [
+        ("Subtotal", data["subtotal"]),
+        ("Tax", data["tax_total"]),
+        ("Discount", data["discount_amount"]),
+        ("Total", data["total"]),
+        ("Balance due", data["balance_due"]),
+    ]:
+        table_data.append(
+            [
+                pdf_cell_paragraph(""),
+                pdf_cell_paragraph(""),
+                pdf_cell_paragraph(label, align="right"),
+                pdf_cell_paragraph(value, align="right"),
+                pdf_cell_paragraph(""),
+            ]
+        )
     table = Table(table_data, colWidths=[220, 50, 70, 70, 60])
     table.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ]
         )
     )
     story.append(table)
     if data.get("note_to_customer"):
-        story.extend([Spacer(1, 12), Paragraph(data["note_to_customer"], styles["Normal"])])
+        story.extend([Spacer(1, 12), pdf_cell_paragraph(data["note_to_customer"], font_size=10)])
     doc.build(story)
     return buffer.getvalue()

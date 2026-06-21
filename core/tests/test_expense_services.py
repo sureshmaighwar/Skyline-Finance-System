@@ -47,7 +47,7 @@ class ComputeExpenseTotalsTests(SimpleTestCase):
 
 
 class ExpenseCreateUpdateSerializerTests(SimpleTestCase):
-    def test_requires_payee_or_supplier(self):
+    def test_accepts_neither_payee_nor_supplier(self):
         ser = ExpenseCreateUpdateSerializer(
             data={
                 "payment_account_id": 1,
@@ -56,8 +56,7 @@ class ExpenseCreateUpdateSerializerTests(SimpleTestCase):
                 "lines": [{"category_id": 1, "amount": "100.00"}],
             }
         )
-        self.assertFalse(ser.is_valid())
-        self.assertIn("payee_room_id", ser.errors)
+        self.assertTrue(ser.is_valid(), ser.errors)
 
     def test_accepts_supplier_without_payee(self):
         ser = ExpenseCreateUpdateSerializer(
@@ -67,6 +66,17 @@ class ExpenseCreateUpdateSerializerTests(SimpleTestCase):
                 "payment_date": "2026-01-01",
                 "currency_id": 1,
                 "lines": [{"category_id": 1, "amount": "100.00"}],
+            }
+        )
+        self.assertTrue(ser.is_valid(), ser.errors)
+
+    def test_accepts_chart_account_id_without_category(self):
+        ser = ExpenseCreateUpdateSerializer(
+            data={
+                "payment_account_id": 1,
+                "payment_date": "2026-01-01",
+                "currency_id": 1,
+                "lines": [{"chart_account_id": 5, "category_id": None, "amount": "100.00"}],
             }
         )
         self.assertTrue(ser.is_valid(), ser.errors)
@@ -108,3 +118,35 @@ class ExpenseCreateUpdateSerializerTests(SimpleTestCase):
             }
         )
         self.assertTrue(ser.is_valid(), ser.errors)
+
+
+class CategorySummaryTests(SimpleTestCase):
+    def test_prefers_chart_account_label(self) -> None:
+        from core.expense_services import _category_summary
+
+        line = SimpleNamespace(
+            category_id=None,
+            category=None,
+            chart_account_id=5,
+            chart_account=SimpleNamespace(code="51106", name="visa"),
+        )
+        self.assertEqual(_category_summary([line]), "51106 visa")
+
+    def test_split_when_multiple_chart_accounts(self) -> None:
+        from core.expense_services import _category_summary
+
+        lines = [
+            SimpleNamespace(
+                category_id=None,
+                category=None,
+                chart_account_id=1,
+                chart_account=SimpleNamespace(code="51106", name="visa"),
+            ),
+            SimpleNamespace(
+                category_id=None,
+                category=None,
+                chart_account_id=2,
+                chart_account=SimpleNamespace(code="61001", name="misc"),
+            ),
+        ]
+        self.assertEqual(_category_summary(lines), "Split")

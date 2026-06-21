@@ -52,6 +52,7 @@ ALLOWED_ATTACHMENT_TYPES = {
 
 TX_JOURNAL = "Journal Entry"
 TX_TRANSFER = "Transfer"
+TX_BILL = "Bill"
 TX_BILL_PAYMENT = "Bill Payment"
 
 
@@ -1156,6 +1157,37 @@ def _serialize_bill_import_stub(bill: Bill) -> dict[str, Any]:
     }
 
 
+def post_bill_to_register(bill: Bill, user) -> None:
+    """Post bill debits (category lines) and A/P credit to account registers."""
+    from core.register_posting_services import build_bill_register_specs, replace_source_register_entries
+
+    specs = build_bill_register_specs(bill)
+    replace_source_register_entries(
+        source_type=BankRegisterEntry.SOURCE_BILL,
+        source_id=bill.id,
+        specs=specs,
+        entry_date=bill.bill_date,
+        transaction_type=_transaction_type(TX_BILL),
+        user=user,
+        ref_number=bill.bill_no or str(bill.id),
+    )
+
+
+def post_bill_payment_to_register(payment: BillPayment, user) -> None:
+    """Post A/P debit and payment account credit for a bill payment."""
+    from core.register_posting_services import build_bill_payment_register_specs, replace_source_register_entries
+
+    specs = build_bill_payment_register_specs(payment)
+    replace_source_register_entries(
+        source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT,
+        source_id=payment.id,
+        specs=specs,
+        entry_date=payment.payment_date,
+        transaction_type=_transaction_type(TX_BILL_PAYMENT, kind=TRANSACTION_KIND_PAYMENT),
+        user=user,
+    )
+
+
 @transaction.atomic
 def create_bill(
     payload: dict[str, Any],
@@ -1164,7 +1196,6 @@ def create_bill(
     import_mode: bool = False,
     post_to_register: bool = True,
 ) -> dict[str, Any]:
-    _ = post_to_register
     supplier = Supplier.objects.select_related("currency").get(pk=payload["supplier_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
     amounts_are = payload.get("amounts_are", Bill.AMOUNTS_EXCLUSIVE)
@@ -1195,6 +1226,8 @@ def create_bill(
     )
     _sync_bill_category_lines(bill, cat_lines, amounts_are)
     _sync_bill_item_lines(bill, item_lines, amounts_are)
+    if post_to_register and not payload.get("skip_register_post"):
+        post_bill_to_register(bill, user)
     if import_mode or payload.get("import_mode"):
         return _serialize_bill_import_stub(bill)
     return serialize_bill(
@@ -1258,6 +1291,8 @@ def update_bill(bill_id: int, payload: dict[str, Any], user) -> dict[str, Any]:
     if "memo" in payload:
         bill.memo = (payload.get("memo") or "")[:5000]
     bill.save()
+    if not payload.get("skip_register_post"):
+        post_bill_to_register(bill, user)
     return serialize_bill(
         Bill.objects.select_related("supplier", "customer", "currency", "term")
         .prefetch_related("category_lines", "item_lines", "attachments")
@@ -1329,6 +1364,9 @@ def delete_bill(bill_id: int) -> None:
         raise ValueError("Bills with payments cannot be deleted.")
     if bill.status == Bill.STATUS_PARTIAL and bill.balance_due > 0:
         raise ValueError("Partially paid bills cannot be deleted. Use Pay Bills to adjust.")
+    from core.register_posting_services import delete_source_register_entries
+
+    delete_source_register_entries(BankRegisterEntry.SOURCE_BILL, bill.id)
     bill.delete()
 
 
@@ -1973,19 +2011,7 @@ def create_bill_payment(payload: dict[str, Any], user, *, post_to_register: bool
         bill.status = Bill.STATUS_PAID if bill.balance_due <= 0 else Bill.STATUS_PARTIAL
         bill.save(update_fields=["balance_due", "status", "updated_at"])
     if post_to_register:
-        tx_type = _transaction_type(TX_BILL_PAYMENT, kind=TRANSACTION_KIND_PAYMENT)
-        BankRegisterEntry.objects.create(
-            bank_account=payment_account,
-            entry_date=payment.payment_date,
-            transaction_type=tx_type,
-            memo=payment.memo or "Bill payment",
-            entry_name="Bill payment",
-            side=SIDE_CREDIT,
-            amount=total_amount,
-            source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT,
-            source_id=payment.id,
-            created_by=user,
-        )
+        post_bill_payment_to_register(payment, user)
     return serialize_bill_payment(
         BillPayment.objects.select_related("payment_account", "currency").prefetch_related("lines__bill").get(
             pk=payment.id
