@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
@@ -10,9 +11,104 @@ from django.db import transaction
 from django.db.models import F
 
 from core.accounting_docs_services import _quantize
+from core.import_services.gl_transaction_router import (
+    _GL_MEMO_KEY_PATTERN,
+    _QB_IMPORT_PAYMENT_KEY_RE,
+)
 from core.models import BankRegisterEntry, Bill, BillPayment, BillPaymentLine
 
 _GL_PAYMENT_MARKER = "QB-GL-"
+
+
+def _extract_gl_fingerprint_from_memo(memo: str) -> str | None:
+    """Return primary GL fingerprint embedded in a document memo."""
+    for match in _GL_MEMO_KEY_PATTERN.finditer(memo or ""):
+        return match.group(1)
+    import_match = _QB_IMPORT_PAYMENT_KEY_RE.search(memo or "")
+    if import_match:
+        return import_match.group(1)
+    return None
+
+
+def _delete_bill_payment_and_register(payment: BillPayment) -> None:
+    bill_ids = list(payment.lines.values_list("bill_id", flat=True))
+    BankRegisterEntry.objects.filter(
+        source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT,
+        source_id=payment.id,
+    ).delete()
+    payment.delete()
+    for bill_id in bill_ids:
+        bill = Bill.objects.select_for_update().filter(pk=bill_id).first()
+        if not bill:
+            continue
+        _apply_bill_balance(bill, _recalculate_bill_balance(bill))
+
+
+def plan_duplicate_gl_bill_payment_repair() -> dict[str, Any]:
+    """Dry-run: duplicate GL bill payments sharing the same fingerprint key."""
+    by_key: dict[str, list[BillPayment]] = defaultdict(list)
+    for payment in BillPayment.objects.filter(memo__icontains=_GL_PAYMENT_MARKER).order_by("id"):
+        key = _extract_gl_fingerprint_from_memo(payment.memo or "")
+        if key:
+            by_key[key].append(payment)
+
+    to_remove: list[dict[str, str | int]] = []
+    for key, payments in by_key.items():
+        if len(payments) <= 1:
+            continue
+        for payment in payments[1:]:
+            to_remove.append(
+                {
+                    "payment_id": payment.id,
+                    "payment_date": payment.payment_date.isoformat() if payment.payment_date else "",
+                    "fingerprint": key,
+                    "memo": (payment.memo or "")[:120],
+                }
+            )
+    return {
+        "payments_to_remove": len(to_remove),
+        "duplicate_key_groups": sum(1 for payments in by_key.values() if len(payments) > 1),
+        "samples": to_remove[:15],
+    }
+
+
+@transaction.atomic
+def apply_duplicate_gl_bill_payment_repair() -> dict[str, Any]:
+    """Remove duplicate GL bill payments (keep earliest per fingerprint) and recalc bill balances."""
+    plan = plan_duplicate_gl_bill_payment_repair()
+    if plan["payments_to_remove"] == 0:
+        return {**plan, "payments_removed": 0, "bills_recalculated": 0}
+
+    by_key: dict[str, list[BillPayment]] = defaultdict(list)
+    for payment in BillPayment.objects.filter(memo__icontains=_GL_PAYMENT_MARKER).order_by("id"):
+        key = _extract_gl_fingerprint_from_memo(payment.memo or "")
+        if key:
+            by_key[key].append(payment)
+
+    removed = 0
+    bill_ids: set[int] = set()
+    for payments in by_key.values():
+        if len(payments) <= 1:
+            continue
+        for payment in payments[1:]:
+            bill_ids.update(payment.lines.values_list("bill_id", flat=True))
+            _delete_bill_payment_and_register(payment)
+            removed += 1
+
+    bills_recalculated = 0
+    for bill_id in bill_ids:
+        bill = Bill.objects.select_for_update().filter(pk=bill_id).first()
+        if not bill:
+            continue
+        _apply_bill_balance(bill, _recalculate_bill_balance(bill))
+        bills_recalculated += 1
+
+    return {
+        **plan,
+        "payments_removed": removed,
+        "bills_recalculated": bills_recalculated,
+        "bill_payments_after": BillPayment.objects.filter(memo__icontains=_GL_PAYMENT_MARKER).count(),
+    }
 
 
 @dataclass
@@ -137,4 +233,79 @@ def apply_anachronistic_gl_payment_repair(*, egp_only: bool = False) -> dict[str
         "lines_removed": removed,
         "bills_reopened": bills_reopened,
         "payments_deleted": payments_deleted,
+    }
+
+
+def plan_duplicate_vendor_credit_repair() -> dict[str, Any]:
+    """Dry-run: duplicate OPEN vendor credit bills sharing supplier/date/amount."""
+    groups: dict[tuple[int, str, str], list[Bill]] = defaultdict(list)
+    for bill in Bill.objects.filter(
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__lt=0,
+    ).select_related("supplier").order_by("id"):
+        key = (
+            bill.supplier_id,
+            str(_quantize(abs(Decimal(str(bill.balance_due or "0"))))),
+            bill.bill_date.isoformat() if bill.bill_date else "",
+        )
+        groups[key].append(bill)
+
+    to_remove: list[dict[str, str | int]] = []
+    for key, bills in groups.items():
+        if len(bills) <= 1:
+            continue
+        for bill in bills[1:]:
+            to_remove.append(
+                {
+                    "bill_id": bill.id,
+                    "supplier_id": key[0],
+                    "supplier_name": bill.supplier.display_name if bill.supplier_id else "",
+                    "bill_date": key[2],
+                    "balance_due": str(bill.balance_due),
+                    "bill_no": bill.bill_no or "",
+                }
+            )
+    return {
+        "credits_to_remove": len(to_remove),
+        "duplicate_groups": sum(1 for bills in groups.values() if len(bills) > 1),
+        "samples": to_remove[:15],
+    }
+
+
+@transaction.atomic
+def apply_duplicate_vendor_credit_repair() -> dict[str, Any]:
+    """Remove duplicate vendor credit bills (keep earliest per supplier/date/amount)."""
+    from core.accounting_docs_services import delete_bill
+
+    plan = plan_duplicate_vendor_credit_repair()
+    if plan["credits_to_remove"] == 0:
+        return {**plan, "credits_removed": 0}
+
+    groups: dict[tuple[int, str, str], list[Bill]] = defaultdict(list)
+    for bill in Bill.objects.filter(
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__lt=0,
+    ).order_by("id"):
+        key = (
+            bill.supplier_id,
+            str(_quantize(abs(Decimal(str(bill.balance_due or "0"))))),
+            bill.bill_date.isoformat() if bill.bill_date else "",
+        )
+        groups[key].append(bill)
+
+    removed = 0
+    for bills in groups.values():
+        if len(bills) <= 1:
+            continue
+        for bill in bills[1:]:
+            delete_bill(bill.id)
+            removed += 1
+
+    return {
+        **plan,
+        "credits_removed": removed,
+        "open_vendor_credits_after": Bill.objects.filter(
+            status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+            balance_due__lt=0,
+        ).count(),
     }

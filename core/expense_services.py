@@ -361,7 +361,13 @@ def _serialize_expense_import_stub(expense: Expense) -> dict[str, Any]:
 
 
 @transaction.atomic
-def create_expense(payload: dict[str, Any], user, *, import_mode: bool = False) -> dict[str, Any]:
+def create_expense(
+    payload: dict[str, Any],
+    user,
+    *,
+    import_mode: bool = False,
+    post_to_register: bool = True,
+) -> dict[str, Any]:
     from core.models import BankAccount
 
     if not BankAccount.objects.filter(pk=payload["payment_account_id"]).exists():
@@ -387,7 +393,8 @@ def create_expense(payload: dict[str, Any], user, *, import_mode: bool = False) 
         updated_by=user,
     )
     _sync_lines(expense, lines, expense.tax_mode)
-    if not payload.get("skip_register_post"):
+    should_post_register = post_to_register and not payload.get("skip_register_post")
+    if should_post_register:
         post_expense_to_register(expense, user)
         bank_services._RECEPTIONIST_TOTAL_CACHE.clear()
     write_audit(

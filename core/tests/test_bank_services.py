@@ -320,7 +320,7 @@ class RegisterEntryActionsTests(SimpleTestCase):
 
 
 class SerializeBankAccountListBalanceTests(SimpleTestCase):
-    def test_quickbooks_balance_is_starting_only(self) -> None:
+    def test_quickbooks_balance_uses_reference_balance(self) -> None:
         row = SimpleNamespace(
             id=1,
             code="11101",
@@ -333,7 +333,8 @@ class SerializeBankAccountListBalanceTests(SimpleTestCase):
             is_subaccount=False,
             currency_id=1,
             currency=SimpleNamespace(code="EGP"),
-            starting_balance=Decimal("102497.44"),
+            starting_balance=Decimal("0"),
+            reference_balance=Decimal("102497.44"),
             balance_as_of_date=None,
             receptionist_register=False,
             is_active=True,
@@ -342,8 +343,9 @@ class SerializeBankAccountListBalanceTests(SimpleTestCase):
         )
         payload = serialize_bank_account_list(row, manual_delta=Decimal("-840409.00"))
         self.assertEqual(payload["quickbooks_balance"], "102497.44")
-        self.assertEqual(payload["bank_balance"], "-737911.56")
-        self.assertEqual(payload["starting_balance"], "102497.44")
+        self.assertEqual(payload["bank_balance"], "-840409.00")
+        self.assertEqual(payload["starting_balance"], "0.00")
+        self.assertEqual(payload["reference_balance"], "102497.44")
 
 
 class ReconcileCoaBankBalanceTests(TestCase):

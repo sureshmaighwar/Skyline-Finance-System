@@ -85,7 +85,7 @@ class SupplierMailingAddressTests(SimpleTestCase):
 
 
 class SupplierDisplayOpenBalanceTests(SimpleTestCase):
-    def test_prefers_reported_open_balance(self) -> None:
+    def test_uses_live_open_bills_not_reported_snapshot(self) -> None:
         from core.accounting_docs_services import supplier_display_open_balance
 
         supplier = SimpleNamespace(
@@ -94,18 +94,13 @@ class SupplierDisplayOpenBalanceTests(SimpleTestCase):
             currency_id=1,
             currency=SimpleNamespace(code="EGP"),
         )
-        with patch("core.accounting_docs_services.calc_supplier_open_balance") as mock_calc:
+        with patch(
+            "core.accounting_docs_services.calc_supplier_open_balance",
+            return_value=Decimal("-5130.00"),
+        ) as mock_calc:
             balance = supplier_display_open_balance(supplier)
-        mock_calc.assert_not_called()
-        self.assertEqual(balance, Decimal("4650000.00"))
-
-    def test_falls_back_to_open_bills(self) -> None:
-        from core.accounting_docs_services import supplier_display_open_balance
-
-        supplier = SimpleNamespace(id=2, reported_open_balance=None)
-        with patch("core.accounting_docs_services.calc_supplier_open_balance", return_value=Decimal("1500.00")):
-            balance = supplier_display_open_balance(supplier)
-        self.assertEqual(balance, Decimal("1500.00"))
+        mock_calc.assert_called_once_with(1)
+        self.assertEqual(balance, Decimal("-5130.00"))
 
     def test_serialize_supplier_includes_balance_source(self) -> None:
         from core.accounting_docs_services import serialize_supplier
@@ -149,9 +144,13 @@ class SupplierDisplayOpenBalanceTests(SimpleTestCase):
             reported_open_balance=Decimal("2500.00"),
         )
         with patch("core.accounting_docs_services.build_supplier_mailing_address", return_value=""):
-            data = serialize_supplier(supplier)
+            with patch(
+                "core.accounting_docs_services.calc_supplier_open_balance",
+                return_value=Decimal("2500.00"),
+            ):
+                data = serialize_supplier(supplier)
         self.assertEqual(data["open_balance"], "2500.00")
-        self.assertEqual(data["open_balance_source"], "quickbooks_import")
+        self.assertEqual(data["open_balance_source"], "open_bills")
 
 
 class SupplierFuzzyMatchTests(TestCase):

@@ -185,6 +185,9 @@ export default function SuppliersPage() {
                     <td className="px-4 py-3 text-right tabular-nums">
                       <span title={row.open_balance_source === "quickbooks_import" ? "QuickBooks Suppliers.xls reference balance" : "Live open bills balance"}>
                         {formatAccountingMoney(row.open_balance, row.currency_code || "EGP")}
+                        {Number.parseFloat(row.open_balance ?? "0") < 0 ? (
+                          <span className="ml-1 text-[10px] font-medium text-emerald-700">(credit)</span>
+                        ) : null}
                       </span>
                       {row.open_balance_source === "quickbooks_import" ? (
                         <span className="ml-1 text-[10px] font-medium uppercase text-slate-400">QB</span>

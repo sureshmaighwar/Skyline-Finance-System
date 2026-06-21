@@ -24,3 +24,8 @@ scripts/_tmp_*.py
 scripts_analyze_*.py
 tools/
 data/unit108_gl_analysis.json
+
+# Graphify: canonical graph under DOCS/graphify/; root copy is rebuild scratch
+/graphify-out/
+
+data/project_gl_cache/

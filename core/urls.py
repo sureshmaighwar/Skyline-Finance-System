@@ -9,6 +9,7 @@ from core import bank_views
 from core import accounting_docs_views
 from core import invoice_views
 from core import admin_security_views
+from core import gl_import_views
 from core import import_views
 from core.financial_reports import views as financial_report_views
 
@@ -154,6 +155,9 @@ urlpatterns = [
     path("imports/commit/", import_views.ImportCommitView.as_view()),
     path("imports/entities/", import_views.ImportEntitiesView.as_view()),
     path("imports/templates/<str:entity>/", import_views.ImportTemplateView.as_view()),
+    path("imports/gl-all-accounts/", gl_import_views.GlImportRunCreateView.as_view()),
+    path("imports/gl-all-accounts/<int:run_id>/", gl_import_views.GlImportRunStatusView.as_view()),
+    path("imports/gl-all-accounts/<int:run_id>/audit/", gl_import_views.GlImportRunAuditView.as_view()),
     path("financial-reports/catalog/", financial_report_views.FinancialReportCatalogView.as_view()),
     path("financial-reports/run/", financial_report_views.FinancialReportRunView.as_view()),
     path("financial-reports/download/", financial_report_views.FinancialReportExportView.as_view()),

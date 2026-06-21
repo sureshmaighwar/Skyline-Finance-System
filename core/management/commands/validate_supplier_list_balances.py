@@ -19,11 +19,34 @@ class Command(BaseCommand):
             required=True,
             help="Path to QuickBooks Suppliers.xls.",
         )
+        parser.add_argument(
+            "--count-only",
+            action="store_true",
+            help="Match vendor names/count only; skip Open Balance reference comparison.",
+        )
 
     def handle(self, *args, **options) -> None:
         path = Path(options["suppliers_xls"]).expanduser()
         if not path.is_file():
             raise CommandError(f"File not found: {path}")
+
+        if options.get("count_only"):
+            from core.reference_balance_services import validate_suppliers_master_count
+
+            result = validate_suppliers_master_count(path)
+            if result.get("error"):
+                raise CommandError(result["error"])
+            self.stdout.write(
+                f"Expected from xls: {result['expected_count']} | DB active suppliers: {result['db_count']} | "
+                f"matched: {result['matched_ok']} | missing DB: {result['missing_db_count']}"
+            )
+            for name in result.get("missing_db") or []:
+                self.stdout.write(f"  MISSING DB: {name}")
+            if result["missing_db_count"]:
+                self.stdout.write(self.style.WARNING("FAIL — re-run import_suppliers_master"))
+            else:
+                self.stdout.write(self.style.SUCCESS("PASS — all Suppliers.xls vendors found in DB."))
+            return
 
         result = validate_supplier_list_balances(path)
         if result.get("error"):

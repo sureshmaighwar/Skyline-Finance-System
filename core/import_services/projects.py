@@ -217,6 +217,7 @@ def preview_rows(
 
 @transaction.atomic
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
+    import_balances = options.get("import_balances", True) is not False
     created = updated = skipped = errors = 0
     for row in parsed_rows:
         if row.get("errors"):
@@ -233,26 +234,27 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             "end_date": _parse_date(row.get("end_date") or ""),
             "notes": row.get("notes") or "",
             "external_ref": row.get("external_ref") or "",
-            "budget_amount": _parse_decimal(row.get("budget_amount") or ""),
-            "reported_income": _parse_decimal(row.get("reported_income") or ""),
-            "reported_costs": _parse_decimal(row.get("reported_costs") or ""),
-            "reported_profit": _parse_decimal(row.get("reported_profit") or ""),
             "is_active": True,
         }
+        if import_balances:
+            payload.update(
+                {
+                    "budget_amount": _parse_decimal(row.get("budget_amount") or ""),
+                    "reported_income": _parse_decimal(row.get("reported_income") or ""),
+                    "reported_costs": _parse_decimal(row.get("reported_costs") or ""),
+                    "reported_profit": _parse_decimal(row.get("reported_profit") or ""),
+                }
+            )
         existing_id = row.get("existing_id")
+        balance_fields = {"reported_income", "reported_costs", "reported_profit", "budget_amount"}
         if existing_id:
             proj = CustomerProject.objects.get(pk=existing_id)
             for field, value in payload.items():
                 if field == "customer_id":
                     proj.customer_id = value
-                elif value is not None or field in {
-                    "notes",
-                    "external_ref",
-                    "reported_income",
-                    "reported_costs",
-                    "reported_profit",
-                    "budget_amount",
-                }:
+                elif field in balance_fields and not import_balances:
+                    continue
+                elif value is not None or field in {"notes", "external_ref", *balance_fields}:
                     setattr(proj, field, value)
             proj.save()
             updated += 1

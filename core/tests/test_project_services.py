@@ -19,11 +19,18 @@ from core.models import (
     CustomerProject,
     Expense,
     ExpenseLine,
+    Invoice,
+    InvoiceLine,
     JournalEntry,
     JournalEntryLine,
     Supplier,
 )
-from core.project_services import list_project_transactions, resolve_project_from_gl, resolve_project_ref_token
+from core.project_services import (
+    list_project_transactions,
+    normalize_gl_customer_unit_label,
+    resolve_project_from_gl,
+    resolve_project_ref_token,
+)
 
 
 def _isolated_gl_cache(testcase: TestCase) -> None:
@@ -85,6 +92,10 @@ class ResolveProjectFromGlTests(TestCase):
     def test_matches_customer_column_unit_108(self) -> None:
         matched = resolve_project_from_gl(customer_col="Unit 108")
         self.assertEqual(matched.id, self.project.id)
+
+    def test_normalize_customer_unit_label_from_cash_customer_name(self) -> None:
+        label = normalize_gl_customer_unit_label(name="Cash customer EGP:Unit 108", customer_col="")
+        self.assertEqual(label, "Unit 108")
 
     def test_ref_token_from_name_when_external_ref_empty(self) -> None:
         self.project.external_ref = ""
@@ -223,6 +234,36 @@ class ListProjectTransactionsTests(TestCase):
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["results"][0]["type"], "Bill")
 
+    def test_includes_invoices_matching_customer_unit_label(self) -> None:
+        invoice = Invoice.objects.create(
+            customer_unit_label="Unit 108",
+            invoice_date=date(2025, 6, 1),
+            currency=self.currency,
+            total=Decimal("500.00"),
+            subtotal=Decimal("500.00"),
+            status=Invoice.STATUS_OPEN,
+        )
+        InvoiceLine.objects.create(
+            invoice=invoice,
+            description="Rental revenue",
+            qty=Decimal("1"),
+            rate=Decimal("500.00"),
+            amount=Decimal("500.00"),
+        )
+        Invoice.objects.create(
+            customer_unit_label="Unit 999",
+            invoice_date=date(2025, 6, 2),
+            currency=self.currency,
+            total=Decimal("100.00"),
+            subtotal=Decimal("100.00"),
+            status=Invoice.STATUS_OPEN,
+        )
+
+        result = list_project_transactions(self.project.id)
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["results"][0]["source"], "invoice")
+        self.assertEqual(result["results"][0]["source_id"], invoice.id)
+
 
 class ProjectRegisterParityTests(TestCase):
     def setUp(self) -> None:
@@ -252,7 +293,7 @@ class ProjectRegisterParityTests(TestCase):
             defaults={"kind": "payment", "is_active": True},
         )
 
-    def test_list_includes_tagged_register_payment(self) -> None:
+    def test_list_excludes_tagged_register_without_gl_cache(self) -> None:
         from core.models import BankRegisterEntry
 
         BankRegisterEntry.objects.create(
@@ -266,10 +307,46 @@ class ProjectRegisterParityTests(TestCase):
             qb_extra={"project_id": self.project.id, "project_ref": "108", "project_raw": "Unit 108"},
         )
         result = list_project_transactions(self.project.id)
+        self.assertEqual(result["count"], 0)
+
+    def test_list_uses_gl_cache_instead_of_register(self) -> None:
+        from core.models import BankRegisterEntry
+        from core.project_gl_index_services import save_project_gl_cache
+
+        BankRegisterEntry.objects.create(
+            bank_account=self.bank,
+            transaction_type=self.payment_type,
+            entry_date=date(2025, 12, 1),
+            side="debit",
+            amount=Decimal("1800.00"),
+            memo="Booking Unit 108",
+            entry_name="Cash customer EGP:Unit 108",
+            qb_extra={"project_id": self.project.id, "project_ref": "108", "project_raw": "Unit 108"},
+        )
+        save_project_gl_cache(
+            self.project,
+            [
+                {
+                    "id": "gl-payment-1",
+                    "date": "2025-12-01",
+                    "type": "Payment",
+                    "number": "",
+                    "name": "Cash customer EGP:Unit 108",
+                    "memo": "Booking Unit 108",
+                    "amount": "1800.00",
+                    "currency_code": "EGP",
+                    "status": "Posted",
+                    "source": "gl",
+                    "source_id": None,
+                }
+            ],
+        )
+        result = list_project_transactions(self.project.id)
         self.assertEqual(result["count"], 1)
+        self.assertEqual(result["results"][0]["source"], "gl")
         self.assertEqual(result["results"][0]["type"], "Payment")
 
-    def test_list_includes_register_tagged_by_project_raw_only(self) -> None:
+    def test_list_excludes_register_tag_without_gl_cache(self) -> None:
         from core.models import BankRegisterEntry
 
         BankRegisterEntry.objects.create(
@@ -282,7 +359,7 @@ class ProjectRegisterParityTests(TestCase):
             qb_extra={"project_ref": "", "project_raw": "Unit 108"},
         )
         result = list_project_transactions(self.project.id)
-        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["count"], 0)
 
     def test_register_enrichment_shows_customer_project_name(self) -> None:
         from core.models import BankRegisterEntry, BankTransactionType, Expense

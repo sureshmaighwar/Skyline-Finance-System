@@ -14,16 +14,20 @@ from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT
 from core.expense_services import create_expense
 from core.import_services.account_resolve import resolve_bank_account, resolve_split_account
 from core.import_services.base import normalize_header
-from core.import_services.import_dedup import _quantize_amount, is_gl_duplicate_of_supplier_transaction
-from core.invoice_services import create_invoice_payment, list_open_invoices
+from core.import_services.import_dedup import (
+    _quantize_amount,
+    is_gl_duplicate_of_supplier_transaction,
+    is_gl_duplicate_vendor_credit,
+)
+from core.invoice_services import create_invoice, create_invoice_payment, list_open_invoices
 from django.db.models import Q
 
-from core.models import BankAccount, BankRegisterEntry, BankTransfer, Bill, BillPayment, Expense, InvoicePayment, JournalEntry, Supplier
+from core.models import BankAccount, BankRegisterEntry, BankTransfer, Bill, BillPayment, Expense, Invoice, InvoicePayment, JournalEntry, Supplier
 from core.register_metadata import register_create_kwargs_from_import_row, sync_register_import_metadata
 
 BANK_ACCOUNT_TYPES = frozenset({"cash_and_equivalents", "credit_card", "bank"})
 _QB_GL_MEMO_TAG = "[QB:GL:"
-_LINKED_DOC_MODELS = (Expense, JournalEntry, Bill, BillPayment, InvoicePayment, BankTransfer)
+_LINKED_DOC_MODELS = (Expense, JournalEntry, Bill, BillPayment, Invoice, InvoicePayment, BankTransfer)
 _REGISTER_SOURCE_BY_DOC = {
     "expense": BankRegisterEntry.SOURCE_EXPENSE,
     "journal_entry": BankRegisterEntry.SOURCE_JOURNAL,
@@ -74,6 +78,55 @@ def is_expense_mirror_section(account: BankAccount | None) -> bool:
         return True
     code = (account.code or "").strip()
     return code.startswith("51") or code.startswith("61")
+
+
+def is_ap_bill_source_row(tx_type: str, distribution_account: str) -> bool:
+    """True when a GL row should create a Bill document (AP leg only)."""
+    if normalize_header(tx_type or "") != "bill":
+        return False
+    return "accounts payable" in (distribution_account or "").lower()
+
+
+def _is_ap_section_label(section: str) -> bool:
+    text = (section or "").lower()
+    code_match = re.match(r"^(\d{4,5})\b", section or "")
+    if code_match and code_match.group(1).startswith("2110"):
+        return True
+    return "accounts payable" in text
+
+
+def _is_bank_section_label(section: str) -> bool:
+    if not section:
+        return False
+    if _is_ap_section_label(section):
+        return False
+    return bool(re.match(r"^11\d{3}\b", section.strip()))
+
+
+def is_ap_payment_source_row(
+    tx_type: str,
+    *,
+    sheet_name: str = "",
+    split_label: str = "",
+    distribution: str = "",
+) -> bool:
+    """True when a GL row should create or apply a BillPayment (matches workbook AP simulator)."""
+    norm = normalize_header(tx_type or "")
+    is_payment_type = norm in {"bill_payment", "bill_payment_cheque", "cheque"} or "bill payment" in (tx_type or "").lower()
+    if not is_payment_type:
+        return False
+    if _is_bank_section_label(sheet_name) or _is_ap_section_label(sheet_name):
+        return True
+    return "accounts payable" in (split_label or distribution or "").lower()
+
+
+def _bill_register_only_meta() -> dict[str, str]:
+    return {
+        "target_document": "skip",
+        "linked_summary": "Bill mirror row (register only; AP distribution required)",
+        "match_action": "skip",
+        "skip_reason": "bill_ap_distribution_required",
+    }
 
 
 def resolve_transfer_target(
@@ -481,6 +534,7 @@ def _document_type_for_model(model) -> str:
         JournalEntry: "journal_entry",
         Bill: "bill",
         BillPayment: "bill_payment",
+        Invoice: "invoice",
         InvoicePayment: "invoice_payment",
         BankTransfer: "transfer",
     }[model]
@@ -591,6 +645,7 @@ def update_gl_import_metadata(row: dict[str, Any], match: GlImportMatch, user) -
         "expense": Expense,
         "journal_entry": JournalEntry,
         "bill_payment": BillPayment,
+        "invoice": Invoice,
         "invoice_payment": InvoicePayment,
         "transfer": BankTransfer,
     }
@@ -641,8 +696,101 @@ def _alphanumeric_fold(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
+_supplier_all: list[Supplier] | None = None
+_supplier_by_folded: dict[str, list[Supplier]] | None = None
+_supplier_by_display_iexact: dict[str, Supplier] | None = None
+_supplier_by_company_iexact: dict[str, Supplier] | None = None
+_supplier_by_normalized_display: dict[str, Supplier] | None = None
+_supplier_by_normalized_company: dict[str, Supplier] | None = None
+
+
+def clear_supplier_cache() -> None:
+    """Clear prefetched supplier lookups (e.g. after tests)."""
+    global _supplier_all, _supplier_by_folded, _supplier_by_display_iexact
+    global _supplier_by_company_iexact, _supplier_by_normalized_display, _supplier_by_normalized_company
+    _supplier_all = None
+    _supplier_by_folded = None
+    _supplier_by_display_iexact = None
+    _supplier_by_company_iexact = None
+    _supplier_by_normalized_display = None
+    _supplier_by_normalized_company = None
+
+
+def prefetch_suppliers() -> int:
+    """Load active suppliers into memory for fast GL import resolution."""
+    global _supplier_all, _supplier_by_folded, _supplier_by_display_iexact
+    global _supplier_by_company_iexact, _supplier_by_normalized_display, _supplier_by_normalized_company
+    rows = list(Supplier.objects.filter(is_active=True))
+    by_folded: dict[str, list[Supplier]] = {}
+    by_display: dict[str, Supplier] = {}
+    by_company: dict[str, Supplier] = {}
+    by_norm_display: dict[str, Supplier] = {}
+    by_norm_company: dict[str, Supplier] = {}
+    for row in rows:
+        for label in (row.display_name, row.company_name):
+            if not label:
+                continue
+            folded = _alphanumeric_fold(label)
+            if folded:
+                by_folded.setdefault(folded, []).append(row)
+        if row.display_name:
+            by_display[row.display_name.strip().lower()] = row
+            by_norm_display[" ".join(row.display_name.lower().split())] = row
+        if row.company_name:
+            by_company[row.company_name.strip().lower()] = row
+            by_norm_company[" ".join(row.company_name.lower().split())] = row
+    _supplier_all = rows
+    _supplier_by_folded = by_folded
+    _supplier_by_display_iexact = by_display
+    _supplier_by_company_iexact = by_company
+    _supplier_by_normalized_display = by_norm_display
+    _supplier_by_normalized_company = by_norm_company
+    return len(rows)
+
+
+def _resolve_supplier_cached(name: str, supplier_col: str) -> Supplier | None:
+    assert _supplier_all is not None
+    for label in (supplier_col, name):
+        text = (label or "").strip()
+        if not text:
+            continue
+        folded = _alphanumeric_fold(text)
+        if folded and _supplier_by_folded:
+            matches = _supplier_by_folded.get(folded, [])
+            if len(matches) == 1:
+                return matches[0]
+        key = text.lower()
+        if _supplier_by_display_iexact and key in _supplier_by_display_iexact:
+            return _supplier_by_display_iexact[key]
+        if _supplier_by_company_iexact and key in _supplier_by_company_iexact:
+            return _supplier_by_company_iexact[key]
+        normalized = " ".join(text.lower().split())
+        if _supplier_by_normalized_display and normalized in _supplier_by_normalized_display:
+            return _supplier_by_normalized_display[normalized]
+        if _supplier_by_normalized_company and normalized in _supplier_by_normalized_company:
+            return _supplier_by_normalized_company[normalized]
+        text_lower = text.lower()
+        icontains_matches = [
+            row
+            for row in _supplier_all
+            if text_lower in (row.display_name or "").lower()
+            or (row.company_name and text_lower in row.company_name.lower())
+        ]
+        if len(icontains_matches) == 1:
+            return icontains_matches[0]
+        if " - " in text:
+            base = text.rsplit(" - ", 1)[0].strip()
+            if base and base != text:
+                found = _resolve_supplier_cached(base, "")
+                if found:
+                    return found
+    return None
+
+
 def resolve_supplier(name: str, supplier_col: str) -> Supplier | None:
     """Match supplier by display/company name with normalized and suffix-stripped fallback."""
+    if _supplier_all is not None:
+        return _resolve_supplier_cached(name, supplier_col)
     for label in (supplier_col, name):
         text = (label or "").strip()
         if not text:
@@ -708,6 +856,15 @@ def preview_route(
             "match_action": "skip",
         }
 
+    raw_amount = Decimal(str(row.get("amount") or "0"))
+    if abs(raw_amount).quantize(Decimal("0.01")) <= 0:
+        return {
+            "target_document": "skip",
+            "linked_summary": "Zero amount row skipped",
+            "idempotency_key": "",
+            "match_action": "skip",
+        }
+
     key = build_gl_row_fingerprint_from_row(row)
     match = None
     if skip_duplicates and not update_existing and known_keys and key in known_keys:
@@ -739,19 +896,39 @@ def preview_route(
                 "skip_reason": "already_exists",
             }
 
-    route_meta = _route_target_for_type(tx_type)
-    return {**route_meta, "idempotency_key": key, "match_action": "create"}
+    sheet_name = str(row.get("section_account") or row.get("bank_account_code") or "")
+    split_label = str(row.get("split_account_raw") or row.get("split_account") or "")
+    distribution_account = str(row.get("distribution_account") or "")
+    if is_ap_payment_source_row(
+        tx_type,
+        sheet_name=sheet_name,
+        split_label=split_label,
+        distribution=distribution_account,
+    ):
+        route_meta = {
+            "target_document": "bill_payment",
+            "linked_summary": "Bill Payment → Bills page + register",
+        }
+    else:
+        route_meta = _route_target_for_type(tx_type)
+    if route_meta.get("target_document") == "bill" and not is_ap_bill_source_row(tx_type, distribution_account):
+        route_meta = _bill_register_only_meta()
+    return {**route_meta, "idempotency_key": key, "match_action": route_meta.get("match_action") or "create"}
 
 
 def _route_target_for_type(tx_type: str) -> dict[str, str]:
     norm = normalize_header(tx_type)
-    if norm == "expense":
+    if norm in {"expense", "credit_card_charge"}:
         target, summary = "expense", "Expense → Expenses page + register"
+    elif norm == "cheque":
+        target, summary = "expense", "Cheque → Expense (non-AP bank row)"
     elif norm == "journal_entry":
         target, summary = "journal_entry", "Journal Entry → Journals page + register"
     elif norm in {"bill_payment_cheque", "bill_payment"} or "bill payment" in (tx_type or "").lower():
         target, summary = "bill_payment", "Bill Payment → Bills page + register"
-    elif norm == "payment":
+    elif norm == "invoice":
+        target, summary = "invoice", "Invoice → Invoices page"
+    elif norm in {"payment", "receive_payment"}:
         target, summary = "invoice_payment", "Payment → Receive Payment + register"
     elif norm == "deposit":
         target, summary = "invoice_payment", "Deposit → Receive Payment + register"
@@ -761,13 +938,24 @@ def _route_target_for_type(tx_type: str) -> dict[str, str]:
         target, summary = "skip", "Exchange gain/loss skipped"
     elif norm == "bill":
         target, summary = "bill", "Bill → Bills page (AP subledger)"
+    elif norm in {"vendor_credit", "supplier_credit"}:
+        target, summary = "vendor_credit", "Supplier Credit → vendor credit bill (AP)"
     else:
-        target, summary = "register_only", f"Simple register row for {tx_type}"
+        target, summary = "register_only", f"Unmapped type (register only): {tx_type}"
     return {"target_document": target, "linked_summary": summary}
 
 
 LINKED_DOCUMENT_TARGETS = frozenset(
-    {"expense", "journal_entry", "bill", "bill_payment", "invoice_payment", "transfer"}
+    {
+        "expense",
+        "journal_entry",
+        "bill",
+        "vendor_credit",
+        "bill_payment",
+        "invoice",
+        "invoice_payment",
+        "transfer",
+    }
 )
 
 
@@ -806,14 +994,23 @@ def requires_linked_document(tx_type: str, options: dict[str, Any] | None = None
 
 
 def _resolve_row_split(row: dict[str, Any]) -> tuple[BankAccount | None, str | None]:
-    """Prefer preview-resolved split_account_id; fall back to label resolution."""
+    """Prefer preview-resolved split_account_id; fall back to Split then Distribution Account."""
     split_id = row.get("split_account_id")
     if split_id:
         account = BankAccount.objects.filter(pk=int(split_id)).first()
         if account:
             return account, None
-    split_label = str(row.get("split_account_raw") or row.get("split_account") or "")
-    return resolve_split_account(split_label)
+    for label_key in ("split_account_raw", "split_account", "distribution_account"):
+        split_label = str(row.get(label_key) or "").strip()
+        if not split_label:
+            continue
+        account, err = resolve_split_account(split_label)
+        if account:
+            return account, err
+        account = resolve_bank_account(split_label)
+        if account:
+            return account, err
+    return resolve_split_account(str(row.get("split_account_raw") or row.get("split_account") or ""))
 
 
 def route_gl_row(
@@ -825,6 +1022,7 @@ def route_gl_row(
     update_existing: bool = True,
     skip_duplicates: bool = False,
     deferred_payment_match: bool = False,
+    post_register: bool = True,
 ) -> RouteResult:
     preview_meta = preview_route(
         row,
@@ -861,9 +1059,10 @@ def route_gl_row(
         return RouteResult(status="error", message="Invalid entry date.")
 
     side = str(row.get("side") or SIDE_DEBIT)
-    amount = Decimal(str(row.get("amount") or "0"))
+    raw_amount = Decimal(str(row.get("amount") or "0"))
+    amount = abs(raw_amount).quantize(Decimal("0.01"))
     if amount <= 0:
-        return RouteResult(status="error", message="Amount must be positive.")
+        return RouteResult(status="skipped", document_type="skip", message="Zero amount row skipped")
 
     split_label = str(row.get("split_account_raw") or row.get("split_account") or "")
     split_account, _ = _resolve_row_split(row)
@@ -946,6 +1145,7 @@ def route_gl_row(
                 },
                 user,
                 import_mode=True,
+                post_to_register=post_register,
             )
             return RouteResult(status="created", document_type="expense", document_id=detail.get("id"))
 
@@ -992,10 +1192,17 @@ def route_gl_row(
                 },
                 user,
                 import_mode=True,
+                post_to_register=post_register,
             )
             return RouteResult(status="created", document_type="journal_entry", document_id=detail.get("id"))
 
         if target == "bill":
+            if not is_ap_bill_source_row(tx_type, str(row.get("distribution_account") or "")):
+                return RouteResult(
+                    status="skipped",
+                    document_type="bill",
+                    message="Bill mirror row (register only; AP distribution required)",
+                )
             supplier = resolve_supplier(name, str(row.get("supplier") or ""))
             if not supplier:
                 return RouteResult(status="error", message=f"Supplier not found for bill: {name or row.get('supplier')}")
@@ -1104,13 +1311,67 @@ def route_gl_row(
                 },
                 user,
                 import_mode=True,
+                post_to_register=post_register,
             )
             return RouteResult(status="created", document_type="bill", document_id=detail.get("id"))
+
+        if target == "vendor_credit":
+            supplier = resolve_supplier(name, str(row.get("supplier") or ""))
+            if not supplier:
+                return RouteResult(
+                    status="error",
+                    message=f"Supplier not found for vendor credit: {name or row.get('supplier')}",
+                )
+            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+                return RouteResult(
+                    status="skipped",
+                    document_type="bill",
+                    message="GL fingerprint already imported",
+                )
+            credit_amount = -amount
+            if is_gl_duplicate_vendor_credit(
+                supplier_id=supplier.id,
+                bill_date=entry_date,
+                amount=credit_amount,
+            ):
+                return RouteResult(
+                    status="skipped",
+                    document_type="bill",
+                    message="Duplicate vendor credit for supplier/date/amount",
+                )
+            chart = split_account
+            if not chart:
+                chart, _ = resolve_split_account("Opening balance equity")
+            bill_no = _allocate_gl_bill_no(
+                supplier_id=supplier.id,
+                base_no=(number or key)[:50],
+                fingerprint_key=key,
+            )
+            from core.accounting_docs_services import create_vendor_credit_bill
+
+            credit_bill = create_vendor_credit_bill(
+                supplier=supplier,
+                bill_date=entry_date,
+                amount=credit_amount,
+                currency_id=supplier.currency_id,
+                bill_no=bill_no,
+                memo=append_qb_gl_memo(memo or name or "GL Supplier Credit", key),
+                chart_account_id=chart.id if chart else None,
+                user=user,
+            )
+            link_gl_fingerprint_to_bill(credit_bill, key)
+            return RouteResult(status="created", document_type="bill", document_id=credit_bill.id)
 
         if target == "bill_payment":
             supplier = resolve_supplier(name, str(row.get("supplier") or ""))
             if not supplier:
                 return RouteResult(status="error", message=f"Supplier not found for bill payment: {name}")
+            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+                return RouteResult(
+                    status="skipped",
+                    document_type="bill_payment",
+                    message="GL fingerprint already imported",
+                )
             if is_gl_duplicate_of_supplier_transaction(
                 supplier_id=supplier.id,
                 payment_date=entry_date,
@@ -1136,6 +1397,7 @@ def route_gl_row(
                 import_mode=True,
                 payment_account_label=str(row.get("bank_account_code") or bank_account.code or ""),
                 deferred_match=deferred_payment_match,
+                post_to_register=post_register,
             )
             if not result.get("payment_created"):
                 return RouteResult(
@@ -1146,10 +1408,57 @@ def route_gl_row(
             payment_row = result.get("payment") or {}
             return RouteResult(status="created", document_type="bill_payment", document_id=payment_row.get("id"))
 
+        if target == "invoice":
+            from core.project_services import normalize_gl_customer_unit_label
+
+            unit_label = normalize_gl_customer_unit_label(
+                name=name,
+                customer_col=str(row.get("customer") or ""),
+                memo=memo,
+                project_col=str(row.get("project") or ""),
+                unit_col=str(row.get("unit") or ""),
+            )
+            line_amount = str(amount)
+            detail = create_invoice(
+                {
+                    "customer_unit_label": unit_label,
+                    "invoice_date": entry_date,
+                    "currency_id": bank_account.currency_id,
+                    "invoice_no": (number or key)[:50],
+                    "memo": append_qb_gl_memo(memo or name or "GL Invoice", key),
+                    "lines": [
+                        {
+                            "description": memo or name or "GL Invoice",
+                            "qty": "1",
+                            "rate": line_amount,
+                            "amount": line_amount,
+                        }
+                    ],
+                },
+                user,
+                post_to_register=post_register,
+            )
+            return RouteResult(status="created", document_type="invoice", document_id=detail.get("id"))
+
         if target == "invoice_payment":
+            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+                return RouteResult(
+                    status="skipped",
+                    document_type="invoice_payment",
+                    message="GL fingerprint already imported",
+                )
             customer_label = name.replace("Cash customer EGP:", "").strip() if name else ""
+            from core.project_services import normalize_gl_customer_unit_label
+
+            unit_label = normalize_gl_customer_unit_label(
+                name=name,
+                customer_col=str(row.get("customer") or customer_label),
+                memo=memo,
+                project_col=str(row.get("project") or ""),
+                unit_col=str(row.get("unit") or ""),
+            )
             open_invoices = list_open_invoices(
-                filters={"customer_unit_label": customer_label or None},
+                filters={"customer_unit_label": unit_label or None},
                 page=1,
                 limit=100,
             ).get("results", [])
@@ -1172,9 +1481,15 @@ def route_gl_row(
                     }
                 )
                 remaining = remaining - applied
+            if not payment_lines:
+                return RouteResult(
+                    status="skipped",
+                    document_type="invoice_payment",
+                    message="no_open_invoices",
+                )
             detail = create_invoice_payment(
                 {
-                    "customer_unit_label": customer_label[:255],
+                    "customer_unit_label": unit_label[:255],
                     "payment_date": entry_date,
                     "deposit_account_id": bank_account.id,
                     "amount_received": str(amount),
@@ -1183,6 +1498,7 @@ def route_gl_row(
                     "lines": payment_lines,
                 },
                 user,
+                post_to_register=post_register,
             )
             return RouteResult(status="created", document_type="invoice_payment", document_id=detail.get("id"))
 
@@ -1233,6 +1549,7 @@ def route_gl_row(
                         ],
                     },
                     user,
+                    post_to_register=post_register,
                 )
                 return RouteResult(status="created", document_type="journal_entry", document_id=detail.get("id"))
             if not split_account or not is_bank_cash_account(split_account):
@@ -1251,6 +1568,7 @@ def route_gl_row(
                     "memo": append_qb_gl_memo(memo or name, key),
                 },
                 user,
+                post_to_register=post_register,
             )
             return RouteResult(status="created", document_type="transfer", document_id=detail.get("id"))
     except ValueError as exc:

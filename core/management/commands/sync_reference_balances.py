@@ -112,7 +112,7 @@ def sync_coa_starting_balances(
             skipped += 1
             continue
         code = row.get("code") or ""
-        starting_raw = row.get("starting_balance") or row.get("reference_balance") or ""
+        starting_raw = row.get("reference_balance") or row.get("starting_balance") or ""
         starting = parse_decimal(str(starting_raw))
         if starting is None:
             skipped += 1
@@ -121,15 +121,15 @@ def sync_coa_starting_balances(
         if not account:
             missing += 1
             continue
-        new_starting = _quantize(starting)
-        old_starting = _quantize(Decimal(str(account.starting_balance or "0")))
-        if old_starting == new_starting:
+        new_reference = _quantize(starting)
+        old_reference = _quantize(Decimal(str(getattr(account, "reference_balance", None) or account.starting_balance or "0")))
+        if old_reference == new_reference:
             skipped += 1
             continue
-        changes.append({"code": code, "name": account.name, "old": str(old_starting), "new": str(new_starting)})
+        changes.append({"code": code, "name": account.name, "old": str(old_reference), "new": str(new_reference)})
         if not dry_run:
-            account.starting_balance = new_starting
-            account.save(update_fields=["starting_balance", "updated_at"])
+            account.reference_balance = new_reference
+            account.save(update_fields=["reference_balance", "updated_at"])
         updated += 1
 
     return {
@@ -144,7 +144,7 @@ def sync_coa_starting_balances(
 class Command(BaseCommand):
     help = (
         "Sync QuickBooks reference balances only: Suppliers.xls open balance -> reported_open_balance; "
-        "Account List.csv total balance -> starting_balance. Does not modify register/GL postings."
+        "Account List.csv total balance -> reference_balance. Does not modify register/GL postings or starting_balance."
     )
 
     def add_arguments(self, parser) -> None:

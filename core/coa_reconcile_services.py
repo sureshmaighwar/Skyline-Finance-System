@@ -26,20 +26,20 @@ def preview_reconcile_coa_bank_balances() -> dict[str, Any]:
     for account in accounts:
         starting = _quantize(Decimal(str(account.starting_balance or "0")))
         delta = deltas.get(account.id, Decimal("0"))
-        bank_balance = _quantize(starting + delta)
+        register_balance = _quantize(delta)
         live_count = BankRegisterEntry.objects.filter(bank_account=account, affects_balance=True).count()
         frozen_count = BankRegisterEntry.objects.filter(bank_account=account, affects_balance=False).count()
         total_live_rows += live_count
-        if live_count == 0 and starting == bank_balance:
+        if live_count == 0 and register_balance == Decimal("0"):
             continue
         rows.append(
             {
                 "code": account.code,
                 "name": account.name,
                 "starting_balance": str(starting),
-                "register_delta": str(_quantize(delta)),
-                "bank_balance": str(bank_balance),
-                "post_freeze_bank_balance": str(starting),
+                "register_delta": str(register_balance),
+                "bank_balance": str(register_balance),
+                "post_freeze_bank_balance": "0.00",
                 "live_register_rows": live_count,
                 "frozen_register_rows": frozen_count,
             }

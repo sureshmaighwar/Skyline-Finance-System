@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from core.models import BillPayment, BillPaymentLine, Expense, JournalEntry
+from core.models import Bill, BillPayment, BillPaymentLine, Expense, JournalEntry
 
 _QB_GL_MEMO_TAG = "[QB:GL:"
 
@@ -79,6 +79,27 @@ def is_gl_duplicate_of_supplier_transaction(
             if "QuickBooks import:" in memo and "[QB:GL:" not in memo:
                 return True
         return False
+    return False
+
+
+def is_gl_duplicate_vendor_credit(
+    *,
+    supplier_id: int,
+    bill_date: date,
+    amount: Decimal,
+) -> bool:
+    """Skip GL vendor credit when an open credit bill already exists for the same business key."""
+    if not supplier_id or amount >= 0:
+        return False
+    target = _quantize_amount(abs(amount))
+    for bill in Bill.objects.filter(
+        supplier_id=supplier_id,
+        bill_date=bill_date,
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__lt=0,
+    ):
+        if _quantize_amount(abs(Decimal(str(bill.balance_due or "0")))) == target:
+            return True
     return False
 
 

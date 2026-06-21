@@ -53,7 +53,7 @@ SYSTEM_FIELDS = [
     {"key": "description", "label": "Description", "required": False},
     {"key": "currency", "label": "Currency", "required": False},
     {"key": "deleted", "label": "Deleted", "required": False},
-    {"key": "total_balance", "label": "Total balance (opening balance)", "required": False},
+    {"key": "total_balance", "label": "Total balance (QuickBooks reference)", "required": False},
 ]
 
 _TWO = Decimal("0.01")
@@ -217,22 +217,22 @@ def preview_rows(
         ref_balance = parse_decimal(row_value(row, mapping, "total_balance"))
         if ref_balance is None and options.get("import_balances", True) is not False:
             ref_balance = Decimal("0")
-        starting_balance = ref_balance.quantize(_TWO, rounding=ROUND_HALF_UP) if ref_balance is not None else None
+        reference_balance = ref_balance.quantize(_TWO, rounding=ROUND_HALF_UP) if ref_balance is not None else None
+        starting_balance = Decimal("0").quantize(_TWO) if options.get("import_balances", True) is not False else None
 
         csv_vs_current = ""
-        if starting_balance is not None and action in {"create", "update"}:
+        if reference_balance is not None and action in {"create", "update"}:
             existing = BankAccount.objects.filter(code=code).first()
             if existing:
-                from core import bank_services
+                from core.bank_services import compute_register_balance_delta
 
-                current = bank_services.compute_account_balance(existing)
-                delta = (current - starting_balance).quantize(_TWO)
+                current = compute_register_balance_delta(existing)
+                delta = (current - reference_balance).quantize(_TWO)
                 if abs(delta) > _TWO:
-                    csv_vs_current = f"CSV {starting_balance} vs current {current} (Δ {delta})"
-                    if options.get("balance_mode", "set_from_csv") == "set_from_csv":
-                        warnings.append(
-                            f"Register activity exists; set_from_csv will set opening to CSV exactly. {csv_vs_current}"
-                        )
+                    csv_vs_current = f"CSV reference {reference_balance} vs live register {current} (Δ {delta})"
+                    warnings.append(
+                        f"Live register differs from QuickBooks reference. {csv_vs_current}"
+                    )
 
         leaf_name = full_name.split(":")[-1].strip()
         parent_full = _parent_full_name(full_name)
@@ -249,7 +249,7 @@ def preview_rows(
                 "detail_type": detail_type,
                 "description": row_value(row, mapping, "description"),
                 "currency_id": currency_id,
-                "reference_balance": str(ref_balance) if ref_balance is not None else "",
+                "reference_balance": str(reference_balance) if reference_balance is not None else "",
                 "starting_balance": str(starting_balance) if starting_balance is not None else "",
                 "is_subaccount": bool(parent_full),
                 "errors": errors,
@@ -265,21 +265,37 @@ def preview_rows(
         "rows": preview_slice(preview),
         "error_rows": preview_error_rows(preview),
         "total_rows": len(preview),
-        "summary": summarize_preview_rows(preview),
+        "summary": {
+            **summarize_preview_rows(preview),
+            "importable_accounts": sum(
+                1 for row in preview if row.get("action") in {"create", "update"} and not row.get("errors")
+            ),
+        },
         "parsed_rows": preview,
         "missing_currencies": sorted(missing_currencies),
     }
 
 
-def _starting_balance_from_row(row: dict[str, Any], *, import_balances: bool, balance_mode: str) -> Decimal | None:
+def _reference_balance_from_row(row: dict[str, Any], *, import_balances: bool) -> Decimal | None:
     if not import_balances:
         return None
     ref = parse_decimal(str(row.get("reference_balance") or ""))
     if ref is None:
-        ref = parse_decimal(str(row.get("starting_balance") or ""))
+        # Legacy preview rows may only have starting_balance populated from CSV.
+        legacy = parse_decimal(str(row.get("starting_balance") or ""))
+        if legacy is not None and legacy != Decimal("0"):
+            ref = legacy
     if ref is None:
         return Decimal("0").quantize(_TWO, rounding=ROUND_HALF_UP)
     return ref.quantize(_TWO, rounding=ROUND_HALF_UP)
+
+
+def _starting_balance_from_row(row: dict[str, Any], *, import_balances: bool, balance_mode: str) -> Decimal | None:
+    """Live ledger opening — always zero on COA master import; GL builds register balance."""
+    del row, balance_mode
+    if not import_balances:
+        return None
+    return Decimal("0").quantize(_TWO, rounding=ROUND_HALF_UP)
 
 
 def _parse_balance_as_of_date(options: dict[str, Any]) -> date | None:
@@ -330,6 +346,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
         code = row["code"]
         existing = BankAccount.objects.filter(code=code).first()
         currency_id = row.get("currency_id") or default_currency_id
+        reference = _reference_balance_from_row(row, import_balances=import_balances)
         starting = _starting_balance_from_row(row, import_balances=import_balances, balance_mode=balance_mode)
         payload = {
             "name": row["name"],
@@ -343,17 +360,21 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             "updated_by": user,
         }
         if import_balances:
+            if reference is not None:
+                payload["reference_balance"] = reference
+            elif not existing:
+                payload["reference_balance"] = Decimal("0")
             if starting is not None:
-                if existing and balance_mode == "adjust_for_register":
-                    from core.bank_services import _bulk_manual_balance_deltas
-
-                    register_delta = _bulk_manual_balance_deltas([existing.id]).get(existing.id, Decimal("0"))
-                    starting = (starting - register_delta).quantize(_TWO, rounding=ROUND_HALF_UP)
                 payload["starting_balance"] = starting
             elif not existing:
                 payload["starting_balance"] = Decimal("0")
             if balance_as_of:
                 payload["balance_as_of_date"] = balance_as_of
+        if existing and import_balances and balance_mode == "adjust_for_register":
+            from core.bank_services import _bulk_manual_balance_deltas
+
+            register_delta = _bulk_manual_balance_deltas([existing.id]).get(existing.id, Decimal("0"))
+            payload["starting_balance"] = (-register_delta).quantize(_TWO, rounding=ROUND_HALF_UP)
         if existing:
             for key, val in payload.items():
                 setattr(existing, key, val)

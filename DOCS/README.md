@@ -19,6 +19,7 @@
 | **Full picture:** what each layer does,why tools were chosen, how files link | [**Complete project guide**](PROJECT-DEEP-DIVE.md) |
 | Install dependencies, `.env`, dev vs production | [**Setup guide**](guides/SETUP.md) |
 | Folders, Django apps, file map + diagram | [**Architecture and file map**](ARCHITECTURE-AND-FILE-MAP.md) |
+| **Queryable codebase graph** (Graphify: interactive HTML, report, call-flow) | [**Graphify context graph**](graphify/README.md) |
 | HTTP endpoints and response envelope | [**API reference**](API-REFERENCE.md) |
 | Roles → permissions | [**Roles and permissions**](ROLES-AND-PERMISSIONS.md) |
 | Commands we ran | [**Commands runbook**](COMMANDS_RUNBOOK.md) |

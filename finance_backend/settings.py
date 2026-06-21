@@ -214,3 +214,32 @@ MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
 REPORT_COLUMN_PREFS_DIR = BASE_DIR / "var" / "report_column_prefs"
 REPORT_COLUMN_PREFS_DIR.mkdir(parents=True, exist_ok=True)
+
+# QuickBooks GL CSV dir for project transaction index/backfill (override via .env on X:\ etc.).
+PROJECT_GL_CSV_DIR = os.environ.get("PROJECT_GL_CSV_DIR", r"X:\QB-Data")
+PROJECT_GL_CACHE_DIR = BASE_DIR / "data" / "project_gl_cache"
+
+# GL all-accounts importer stop/go + lock policy defaults.
+GL_IMPORT_LOCK_DATE = os.environ.get("GL_IMPORT_LOCK_DATE", "")
+GL_IMPORT_COUNT_MISMATCH_HALT_PCT = float(os.environ.get("GL_IMPORT_COUNT_MISMATCH_HALT_PCT", "1.0"))
+GL_IMPORT_MAX_QUARANTINE_PCT = float(os.environ.get("GL_IMPORT_MAX_QUARANTINE_PCT", "50.0"))
+GL_IMPORT_AMOUNT_TOLERANCE = os.environ.get("GL_IMPORT_AMOUNT_TOLERANCE", "0.01")
+GL_IMPORT_FATAL_ALWAYS_HALT = (
+    "DUPLICATE_RAW_FINGERPRINT",
+    "DB_ERROR",
+    "COA_GUARD",
+)
+
+DEFAULT_ORGANIZATION_ID = int(os.environ.get("DEFAULT_ORGANIZATION_ID", "1"))
+GL_IMPORT_LOCK_DATE = os.environ.get("GL_IMPORT_LOCK_DATE", "2026-01-01")
+GL_IMPORT_COUNT_MISMATCH_HALT_PCT = float(os.environ.get("GL_IMPORT_COUNT_MISMATCH_HALT_PCT", "1.0"))
+GL_IMPORT_MAX_QUARANTINE_PCT = float(os.environ.get("GL_IMPORT_MAX_QUARANTINE_PCT", "50.0"))
+GL_IMPORT_AMOUNT_TOLERANCE = os.environ.get("GL_IMPORT_AMOUNT_TOLERANCE", "0.01")
+GL_IMPORT_FATAL_ALWAYS_HALT = tuple(
+    item.strip()
+    for item in os.environ.get(
+        "GL_IMPORT_FATAL_ALWAYS_HALT",
+        "duplicate_raw_fingerprint,db_error,coa_guard,parser_fatal",
+    ).split(",")
+    if item.strip()
+)

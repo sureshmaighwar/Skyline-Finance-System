@@ -10,6 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from django.db import transaction
 from django.db.models import Case, DecimalField, Q, Sum, Value, When
 from django.utils import timezone
 
@@ -63,6 +64,15 @@ def _detail_type_label(account_type: str, code: str) -> str:
     return code
 
 
+def _quickbooks_reference_balance(row: BankAccount) -> Decimal:
+    """Static QuickBooks Account List balance; separate from live starting_balance."""
+    ref = Decimal(str(getattr(row, "reference_balance", None) or "0")).quantize(TWO)
+    starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
+    if ref != Decimal("0"):
+        return ref
+    return starting
+
+
 def serialize_bank_account(
     row: BankAccount,
     *,
@@ -70,10 +80,13 @@ def serialize_bank_account(
     include_balance: bool = True,
 ) -> dict[str, Any]:
     starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
+    qb_ref = _quickbooks_reference_balance(row)
     if include_balance:
         if balance is None:
-            balance = compute_account_balance(row)
-        register_balance_str = str(balance.quantize(TWO))
+            balance = compute_register_balance_delta(row)
+        register_balance = balance.quantize(TWO)
+        bank_balance = _display_bank_balance(row, register_balance)
+        register_balance_str = str(bank_balance)
     else:
         register_balance_str = "0"
     return {
@@ -91,10 +104,11 @@ def serialize_bank_account(
         "currency_id": row.currency_id,
         "currency_code": row.currency.code if row.currency_id else None,
         "starting_balance": str(starting),
+        "reference_balance": str(qb_ref),
         "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
         "receptionist_register": row.receptionist_register,
         "is_active": row.is_active,
-        "quickbooks_balance": str(starting),
+        "quickbooks_balance": str(qb_ref),
         "bank_balance": register_balance_str,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         "updated_by_name": _user_label(row.updated_by),
@@ -349,6 +363,15 @@ def _receptionist_debit_total(*, date_from: date | None = None, date_to: date | 
     return result
 
 
+def _display_bank_balance(row: BankAccount, register_delta: Decimal) -> Decimal:
+    """Book balance for list display: starting snapshot plus register delta when set."""
+    delta = register_delta.quantize(TWO)
+    starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
+    if starting != Decimal("0"):
+        return (starting + delta).quantize(TWO)
+    return delta
+
+
 def serialize_bank_account_list(
     row: BankAccount,
     *,
@@ -357,7 +380,9 @@ def serialize_bank_account_list(
 ) -> dict[str, Any]:
     del receptionist_total
     starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
-    register_balance = (starting + manual_delta).quantize(TWO)
+    qb_ref = _quickbooks_reference_balance(row)
+    register_balance = manual_delta.quantize(TWO)
+    bank_balance = _display_bank_balance(row, register_balance)
     return {
         "id": row.id,
         "code": row.code,
@@ -373,11 +398,12 @@ def serialize_bank_account_list(
         "currency_id": row.currency_id,
         "currency_code": row.currency.code if row.currency_id else None,
         "starting_balance": str(starting),
+        "reference_balance": str(qb_ref),
         "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
         "receptionist_register": row.receptionist_register,
         "is_active": row.is_active,
-        "quickbooks_balance": str(starting),
-        "bank_balance": str(register_balance),
+        "quickbooks_balance": str(qb_ref),
+        "bank_balance": str(bank_balance),
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         "updated_by_name": _user_label(row.updated_by),
     }
@@ -433,10 +459,89 @@ def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any
     }
 
 
+def compute_register_balance_delta(account: BankAccount) -> Decimal:
+    """Live register activity only (debits minus credits); excludes QuickBooks opening snapshot."""
+    return _bulk_manual_balance_deltas([account.id]).get(account.id, Decimal("0")).quantize(TWO)
+
+
 def compute_account_balance(account: BankAccount) -> Decimal:
-    manual_delta = _bulk_manual_balance_deltas([account.id]).get(account.id, Decimal("0"))
-    starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
-    return (starting + manual_delta).quantize(TWO)
+    """Full book balance: QuickBooks opening snapshot plus live register delta (import validation)."""
+    manual_delta = compute_register_balance_delta(account)
+    total = _display_bank_balance(account, manual_delta)
+    if getattr(account, "receptionist_register", False):
+        total += _receptionist_debit_total()
+    return total.quantize(TWO)
+
+
+def preview_sync_coa_reference_from_register(*, import_run_id: int | None = None) -> dict[str, Any]:
+    """Preview updating reference_balance from starting_balance + live register delta."""
+    from core.models import ImportRun
+
+    qs = BankAccount.objects.filter(is_active=True).order_by("code")
+    if import_run_id is not None:
+        if not ImportRun.objects.filter(pk=import_run_id).exists():
+            raise ValueError(f"ImportRun {import_run_id} not found.")
+        account_ids = (
+            BankRegisterEntry.objects.filter(import_run_id=import_run_id)
+            .values_list("bank_account_id", flat=True)
+            .distinct()
+        )
+        qs = qs.filter(pk__in=account_ids)
+    rows: list[dict[str, Any]] = []
+    for account in qs:
+        delta = compute_register_balance_delta(account)
+        starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+        live_ref = (starting + delta).quantize(TWO)
+        current_ref = _quickbooks_reference_balance(account)
+        if live_ref == current_ref:
+            continue
+        rows.append(
+            {
+                "code": account.code,
+                "name": account.name,
+                "starting_balance": str(starting),
+                "register_delta": str(delta),
+                "reference_balance_before": str(current_ref),
+                "reference_balance_after": str(live_ref),
+                "delta": str((live_ref - current_ref).quantize(TWO)),
+            }
+        )
+    return {
+        "import_run_id": import_run_id,
+        "accounts_to_update": len(rows),
+        "rows": rows[:50],
+    }
+
+
+@transaction.atomic
+def sync_coa_reference_from_register(*, import_run_id: int | None = None, dry_run: bool = True) -> dict[str, Any]:
+    """Set reference_balance to starting_balance + register delta for accounts with register activity."""
+    preview = preview_sync_coa_reference_from_register(import_run_id=import_run_id)
+    updated = 0
+    if dry_run:
+        return {**preview, "accounts_updated": 0, "dry_run": True}
+
+    qs = BankAccount.objects.filter(is_active=True).order_by("code")
+    if import_run_id is not None:
+        account_ids = (
+            BankRegisterEntry.objects.filter(import_run_id=import_run_id)
+            .values_list("bank_account_id", flat=True)
+            .distinct()
+        )
+        qs = qs.filter(pk__in=account_ids)
+
+    for account in qs:
+        delta = compute_register_balance_delta(account)
+        starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+        live_ref = (starting + delta).quantize(TWO)
+        current_ref = _quickbooks_reference_balance(account)
+        if live_ref == current_ref:
+            continue
+        account.reference_balance = live_ref
+        account.save(update_fields=["reference_balance", "updated_at"])
+        updated += 1
+
+    return {**preview, "accounts_updated": updated, "dry_run": False}
 
 
 def _build_receptionist_memo(

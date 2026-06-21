@@ -18,6 +18,8 @@ from core.project_gl_index_services import load_project_gl_cache
 from core.project_services import (
     _collect_document_line_transactions,
     _collect_gl_index_transactions,
+    _collect_invoice_payment_transactions,
+    _collect_invoice_transactions,
     _collect_register_project_transactions,
     _project_transaction_dedup_key,
     list_project_transactions,
@@ -63,6 +65,8 @@ def diagnose_project_transactions(project_ref: str = "") -> dict[str, Any]:
 
     project_id = project.id
     doc_rows = _collect_document_line_transactions(project_id)
+    invoice_rows = _collect_invoice_transactions(project)
+    payment_rows = _collect_invoice_payment_transactions(project)
     reg_rows = _collect_register_project_transactions(project)
     gl_rows = _collect_gl_index_transactions(project)
     gl_cache = load_project_gl_cache(project_id)
@@ -72,11 +76,11 @@ def diagnose_project_transactions(project_ref: str = "") -> dict[str, Any]:
 
     seen: set[tuple[str, str, str]] = set()
     gl_only_after_dedup = 0
-    for row in doc_rows + reg_rows + gl_rows:
+    for row in doc_rows + invoice_rows + payment_rows + reg_rows + gl_rows:
         seen.add(_project_transaction_dedup_key(row))
     for gl_row in gl_rows:
         key = _project_transaction_dedup_key(gl_row)
-        if key not in {_project_transaction_dedup_key(r) for r in doc_rows + reg_rows}:
+        if key not in {_project_transaction_dedup_key(r) for r in doc_rows + invoice_rows + payment_rows + reg_rows}:
             gl_only_after_dedup += 1
 
     return {
@@ -84,6 +88,8 @@ def diagnose_project_transactions(project_ref: str = "") -> dict[str, Any]:
         "project_name": project.name,
         "project_ref": resolve_project_ref_token(project),
         "document_lines": len(doc_rows),
+        "invoice_rows": len(invoice_rows),
+        "invoice_payment_rows": len(payment_rows),
         "register_tagged": len(reg_rows),
         "gl_index_loaded": len(gl_rows),
         "gl_cache_file_rows": len(gl_cache),

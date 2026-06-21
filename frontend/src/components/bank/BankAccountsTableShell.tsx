@@ -9,6 +9,7 @@ import { QbBatchBar } from "../expenses/qb/QbBatchBar";
 import { QbSortableHeader } from "../expenses/qb/QbSortableHeader";
 import { QbSplitButton } from "../expenses/qb/QbShell";
 import { BulkImportModal } from "../import/BulkImportModal";
+import { GlAllAccountsImportModal } from "../import/GlAllAccountsImportModal";
 import { QbListFooterMeta, sortHintFromOrdering } from "../accounting/qb/QbListFooterMeta";
 import type { ImportEntity } from "../../lib/imports";
 import { Modal, Pagination } from "../ui";
@@ -21,6 +22,7 @@ import {
 } from "../../lib/bankAccounts";
 import { accountTypeLabel, ACCOUNT_TYPE_GROUPS } from "../../lib/bankAccountTypes";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
+import { readSessionRole } from "../../lib/roleAccess";
 
 export type BankAccountColumnId =
   | "code"
@@ -97,6 +99,9 @@ export function BankAccountsTableShell({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<BankAccountRow | null>(null);
   const [importEntity, setImportEntity] = useState<ImportEntity | null>(null);
+  const [glImportOpen, setGlImportOpen] = useState(false);
+  const sessionRole = readSessionRole();
+  const canUseMigrationMode = sessionRole === "accounting_head" || sessionRole === "admin";
 
   const debouncedSearch = useDebouncedValue(search, 350);
   const effectiveAccountType = fixedAccountType ?? accountType;
@@ -322,7 +327,10 @@ export function BankAccountsTableShell({
           <QbSplitButton
             label="Import accounts (Account List)"
             onPrimary={() => setImportEntity("chart_of_accounts")}
-            options={[{ label: "Import account history (register)", onClick: () => setImportEntity("account_history") }]}
+            options={[
+              { label: "Import GL All Accounts", onClick: () => setGlImportOpen(true) },
+              { label: "Import account history (register)", onClick: () => setImportEntity("account_history") },
+            ]}
           />
           {toolbarExtra}
           <button
@@ -395,7 +403,7 @@ export function BankAccountsTableShell({
                   sortDir={sortDir}
                   onSort={toggleSort}
                   align="right"
-                  title="Live balance: QuickBooks reference plus register activity"
+                  title="Live register balance (GL cumulative Amount); QuickBooks reference is separate"
                 />
               ) : null}
               {colVisible("description") ? <th className="px-4 py-3 text-left font-semibold">Description</th> : null}
@@ -457,7 +465,7 @@ export function BankAccountsTableShell({
                         <span className="text-slate-400">…</span>
                       ) : (
                         formatBankMoney(
-                          balanceById.get(row.id)?.starting_balance ?? row.starting_balance ?? "0",
+                          balanceById.get(row.id)?.quickbooks_balance ?? row.quickbooks_balance ?? "0",
                           row.currency_code,
                         )
                       )}
@@ -567,6 +575,13 @@ export function BankAccountsTableShell({
           }}
         />
       ) : null}
+
+      <GlAllAccountsImportModal
+        open={glImportOpen}
+        onClose={() => setGlImportOpen(false)}
+        organizationId={1}
+        canUseMigrationMode={canUseMigrationMode}
+      />
     </>
   );
 }

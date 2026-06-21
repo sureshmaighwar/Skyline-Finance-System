@@ -34,6 +34,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Preview counts only; do not write to database.",
         )
+        parser.add_argument(
+            "--list-only",
+            action="store_true",
+            help="Import project/customer master only; skip Income/Costs/Profit/Budget reference columns.",
+        )
 
     def handle(self, *args, **options) -> None:
         delegated = {
@@ -41,5 +46,6 @@ class Command(BaseCommand):
             "pattern": options.get("pattern"),
             "user_email": options.get("user_email"),
             "dry_run": options.get("dry_run"),
+            "list_only": options.get("list_only"),
         }
         ImportQbProjectsCommand().handle(**delegated)

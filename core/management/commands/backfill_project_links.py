@@ -7,6 +7,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from core.project_gl_index_services import default_gl_csv_dir
 from core.project_backfill_services import backfill_project_links_from_gl
 from core.project_gl_index_services import rebuild_project_gl_caches_single_pass
 
@@ -21,8 +22,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--csv-dir",
             type=str,
-            default=r"C:\Users\sures\Downloads\Documents\DATA",
-            help="Directory containing GL CSV files.",
+            default="",
+            help="Directory containing GL CSV files (defaults to PROJECT_GL_CSV_DIR).",
         )
         parser.add_argument(
             "--project-ref",
@@ -47,7 +48,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options) -> None:
-        csv_dir = Path(options["csv_dir"]).expanduser()
+        csv_dir_raw = (options["csv_dir"] or "").strip()
+        csv_dir = Path(csv_dir_raw).expanduser() if csv_dir_raw else default_gl_csv_dir()
         if not csv_dir.is_dir():
             raise CommandError(f"CSV directory not found: {csv_dir}")
 

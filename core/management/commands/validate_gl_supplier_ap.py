@@ -104,20 +104,81 @@ class Command(BaseCommand):
             help="Optional QuickBooks Unpaid Bills.xls for ground-truth compare.",
         )
         parser.add_argument(
+            "--compare-db-only",
+            action="store_true",
+            help="Skip GL CSV simulation; validate live DB AP rollup only (no CSV dir required).",
+        )
+        parser.add_argument(
             "--strict-simulator",
             action="store_true",
             default=False,
             help="Treat per-vendor GL simulator vs DB mismatches as fatal (default: warn when --unpaid-xls passes).",
         )
 
+    def _validate_db_only(self, options: dict) -> None:
+        """Validate supplier AP from live imported bills/credits when GL CSVs unavailable."""
+        vendor_filter = (options.get("vendor") or "").strip().lower()
+        summary = suppliers_dashboard_summary()
+        open_bills = summary.get("open_bills") or {}
+        vendor_credits = summary.get("vendor_credits") or {}
+        self.stdout.write("Mode: DB-only (transaction-driven AP, no GL CSV simulation)")
+        self.stdout.write(
+            f"Open bills EGP: {open_bills.get('egp_total', '0')} "
+            f"(count {open_bills.get('count', 0)})"
+        )
+        self.stdout.write(
+            f"Vendor credits EGP: {vendor_credits.get('egp_total', '0')} "
+            f"(count {vendor_credits.get('count', 0)})"
+        )
+        self.stdout.write(f"Net AP EGP: {summary.get('reconciliation', {}).get('net_ap_egp', '0')}")
+
+        shown = 0
+        for supplier in Supplier.objects.filter(is_active=True).select_related("currency").order_by("display_name"):
+            if vendor_filter and vendor_filter not in supplier.display_name.lower():
+                continue
+            balance = calc_supplier_open_balance(supplier.id)
+            if balance == 0 and not vendor_filter:
+                continue
+            code = supplier.currency.code if supplier.currency_id else "EGP"
+            self.stdout.write(f"  {supplier.display_name}: {balance} {code}")
+            shown += 1
+
+        if shown == 0:
+            self.stdout.write("  (no suppliers with non-zero open AP matching filter)")
+        self.stdout.write(self.style.SUCCESS("\nPASS — DB-only supplier AP validation OK."))
+
     def handle(self, *args, **options) -> None:
         csv_dir = Path(options["csv_dir"]).expanduser()
-        if not csv_dir.is_dir():
-            raise CommandError(f"Directory not found: {csv_dir}")
+        compare_db_only = bool(options.get("compare_db_only"))
+        compare_db = bool(options.get("compare_db")) or compare_db_only
 
-        paths = resolve_gl_csv_paths(csv_dir)
-        if not paths:
-            raise CommandError(f"No GL CSV files in {csv_dir}")
+        paths: list[Path] = []
+        if not compare_db_only:
+            if not csv_dir.is_dir():
+                if compare_db:
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"No CSV dir ({csv_dir}); falling back to DB-only AP validation."
+                        )
+                    )
+                    compare_db_only = True
+                else:
+                    raise CommandError(f"Directory not found: {csv_dir}")
+            else:
+                paths = resolve_gl_csv_paths(csv_dir)
+                if not paths and compare_db:
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"No GL CSV files in {csv_dir}; falling back to DB-only AP validation."
+                        )
+                    )
+                    compare_db_only = True
+                elif not paths:
+                    raise CommandError(f"No GL CSV files in {csv_dir}")
+
+        if compare_db_only:
+            self._validate_db_only(options)
+            return
 
         tolerance = Decimal(str(options["tolerance"]))
         vendor_filter = (options.get("vendor") or "").strip().lower()

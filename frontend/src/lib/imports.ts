@@ -145,6 +145,10 @@ export type ImportOptions = {
   is_general_ledger?: boolean;
   /** When false (default), import creates records but does not move COA balances. */
   update_coa_balances?: boolean;
+  /** Suppliers: set reported_open_balance only (no opening AP bills). */
+  balance_sync_only?: boolean;
+  /** Suppliers: legacy opening-bill path when true. */
+  import_opening_bills?: boolean;
 };
 
 export async function previewImport(
@@ -259,10 +263,10 @@ export const ENTITY_IMPORT_GUIDES: Record<ImportEntity, ImportGuide> = {
   },
   account_history: {
     qbExport:
-      "QuickBooks → Reports → General Ledger (or Account History) → Export to CSV. Import bank/cash sections in chronological order after Chart of Accounts.",
+      "QuickBooks → Reports → General Ledger (All Accounts) → Export to Excel (.xlsx). One workbook replaces the old split CSV account-history imports.",
     expectedFile:
-      "General Ledger: Transaction date, Transaction type, Number, Name, Description, Split account, Debit, Credit, Balance. Use split files (Jan–Jun → Jul–Aug → Sep–Oct → Nov–Dec 2025, then 2026). Skip full July–December duplicate.",
-    importOrder: 4,
+      "General Ledger All Accounts .xlsx with one sheet per account. Use Import GL All Accounts from Chart of Accounts (CLI for large files).",
+    importOrder: 5,
   },
   suppliers: {
     qbExport: "QuickBooks → Expenses → Suppliers → Export.",

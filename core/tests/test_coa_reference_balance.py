@@ -23,14 +23,15 @@ class CoaReferenceBalanceGuardTests(TestCase):
             name="COA Guard Bank",
             account_type="bank",
             currency=self.currency,
-            starting_balance=Decimal("102497.44"),
+            reference_balance=Decimal("102497.44"),
+            starting_balance=Decimal("0"),
         )
         self.payment_type, _ = BankTransactionType.objects.get_or_create(
             name="Payment",
             defaults={"kind": "payment", "is_active": True},
         )
 
-    def test_register_activity_updates_live_balance_not_starting_balance(self) -> None:
+    def test_register_activity_updates_live_balance_not_reference_balance(self) -> None:
         ref_balance = Decimal("102497.44")
         BankRegisterEntry.objects.create(
             bank_account=self.account,
@@ -42,11 +43,12 @@ class CoaReferenceBalanceGuardTests(TestCase):
             source_type=BankRegisterEntry.SOURCE_MANUAL,
         )
         self.account.refresh_from_db()
-        self.assertEqual(self.account.starting_balance, ref_balance)
+        self.assertEqual(self.account.reference_balance, ref_balance)
+        self.assertEqual(self.account.starting_balance, Decimal("0"))
         live = compute_account_balance(self.account)
-        self.assertEqual(live, ref_balance + Decimal("500.00"))
+        self.assertEqual(live, Decimal("500.00"))
 
-    def test_manual_register_row_does_not_mutate_starting_balance(self) -> None:
+    def test_manual_register_row_does_not_mutate_reference_balance(self) -> None:
         ref_balance = Decimal("102497.44")
         BankRegisterEntry.objects.create(
             bank_account=self.account,
@@ -58,4 +60,5 @@ class CoaReferenceBalanceGuardTests(TestCase):
             source_type=BankRegisterEntry.SOURCE_MANUAL,
         )
         self.account.refresh_from_db()
-        self.assertEqual(self.account.starting_balance, ref_balance)
+        self.assertEqual(self.account.reference_balance, ref_balance)
+        self.assertEqual(self.account.starting_balance, Decimal("0"))

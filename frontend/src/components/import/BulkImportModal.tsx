@@ -61,7 +61,7 @@ function defaultImportOptions(entity: ImportEntity): ImportOptions {
     update_existing: true,
     skip_duplicates: true,
     import_inactive: false,
-    import_balances: entity === "chart_of_accounts" || entity === "suppliers",
+    import_balances: entity === "chart_of_accounts",
     update_coa_balances: false,
   };
   if (entity === "chart_of_accounts") {
@@ -513,7 +513,8 @@ export function BulkImportModal({
                 <span className="font-medium">Expected file:</span> {guide.expectedFile}
               </p>
               <p className="text-xs text-slate-500">
-                Import order: (1) Currencies → (2) Chart of Accounts → (3) Account History → (4) Suppliers → (5) Documents.
+                Import order: (1) Currencies (manual) → (2) Chart of Accounts (reference balances) → (3) Projects →
+                (4) Suppliers (reference balances) → (5) GL All Accounts workbook (live register + documents).
               </p>
             </div>
           ) : null}
@@ -621,23 +622,14 @@ export function BulkImportModal({
                           setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))
                         }
                       />
-                      Import Total balance as opening balance
+                      Import Total balance as QuickBooks reference
                     </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={(options.balance_mode ?? "set_from_csv") === "set_from_csv"}
-                        onChange={(event) =>
-                          setOptions((prev) => ({
-                            ...prev,
-                            balance_mode: event.target.checked ? "set_from_csv" : "adjust_for_register",
-                          }))
-                        }
-                      />
-                      Set opening balance exactly from CSV (recommended)
-                    </label>
+                    <p className="text-xs text-slate-500 sm:col-span-2">
+                      Reference balance is stored for reconciliation. Live starting balance stays 0 until GL All Accounts
+                      import posts register rows.
+                    </p>
                     <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-                      <span>Balance as-of date (receptionist cutover)</span>
+                      <span>Balance as-of date (optional metadata)</span>
                       <input
                         type="date"
                         className="rounded border border-slate-300 px-2 py-1"
@@ -650,16 +642,28 @@ export function BulkImportModal({
                   </>
                 ) : null}
                 {entity === "suppliers" ? (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={options.import_balances !== false}
-                      onChange={(event) =>
-                        setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))
-                      }
-                    />
-                    Import Open Balance as opening bills
-                  </label>
+                  <>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={options.import_balances !== false}
+                        onChange={(event) =>
+                          setOptions((prev) => ({ ...prev, import_balances: event.target.checked }))
+                        }
+                      />
+                      Import Open Balance as QuickBooks reference
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={options.import_opening_bills === true}
+                        onChange={(event) =>
+                          setOptions((prev) => ({ ...prev, import_opening_bills: event.target.checked }))
+                        }
+                      />
+                      Also create opening AP bills (legacy — GL import preferred)
+                    </label>
+                  </>
                 ) : null}
               </div>
             )}

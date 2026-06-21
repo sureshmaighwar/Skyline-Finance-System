@@ -17,6 +17,10 @@ from core.models import (
     Customer,
     CustomerProject,
     ExpenseLine,
+    Invoice,
+    InvoiceLine,
+    InvoicePayment,
+    InvoicePaymentLine,
     JournalEntry,
     JournalEntryLine,
 )
@@ -89,20 +93,68 @@ def serialize_project(row: CustomerProject, *, include_summary: bool = False) ->
     if include_summary:
         live = project_summary(row.id)
         reported = _reported_project_summary(row)
+        data["live_income"] = live["income"]
+        data["live_costs"] = live["costs"]
+        data["live_profit"] = live["profit"]
+        data["live_profit_margin_pct"] = live["profit_margin_pct"]
+        data["computed_income"] = live["income"]
+        data["computed_cost"] = live["costs"]
+        data["computed_profit"] = live["profit"]
+        data["income"] = live["income"]
+        data["costs"] = live["costs"]
+        data["profit"] = live["profit"]
+        data["profit_margin_pct"] = live["profit_margin_pct"]
         if reported:
-            data.update(reported)
-            data["live_income"] = live["income"]
-            data["live_costs"] = live["costs"]
-            data["live_profit"] = live["profit"]
-            data["live_profit_margin_pct"] = live["profit_margin_pct"]
+            data["reference_income"] = reported["income"]
+            data["reference_costs"] = reported["costs"]
+            data["reference_profit"] = reported["profit"]
+            data["summary_source"] = "quickbooks_import"
         else:
-            data.update(live)
             data["summary_source"] = "transactions"
+            data["reference_income"] = None
+            data["reference_costs"] = None
+            data["reference_profit"] = None
     return data
 
 
+def _project_invoice_label_filters(project: CustomerProject) -> Q:
+    """Q filter for invoices/payments whose customer_unit_label matches this project."""
+    ref_token = resolve_project_ref_token(project)
+    name = (project.name or "").strip()
+    external_ref = (project.external_ref or "").strip()
+    label_filters = Q()
+    if name:
+        label_filters |= Q(customer_unit_label__iexact=name) | Q(customer_unit_label__icontains=name)
+    if ref_token:
+        label_filters |= Q(customer_unit_label__icontains=ref_token)
+        if ref_token.isdigit():
+            label_filters |= Q(customer_unit_label__icontains=f"Unit {ref_token}")
+    if external_ref and external_ref not in {name, ref_token}:
+        label_filters |= Q(customer_unit_label__icontains=external_ref)
+    return label_filters
+
+
+def _invoice_income_for_project(project: CustomerProject) -> Decimal:
+    """Sum invoice line amounts whose customer unit label matches this project."""
+    label_filters = _project_invoice_label_filters(project)
+    if not label_filters:
+        return Decimal("0.00")
+    invoice_ids = Invoice.objects.filter(label_filters).values_list("id", flat=True)
+    totals = InvoiceLine.objects.filter(invoice_id__in=invoice_ids).aggregate(total=Sum("amount"))
+    return _quantize(totals["total"] or Decimal("0"))
+
+
+def _matched_project_invoice_ids(project: CustomerProject) -> list[int]:
+    """Invoice PKs whose customer_unit_label matches this project."""
+    label_filters = _project_invoice_label_filters(project)
+    if not label_filters:
+        return []
+    return list(Invoice.objects.filter(label_filters).values_list("id", flat=True))
+
+
 def project_summary(project_id: int) -> dict[str, Any]:
-    """Roll up income (credits) vs costs (debits) from journal lines linked to project."""
+    """Roll up income (credits + invoices) vs costs (debits + AP docs) linked to project."""
+    project = CustomerProject.objects.filter(pk=project_id).first()
     lines = JournalEntryLine.objects.filter(
         project_id=project_id,
         journal_entry__voided_at__isnull=True,
@@ -110,6 +162,8 @@ def project_summary(project_id: int) -> dict[str, Any]:
     totals = lines.aggregate(total_debit=Sum("debit"), total_credit=Sum("credit"))
     costs = _quantize(totals["total_debit"] or Decimal("0"))
     income = _quantize(totals["total_credit"] or Decimal("0"))
+    if project:
+        income = _quantize(income + _invoice_income_for_project(project))
     profit = _quantize(income - costs)
     margin = Decimal("0")
     if income > 0:
@@ -232,6 +286,16 @@ def delete_project(project_id: int) -> None:
     row.delete()
 
 
+def _normalize_project_tx_type_bucket(type_label: str) -> str:
+    """Collapse payment/invoice aliases for cross-source dedup."""
+    normalized = (type_label or "").strip().lower().replace("_", " ")
+    if normalized in {"payment", "receive payment", "invoice payment", "invoice_payment"}:
+        return "payment"
+    if normalized in {"invoice", "sales receipt"}:
+        return "invoice"
+    return normalized
+
+
 def _project_transaction_dedup_key(row: dict[str, Any]) -> tuple[str, str, str]:
     """Cross-source dedup aligned with GL economic-event keys where applicable."""
     if str(row.get("source") or "").lower() == "gl":
@@ -249,9 +313,10 @@ def _project_transaction_dedup_key(row: dict[str, Any]) -> tuple[str, str, str]:
             }
         )
     num = str(row.get("number") or "").strip()
+    type_bucket = _normalize_project_tx_type_bucket(str(row.get("type") or ""))
     return (
         str(row.get("date") or "")[:10],
-        num if num else (row.get("type") or "").strip().lower(),
+        num if num else type_bucket,
         str(row.get("amount") or "").strip(),
     )
 
@@ -349,6 +414,70 @@ def _collect_document_line_transactions(project_id: int) -> list[dict[str, Any]]
     return rows
 
 
+def _collect_invoice_transactions(project: CustomerProject) -> list[dict[str, Any]]:
+    """Source A2 — invoices matched by customer_unit_label (rental revenue rows)."""
+    label_filters = _project_invoice_label_filters(project)
+    if not label_filters:
+        return []
+    rows: list[dict[str, Any]] = []
+    for invoice in Invoice.objects.filter(label_filters).select_related("currency").prefetch_related("lines"):
+        line_total = sum(_quantize(ln.amount) for ln in invoice.lines.all())
+        amount = line_total if line_total > 0 else _quantize(invoice.total or Decimal("0"))
+        rows.append(
+            {
+                "id": f"inv-{invoice.id}",
+                "date": invoice.invoice_date.isoformat(),
+                "type": "Invoice",
+                "number": invoice.invoice_no or "",
+                "name": invoice.customer_unit_label or "",
+                "memo": invoice.memo or "",
+                "amount": str(amount),
+                "currency_code": invoice.currency.code if invoice.currency_id else "EGP",
+                "status": invoice.status,
+                "source": "invoice",
+                "source_id": invoice.id,
+            }
+        )
+    return rows
+
+
+def _collect_invoice_payment_transactions(project: CustomerProject) -> list[dict[str, Any]]:
+    """Source A3 — receive-payment rows for project invoices or matching unit label."""
+    invoice_ids = _matched_project_invoice_ids(project)
+    label_filters = _project_invoice_label_filters(project)
+    payment_ids: set[int] = set()
+    if invoice_ids:
+        payment_ids.update(
+            InvoicePaymentLine.objects.filter(invoice_id__in=invoice_ids).values_list(
+                "invoice_payment_id", flat=True
+            )
+        )
+    if label_filters:
+        payment_ids.update(InvoicePayment.objects.filter(label_filters).values_list("id", flat=True))
+
+    rows: list[dict[str, Any]] = []
+    for payment in InvoicePayment.objects.filter(id__in=payment_ids).select_related(
+        "currency", "deposit_account"
+    ):
+        amount = _quantize(payment.amount_received or payment.amount_applied or Decimal("0"))
+        rows.append(
+            {
+                "id": f"invpay-{payment.id}",
+                "date": payment.payment_date.isoformat(),
+                "type": "Payment",
+                "number": payment.reference_no or "",
+                "name": payment.customer_unit_label or "",
+                "memo": payment.memo or "",
+                "amount": str(amount),
+                "currency_code": payment.currency.code if payment.currency_id else "EGP",
+                "status": "Posted",
+                "source": "invoice_payment",
+                "source_id": payment.id,
+            }
+        )
+    return rows
+
+
 def _collect_register_project_transactions(project: CustomerProject) -> list[dict[str, Any]]:
     """Source B — register rows tagged with project_ref or linked to project-tagged docs."""
     from core.bank_services import _register_entry_actions
@@ -381,11 +510,31 @@ def _collect_register_project_transactions(project: CustomerProject) -> list[dic
         .values_list("journal_entry_id", flat=True)
         .distinct()
     )
+    invoice_ids = _matched_project_invoice_ids(project)
+    payment_ids: list[int] = []
+    if invoice_ids:
+        payment_ids = list(
+            InvoicePaymentLine.objects.filter(invoice_id__in=invoice_ids).values_list(
+                "invoice_payment_id", flat=True
+            ).distinct()
+        )
+    label_filters = _project_invoice_label_filters(project)
+    if label_filters:
+        payment_ids.extend(
+            InvoicePayment.objects.filter(label_filters).values_list("id", flat=True)
+        )
+    payment_ids = list(set(payment_ids))
+
     linked_filters = Q(source_type=BankRegisterEntry.SOURCE_EXPENSE, source_id__in=expense_ids) | Q(
         source_type=BankRegisterEntry.SOURCE_JOURNAL,
         source_id__in=journal_ids,
     )
-    if expense_ids or journal_ids:
+    if payment_ids:
+        linked_filters |= Q(
+            source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+            source_id__in=payment_ids,
+        )
+    if expense_ids or journal_ids or payment_ids:
         for reg in BankRegisterEntry.objects.filter(linked_filters).select_related(
             "transaction_type", "bank_account", "bank_account__currency"
         ):
@@ -435,7 +584,9 @@ def list_project_transactions(
     page: int = 1,
     limit: int = 100,
 ) -> dict[str, Any]:
-    """Unified transaction list for project detail — document lines + tagged register rows."""
+    """Unified transaction list — document lines plus one canonical revenue source (GL cache or invoices)."""
+    from core.project_gl_index_services import load_project_gl_cache
+
     project = CustomerProject.objects.filter(pk=project_id).first()
     if not project:
         raise CustomerProject.DoesNotExist()
@@ -443,19 +594,28 @@ def list_project_transactions(
     rows = _collect_document_line_transactions(project_id)
     seen_keys = {_project_transaction_dedup_key(row) for row in rows}
 
-    for register_row in _collect_register_project_transactions(project):
-        key = _project_transaction_dedup_key(register_row)
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
-        rows.append(register_row)
+    gl_cache = load_project_gl_cache(project_id)
+    if gl_cache:
+        for gl_row in gl_cache:
+            key = _project_transaction_dedup_key(gl_row)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            rows.append(gl_row)
+    else:
+        for invoice_row in _collect_invoice_transactions(project):
+            key = _project_transaction_dedup_key(invoice_row)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            rows.append(invoice_row)
 
-    for gl_row in _collect_gl_index_transactions(project):
-        key = _project_transaction_dedup_key(gl_row)
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
-        rows.append(gl_row)
+        for payment_row in _collect_invoice_payment_transactions(project):
+            key = _project_transaction_dedup_key(payment_row)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            rows.append(payment_row)
 
     if date_from:
         rows = [row for row in rows if row["date"] >= date_from[:10]]
@@ -565,3 +725,25 @@ def resolve_project_from_gl(
         if hit:
             return hit
     return None
+
+
+def normalize_gl_customer_unit_label(
+    *,
+    name: str = "",
+    customer_col: str = "",
+    memo: str = "",
+    project_col: str = "",
+    unit_col: str = "",
+) -> str:
+    """Map GL Name/Customer columns to canonical project name for invoice unit label."""
+    project = resolve_project_from_gl(
+        name=name,
+        customer_col=customer_col,
+        memo=memo,
+        project_col=project_col,
+        unit_col=unit_col,
+    )
+    if project:
+        return (project.name or project.external_ref or "")[:255]
+    raw = (customer_col or name or "GL Customer").strip()
+    return raw[:255]

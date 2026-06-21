@@ -1,0 +1,20 @@
+# Graphify exclusions — noise/cache only; all source code + DOCS remain indexed.
+# .gitignore patterns are merged automatically; this file adds project-specific skips.
+
+# Large GL import cache (150+ JSON snapshots — not architecture)
+data/project_gl_cache/
+data/unit108_gl_analysis.json
+
+# Binary font assets
+core/assets/fonts/
+*.ttf
+
+# Sensitive/local bulk QuickBooks exports
+QB-Data/
+backup-before-qb*.sql
+
+# One-off local analysis scripts
+_run_rebuild_*.py
+recreate_test_db.py
+scripts/_tmp_*.py
+scripts_analyze_*.py

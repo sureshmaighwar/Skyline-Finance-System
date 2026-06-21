@@ -196,7 +196,7 @@ def _bill_amount_to_egp(amount: Decimal, bill: Bill, *, rates_by_code: dict[str,
 
 
 def calc_supplier_open_balance(supplier_id: int) -> Decimal:
-    """Sum open bill balances for a supplier in the supplier's home currency."""
+    """Sum net AP for a supplier: open bills owed minus vendor credits (negative balances)."""
     supplier = Supplier.objects.select_related("currency").get(pk=supplier_id)
     target_code = supplier.currency.code if supplier.currency_id else "EGP"
     rates = _currency_rates_map()
@@ -204,16 +204,14 @@ def calc_supplier_open_balance(supplier_id: int) -> Decimal:
     for bill in Bill.objects.filter(
         supplier_id=supplier_id,
         status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
-    ).select_related("currency"):
+    ).exclude(balance_due=0).select_related("currency"):
         balance = _quantize(Decimal(str(bill.balance_due or "0")))
         total += _bill_balance_in_currency(balance, bill, target_code, rates_by_code=rates)
     return _quantize(total)
 
 
 def supplier_display_open_balance(supplier: Supplier) -> Decimal:
-    """Prefer QuickBooks Suppliers.xls snapshot; fall back to open bills in DB."""
-    if supplier.reported_open_balance is not None:
-        return _quantize(supplier.reported_open_balance)
+    """Live AP net from imported bills and vendor credits (transaction-driven)."""
     return calc_supplier_open_balance(supplier.id)
 
 
@@ -278,9 +276,7 @@ def serialize_supplier(row: Supplier, *, include_balance: bool = True) -> dict[s
     if include_balance:
         display_balance = supplier_display_open_balance(row)
         data["open_balance"] = str(display_balance)
-        data["open_balance_source"] = (
-            "quickbooks_import" if row.reported_open_balance is not None else "open_bills"
-        )
+        data["open_balance_source"] = "open_bills"
     return data
 
 
@@ -725,7 +721,7 @@ def serialize_bill_payment(payment: BillPayment) -> dict[str, Any]:
 
 
 @transaction.atomic
-def post_journal_entry(je: JournalEntry, user) -> None:
+def post_journal_entry(je: JournalEntry, user, *, post_to_register: bool = True) -> None:
     """Post journal entry and create bank register rows per line."""
     if je.voided_at:
         raise ValueError("Voided journal entries cannot be posted.")
@@ -733,39 +729,40 @@ def post_journal_entry(je: JournalEntry, user) -> None:
         raise ValueError("Journal entry is already posted.")
     lines = list(je.lines.select_related("bank_account", "bank_account__currency", "journal_entry__currency").all())
     validate_je_balanced(lines)
-    tx_type = _transaction_type(TX_JOURNAL)
-    BankRegisterEntry.objects.filter(
-        source_type=BankRegisterEntry.SOURCE_JOURNAL,
-        source_id=je.id,
-    ).delete()
-    memo = je.memo or f"Journal #{je.journal_no}"
-    journal_currency_code = je.currency.code if je.currency_id else HOME_CURRENCY_CODE
-    exchange_rate = Decimal(str(je.exchange_rate)) if je.exchange_rate else None
-
-    from core.fx_services import HOME_CURRENCY_CODE, append_fx_rounding_spec_if_needed, build_journal_register_specs
-
-    specs = build_journal_register_specs(
-        journal_currency_code=journal_currency_code,
-        exchange_rate=exchange_rate,
-        lines=lines,
-        base_memo=memo,
-    )
-    specs = append_fx_rounding_spec_if_needed(specs, base_memo=memo)
-
-    for spec in specs:
-        side = SIDE_DEBIT if spec.side == "debit" else SIDE_CREDIT
-        BankRegisterEntry.objects.create(
-            bank_account=spec.bank_account,
-            entry_date=je.journal_date,
-            transaction_type=tx_type,
-            memo=spec.memo,
-            entry_name=f"Journal #{je.journal_no}",
-            side=side,
-            amount=_quantize(spec.amount),
+    if post_to_register:
+        tx_type = _transaction_type(TX_JOURNAL)
+        BankRegisterEntry.objects.filter(
             source_type=BankRegisterEntry.SOURCE_JOURNAL,
             source_id=je.id,
-            created_by=user,
+        ).delete()
+        memo = je.memo or f"Journal #{je.journal_no}"
+        journal_currency_code = je.currency.code if je.currency_id else HOME_CURRENCY_CODE
+        exchange_rate = Decimal(str(je.exchange_rate)) if je.exchange_rate else None
+
+        from core.fx_services import HOME_CURRENCY_CODE, append_fx_rounding_spec_if_needed, build_journal_register_specs
+
+        specs = build_journal_register_specs(
+            journal_currency_code=journal_currency_code,
+            exchange_rate=exchange_rate,
+            lines=lines,
+            base_memo=memo,
         )
+        specs = append_fx_rounding_spec_if_needed(specs, base_memo=memo)
+
+        for spec in specs:
+            side = SIDE_DEBIT if spec.side == "debit" else SIDE_CREDIT
+            BankRegisterEntry.objects.create(
+                bank_account=spec.bank_account,
+                entry_date=je.journal_date,
+                transaction_type=tx_type,
+                memo=spec.memo,
+                entry_name=f"Journal #{je.journal_no}",
+                side=side,
+                amount=_quantize(spec.amount),
+                source_type=BankRegisterEntry.SOURCE_JOURNAL,
+                source_id=je.id,
+                created_by=user,
+            )
     je.is_posted = True
     je.updated_by = user
     je.save(update_fields=["is_posted", "updated_by", "updated_at"])
@@ -804,7 +801,13 @@ def _serialize_journal_import_stub(je: JournalEntry) -> dict[str, Any]:
 
 
 @transaction.atomic
-def create_journal_entry(payload: dict[str, Any], user, *, import_mode: bool = False) -> dict[str, Any]:
+def create_journal_entry(
+    payload: dict[str, Any],
+    user,
+    *,
+    import_mode: bool = False,
+    post_to_register: bool = True,
+) -> dict[str, Any]:
     lines = payload.get("lines") or []
     validate_je_balanced(lines)
     currency = Currency.objects.get(pk=payload["currency_id"])
@@ -819,7 +822,7 @@ def create_journal_entry(payload: dict[str, Any], user, *, import_mode: bool = F
     )
     _sync_journal_lines(je, lines)
     if payload.get("post", True):
-        post_journal_entry(je, user)
+        post_journal_entry(je, user, post_to_register=post_to_register)
     if import_mode or payload.get("import_mode"):
         return _serialize_journal_import_stub(je)
     return serialize_journal_entry(
@@ -963,7 +966,7 @@ def get_journal_entry(je_id: int) -> dict[str, Any]:
 
 
 @transaction.atomic
-def create_transfer(payload: dict[str, Any], user) -> dict[str, Any]:
+def create_transfer(payload: dict[str, Any], user, *, post_to_register: bool = True) -> dict[str, Any]:
     from core.fx_services import convert_amount, document_rate_to_egp
 
     amount = _quantize(Decimal(str(payload["amount"])))
@@ -990,32 +993,33 @@ def create_transfer(payload: dict[str, Any], user) -> dict[str, Any]:
         memo=(payload.get("memo") or "")[:5000],
         created_by=user,
     )
-    tx_type = _transaction_type(TX_TRANSFER)
-    memo = transfer.memo or f"Transfer to {to_account.name}"
-    BankRegisterEntry.objects.create(
-        bank_account=from_account,
-        entry_date=transfer.transfer_date,
-        transaction_type=tx_type,
-        memo=memo,
-        entry_name=f"Transfer to {to_account.code}",
-        side=SIDE_CREDIT,
-        amount=from_amount,
-        source_type=BankRegisterEntry.SOURCE_TRANSFER,
-        source_id=transfer.id,
-        created_by=user,
-    )
-    BankRegisterEntry.objects.create(
-        bank_account=to_account,
-        entry_date=transfer.transfer_date,
-        transaction_type=tx_type,
-        memo=memo,
-        entry_name=f"Transfer from {from_account.code}",
-        side=SIDE_DEBIT,
-        amount=to_amount,
-        source_type=BankRegisterEntry.SOURCE_TRANSFER,
-        source_id=transfer.id,
-        created_by=user,
-    )
+    if post_to_register:
+        tx_type = _transaction_type(TX_TRANSFER)
+        memo = transfer.memo or f"Transfer to {to_account.name}"
+        BankRegisterEntry.objects.create(
+            bank_account=from_account,
+            entry_date=transfer.transfer_date,
+            transaction_type=tx_type,
+            memo=memo,
+            entry_name=f"Transfer to {to_account.code}",
+            side=SIDE_CREDIT,
+            amount=from_amount,
+            source_type=BankRegisterEntry.SOURCE_TRANSFER,
+            source_id=transfer.id,
+            created_by=user,
+        )
+        BankRegisterEntry.objects.create(
+            bank_account=to_account,
+            entry_date=transfer.transfer_date,
+            transaction_type=tx_type,
+            memo=memo,
+            entry_name=f"Transfer from {from_account.code}",
+            side=SIDE_DEBIT,
+            amount=to_amount,
+            source_type=BankRegisterEntry.SOURCE_TRANSFER,
+            source_id=transfer.id,
+            created_by=user,
+        )
     return serialize_transfer(
         BankTransfer.objects.select_related("from_account", "to_account", "currency", "created_by").get(pk=transfer.id)
     )
@@ -1153,7 +1157,14 @@ def _serialize_bill_import_stub(bill: Bill) -> dict[str, Any]:
 
 
 @transaction.atomic
-def create_bill(payload: dict[str, Any], user, *, import_mode: bool = False) -> dict[str, Any]:
+def create_bill(
+    payload: dict[str, Any],
+    user,
+    *,
+    import_mode: bool = False,
+    post_to_register: bool = True,
+) -> dict[str, Any]:
+    _ = post_to_register
     supplier = Supplier.objects.select_related("currency").get(pk=payload["supplier_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
     amounts_are = payload.get("amounts_are", Bill.AMOUNTS_EXCLUSIVE)
@@ -1910,7 +1921,7 @@ def suppliers_dashboard_summary() -> dict[str, Any]:
 
 
 @transaction.atomic
-def create_bill_payment(payload: dict[str, Any], user) -> dict[str, Any]:
+def create_bill_payment(payload: dict[str, Any], user, *, post_to_register: bool = True) -> dict[str, Any]:
     payment_account = BankAccount.objects.select_related("currency").get(pk=payload["payment_account_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
     if payment_account.currency_id != currency.id:
@@ -1958,19 +1969,20 @@ def create_bill_payment(payload: dict[str, Any], user) -> dict[str, Any]:
         bill.balance_due = _quantize(bill.balance_due - applied)
         bill.status = Bill.STATUS_PAID if bill.balance_due <= 0 else Bill.STATUS_PARTIAL
         bill.save(update_fields=["balance_due", "status", "updated_at"])
-    tx_type = _transaction_type(TX_BILL_PAYMENT, kind=TRANSACTION_KIND_PAYMENT)
-    BankRegisterEntry.objects.create(
-        bank_account=payment_account,
-        entry_date=payment.payment_date,
-        transaction_type=tx_type,
-        memo=payment.memo or "Bill payment",
-        entry_name="Bill payment",
-        side=SIDE_CREDIT,
-        amount=total_amount,
-        source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT,
-        source_id=payment.id,
-        created_by=user,
-    )
+    if post_to_register:
+        tx_type = _transaction_type(TX_BILL_PAYMENT, kind=TRANSACTION_KIND_PAYMENT)
+        BankRegisterEntry.objects.create(
+            bank_account=payment_account,
+            entry_date=payment.payment_date,
+            transaction_type=tx_type,
+            memo=payment.memo or "Bill payment",
+            entry_name="Bill payment",
+            side=SIDE_CREDIT,
+            amount=total_amount,
+            source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT,
+            source_id=payment.id,
+            created_by=user,
+        )
     return serialize_bill_payment(
         BillPayment.objects.select_related("payment_account", "currency").prefetch_related("lines__bill").get(
             pk=payment.id
@@ -2238,6 +2250,7 @@ def import_bill_payment_from_qb(
     payment_account_label: str = "",
     deferred_match: bool = False,
     target_bill_id: int | None = None,
+    post_to_register: bool = True,
 ) -> dict[str, Any]:
     """Apply QuickBooks bill payment with FIFO allocation; optional surplus vendor credit."""
     pay_amount = _quantize(abs(signed_amount))
@@ -2332,6 +2345,7 @@ def import_bill_payment_from_qb(
                 "lines": lines,
             },
             user,
+            post_to_register=post_to_register,
         )
         payment_created = True
 

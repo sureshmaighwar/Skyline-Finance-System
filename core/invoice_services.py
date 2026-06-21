@@ -321,7 +321,8 @@ def _sync_invoice_lines(invoice: Invoice, lines: list[dict[str, Any]], amounts_a
 
 
 @transaction.atomic
-def create_invoice(payload: dict[str, Any], user) -> dict[str, Any]:
+def create_invoice(payload: dict[str, Any], user, *, post_to_register: bool = True) -> dict[str, Any]:
+    _ = post_to_register
     currency = Currency.objects.get(pk=payload["currency_id"])
     lines = payload.get("lines") or []
     if not lines:
@@ -696,7 +697,7 @@ def find_invoice_by_no(*, invoice_no: str, customer_room_id: int | None = None, 
 
 
 @transaction.atomic
-def create_invoice_payment(payload: dict[str, Any], user) -> dict[str, Any]:
+def create_invoice_payment(payload: dict[str, Any], user, *, post_to_register: bool = True) -> dict[str, Any]:
     deposit_account = BankAccount.objects.get(pk=payload["deposit_account_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
     amount_received = _quantize(Decimal(str(payload.get("amount_received") or "0")))
@@ -738,21 +739,22 @@ def create_invoice_payment(payload: dict[str, Any], user) -> dict[str, Any]:
         invoice.balance_due = _quantize(invoice.balance_due - pay_amt)
         invoice.status = Invoice.STATUS_PAID if invoice.balance_due <= 0 else Invoice.STATUS_PARTIAL
         invoice.save(update_fields=["balance_due", "status", "updated_at"])
-    tx_type = _transaction_type(TX_INVOICE_PAYMENT, kind=TRANSACTION_KIND_PAYMENT)
-    BankRegisterEntry.objects.create(
-        bank_account=deposit_account,
-        entry_date=payment.payment_date,
-        transaction_type=tx_type,
-        memo=payment.memo or "Invoice payment",
-        entry_name=_customer_label(payment.customer_room_id, payment.customer_unit_label) or "Receive Payment",
-        side=SIDE_DEBIT,
-        amount=amount_received,
-        source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
-        source_id=payment.id,
-        unit_room_id=payment.customer_room_id,
-        unit_label=payment.customer_unit_label or "",
-        created_by=user,
-    )
+    if post_to_register:
+        tx_type = _transaction_type(TX_INVOICE_PAYMENT, kind=TRANSACTION_KIND_PAYMENT)
+        BankRegisterEntry.objects.create(
+            bank_account=deposit_account,
+            entry_date=payment.payment_date,
+            transaction_type=tx_type,
+            memo=payment.memo or "Invoice payment",
+            entry_name=_customer_label(payment.customer_room_id, payment.customer_unit_label) or "Receive Payment",
+            side=SIDE_DEBIT,
+            amount=amount_received,
+            source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+            source_id=payment.id,
+            unit_room_id=payment.customer_room_id,
+            unit_label=payment.customer_unit_label or "",
+            created_by=user,
+        )
     result = serialize_invoice_payment(
         InvoicePayment.objects.select_related(
             "deposit_account", "currency", "payment_method", "customer_room"

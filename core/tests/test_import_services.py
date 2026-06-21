@@ -279,13 +279,13 @@ class ChartOfAccountsPreviewTests(SimpleTestCase):
         mapping = chart_of_accounts.suggested_mapping(headers)
         preview = chart_of_accounts.preview_rows(rows, headers, mapping, {})
         row = preview["parsed_rows"][0]
-        self.assertEqual(row["starting_balance"], "7506355.56")
+        self.assertEqual(row["starting_balance"], "0.00")
         self.assertEqual(row["reference_balance"], "7506355.56")
 
     @patch("core.import_services.chart_of_accounts.transaction.atomic")
     @patch("core.import_services.chart_of_accounts.BankAccount.objects")
     @patch("core.import_services.chart_of_accounts.Currency.objects")
-    def test_commit_sets_starting_balance_from_total_balance(self, mock_currency, mock_bank, _mock_atomic) -> None:
+    def test_commit_sets_reference_balance_not_starting_balance(self, mock_currency, mock_bank, _mock_atomic) -> None:
         mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
         mock_bank.filter.return_value.exists.return_value = False
         mock_bank.filter.return_value.first.return_value = None
@@ -309,7 +309,7 @@ class ChartOfAccountsPreviewTests(SimpleTestCase):
                 "detail_type": "cash_on_hand",
                 "currency_id": 1,
                 "reference_balance": "7506355.56",
-                "starting_balance": "7506355.56",
+                "starting_balance": "0.00",
                 "errors": [],
             }
         ]
@@ -317,7 +317,8 @@ class ChartOfAccountsPreviewTests(SimpleTestCase):
         commit_fn = getattr(chart_of_accounts.commit_rows, "__wrapped__", chart_of_accounts.commit_rows)
         result = commit_fn(parsed, {"import_balances": True}, user)
         self.assertEqual(result["created"], 1)
-        self.assertEqual(str(created["starting_balance"]), "7506355.56")
+        self.assertEqual(str(created["reference_balance"]), "7506355.56")
+        self.assertEqual(str(created["starting_balance"]), "0.00")
 
 
 class CurrencySerializerTests(SimpleTestCase):
@@ -858,7 +859,7 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
                 "errors": [],
             }
         ]
-        result = self._commit_parsed_row(parsed)
+        result = self._commit_parsed_row(parsed, {"import_balances": True, "import_opening_bills": True, "update_existing": True})
         self.assertEqual(result["created"], 1)
         self.assertEqual(result["opening_bills"], 1)
         mock_bill.create.assert_called_once()
@@ -901,7 +902,35 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
         mock_bill.filter.assert_not_called()
         self.assertFalse(hasattr(mock_obj, "reported_open_balance"))
 
-    @patch("core.import_services.suppliers.BillCategoryLine.objects")
+    @patch("core.import_services.suppliers.Bill.objects")
+    @patch("core.import_services.suppliers.Currency.objects")
+    @patch("core.import_services.suppliers.Supplier.objects")
+    def test_commit_reference_balance_only_without_opening_bills(
+        self,
+        mock_supplier,
+        mock_currency,
+        mock_bill,
+    ) -> None:
+        mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
+        mock_supplier.filter.return_value.first.return_value = None
+        mock_obj = SimpleNamespace(id=10, currency_id=1, save=Mock())
+        mock_supplier.create.return_value = mock_obj
+
+        parsed = [
+            {
+                "action": "create",
+                "display_name": "Beta Vendor",
+                "currency_id": 1,
+                "reference_balance": "1500.00",
+                "is_active": True,
+                "errors": [],
+            }
+        ]
+        result = self._commit_parsed_row(parsed, {"import_balances": True, "update_existing": True})
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(result["opening_bills"], 0)
+        mock_bill.create.assert_not_called()
+        mock_obj.save.assert_called()
     @patch("core.import_services.suppliers.Bill.objects")
     @patch("core.import_services.suppliers.resolve_split_account")
     @patch("core.import_services.suppliers.Currency.objects")
@@ -952,7 +981,7 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
                 "errors": [],
             }
         ]
-        result = self._commit_parsed_row(parsed)
+        result = self._commit_parsed_row(parsed, {"import_balances": True, "import_opening_bills": True, "update_existing": True})
         self.assertEqual(result["updated"], 1)
         self.assertEqual(result["opening_bills"], 1)
         mock_bill.create.assert_not_called()

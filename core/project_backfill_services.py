@@ -34,6 +34,7 @@ _TWO = Decimal("0.01")
 _REGISTER_SOURCE_TO_DOC = {
     BankRegisterEntry.SOURCE_EXPENSE: "expense",
     BankRegisterEntry.SOURCE_JOURNAL: "journal_entry",
+    BankRegisterEntry.SOURCE_INVOICE_PAYMENT: "invoice_payment",
 }
 
 # In-memory register index for bulk GL scans (see prefetch_register_lookup).
@@ -413,18 +414,20 @@ def _process_gl_project_row(
     conflicts: list[str] = []
 
     match = find_gl_import_match(route_row, known_keys=known_keys, doc_index=doc_index)
-    if match and match.document_type in {"expense", "journal_entry", "bill"}:
+    linkable_doc_types = {"expense", "journal_entry", "bill", "invoice", "invoice_payment"}
+    if match and match.document_type in linkable_doc_types:
         stats["matched_documents"] += 1
-        updated, row_conflicts = _apply_project_to_document(
-            document_type=match.document_type,
-            document_id=match.document_id,
-            project_id=project.id,
-            customer_id=project.customer_id,
-            split_account_id=route_row.get("split_account_id"),
-            dry_run=dry_run,
-        )
-        line_updates += updated
-        conflicts.extend(row_conflicts)
+        if match.document_type in {"expense", "journal_entry", "bill"}:
+            updated, row_conflicts = _apply_project_to_document(
+                document_type=match.document_type,
+                document_id=match.document_id,
+                project_id=project.id,
+                customer_id=project.customer_id,
+                split_account_id=route_row.get("split_account_id"),
+                dry_run=dry_run,
+            )
+            line_updates += updated
+            conflicts.extend(row_conflicts)
 
     register = _find_register_for_gl_row(route_row)
     if register:
@@ -448,7 +451,7 @@ def _process_gl_project_row(
 
     if not match and not register:
         stats["skipped_no_document"] += 1
-    elif match and match.document_type not in {"expense", "journal_entry", "bill"}:
+    elif match and match.document_type not in linkable_doc_types:
         stats["skipped_no_match"] += 1
 
     stats["updated_lines"] += line_updates

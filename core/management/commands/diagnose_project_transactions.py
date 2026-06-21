@@ -29,6 +29,8 @@ class Command(BaseCommand):
 
         self.stdout.write(f"Project {result['project_id']} {result['project_name']} (ref {result['project_ref']})")
         self.stdout.write(f"  Document lines (project_id):     {result['document_lines']}")
+        self.stdout.write(f"  Invoice rows (unit label):       {result.get('invoice_rows', 0)}")
+        self.stdout.write(f"  Invoice payment rows:            {result.get('invoice_payment_rows', 0)}")
         self.stdout.write(f"  Register tagged rows:            {result['register_tagged']}")
         self.stdout.write(f"  GL index (API load):             {result['gl_index_loaded']}")
         self.stdout.write(f"  GL cache file rows:              {result['gl_cache_file_rows']}")

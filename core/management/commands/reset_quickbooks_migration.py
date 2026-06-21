@@ -1,10 +1,18 @@
-"""Remove QuickBooks migration data for a clean re-import."""
+"""Remove QuickBooks migration data for a clean re-import.
+
+With ``--all --include-invoices`` (without ``--reset-coa-balances`` or
+``--include-suppliers``) wipes accounting transactions while keeping COA
+QuickBooks opening balances and master lists (clearing reference snapshots only).
+
+Use ``--full-accounting-wipe`` for an empty accounting slate: all transactions,
+suppliers, customers, projects, and COA account rows removed (reception untouched).
+"""
 
 from __future__ import annotations
 
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Q
 
@@ -19,6 +27,8 @@ from core.models import (
     BillItemLine,
     BillPayment,
     BillPaymentLine,
+    Customer,
+    CustomerProject,
     Expense,
     ExpenseAttachment,
     ExpenseLine,
@@ -36,7 +46,10 @@ from core.models import (
 
 
 class Command(BaseCommand):
-    help = "Delete QuickBooks migration documents, register rows, and optionally reset COA opening balances."
+    help = (
+        "Delete QuickBooks migration documents and register rows. "
+        "Use --full-accounting-wipe for complete local accounting reset."
+    )
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
@@ -60,12 +73,31 @@ class Command(BaseCommand):
             help="Also delete supplier master records (after AP data).",
         )
         parser.add_argument(
+            "--include-customers",
+            action="store_true",
+            help="Delete customer projects and customer master records.",
+        )
+        parser.add_argument(
+            "--delete-coa-accounts",
+            action="store_true",
+            help="Delete all Chart of Accounts rows (BankAccount) after dependents are removed.",
+        )
+        parser.add_argument(
+            "--full-accounting-wipe",
+            action="store_true",
+            help=(
+                "Shorthand for --all --include-invoices --include-suppliers "
+                "--include-customers --delete-coa-accounts (reception not touched)."
+            ),
+        )
+        parser.add_argument(
             "--reset-coa-balances",
             action="store_true",
             help="Set every BankAccount starting_balance=0 and balance_as_of_date=NULL.",
         )
 
     def handle(self, *args, **options) -> None:
+        options = self._normalize_options(options)
         confirm = options["confirm"]
         delete_all = options["all"]
         counts = self._count_targets(delete_all, options)
@@ -84,13 +116,27 @@ class Command(BaseCommand):
         for label, count in deleted.items():
             self.stdout.write(f"  {label}: {count}")
 
+    def _normalize_options(self, options: dict) -> dict:
+        if options.get("full_accounting_wipe"):
+            options = {
+                **options,
+                "all": True,
+                "include_invoices": True,
+                "include_suppliers": True,
+                "include_customers": True,
+                "delete_coa_accounts": True,
+            }
+        if options.get("delete_coa_accounts") and options.get("reset_coa_balances"):
+            raise CommandError("Use --delete-coa-accounts OR --reset-coa-balances, not both.")
+        return options
+
     def _count_targets(self, delete_all: bool, options: dict) -> dict[str, int]:
         return {
             "register_entries": BankRegisterEntry.objects.count(),
-            **self._document_counts(delete_all, options, count_only=True),
+            **self._document_counts(delete_all, options),
         }
 
-    def _document_counts(self, delete_all: bool, options: dict, *, count_only: bool) -> dict[str, int]:
+    def _document_counts(self, delete_all: bool, options: dict) -> dict[str, int]:
         bill_qs = Bill.objects.all() if delete_all else Bill.objects.filter(
             Q(bill_no__startswith="QB-") | Q(memo__icontains="QuickBooks")
         )
@@ -113,12 +159,37 @@ class Command(BaseCommand):
             else InvoicePayment.objects.filter(memo__icontains=_QB_GL_MEMO_TAG)
         )
         supplier_qs = Supplier.objects.all() if delete_all and options["include_suppliers"] else Supplier.objects.none()
-        coa_qs = BankAccount.objects.all() if options["reset_coa_balances"] else BankAccount.objects.none()
+        coa_reset_qs = (
+            BankAccount.objects.all()
+            if options["reset_coa_balances"] and not options["delete_coa_accounts"]
+            else BankAccount.objects.none()
+        )
+        coa_delete_qs = BankAccount.objects.all() if options["delete_coa_accounts"] else BankAccount.objects.none()
         reported_balance_qs = (
             Supplier.objects.exclude(reported_open_balance__isnull=True)
             if delete_all and not options["include_suppliers"]
             else Supplier.objects.none()
         )
+        project_reported_qs = (
+            CustomerProject.objects.filter(
+                Q(reported_income__isnull=False)
+                | Q(reported_costs__isnull=False)
+                | Q(reported_profit__isnull=False)
+            )
+            if delete_all and not options["include_customers"]
+            else CustomerProject.objects.none()
+        )
+        customer_opening_qs = (
+            Customer.objects.exclude(opening_balance__isnull=True)
+            if delete_all and options["include_invoices"] and not options["include_customers"]
+            else Customer.objects.none()
+        )
+        customer_project_qs = (
+            CustomerProject.objects.all()
+            if delete_all and options["include_customers"]
+            else CustomerProject.objects.none()
+        )
+        customer_qs = Customer.objects.all() if delete_all and options["include_customers"] else Customer.objects.none()
 
         return {
             "bills": bill_qs.count(),
@@ -129,8 +200,13 @@ class Command(BaseCommand):
             "invoices": invoice_qs.count(),
             "invoice_payments": inv_pay_qs.count(),
             "suppliers": supplier_qs.count(),
+            "customer_projects_to_delete": customer_project_qs.count(),
+            "customers_to_delete": customer_qs.count(),
             "reported_balances_to_clear": reported_balance_qs.count(),
-            "coa_accounts_to_reset": coa_qs.count(),
+            "project_reported_balances_to_clear": project_reported_qs.count(),
+            "customer_opening_balances_to_clear": customer_opening_qs.count(),
+            "coa_accounts_to_reset": coa_reset_qs.count(),
+            "coa_accounts_to_delete": coa_delete_qs.count(),
         }
 
     def _execute_delete(self, delete_all: bool, options: dict) -> dict[str, int]:
@@ -205,6 +281,33 @@ class Command(BaseCommand):
         )
         deleted["transfers"], _ = transfer_qs.delete()
 
+        if options["include_customers"] and delete_all:
+            deleted["customer_projects"], _ = CustomerProject.objects.all().delete()
+            deleted["customers"], _ = Customer.objects.all().delete()
+        elif delete_all:
+            cleared = Supplier.objects.exclude(reported_open_balance__isnull=True).update(
+                reported_open_balance=None
+            )
+            deleted["reported_balances_cleared"] = cleared
+
+            project_cleared = CustomerProject.objects.filter(
+                Q(reported_income__isnull=False)
+                | Q(reported_costs__isnull=False)
+                | Q(reported_profit__isnull=False)
+            ).update(
+                reported_income=None,
+                reported_costs=None,
+                reported_profit=None,
+            )
+            deleted["project_reported_balances_cleared"] = project_cleared
+
+        if options["include_invoices"] and delete_all and not options["include_customers"]:
+            customer_cleared = Customer.objects.exclude(opening_balance__isnull=True).update(
+                opening_balance=None,
+                opening_balance_as_of=None,
+            )
+            deleted["customer_opening_balances_cleared"] = customer_cleared
+
         if options["include_suppliers"] and delete_all:
             supplier_ids = list(Supplier.objects.values_list("id", flat=True))
             if supplier_ids:
@@ -212,14 +315,16 @@ class Command(BaseCommand):
                     supplier_id__in=supplier_ids
                 ).delete()
             deleted["suppliers"], _ = Supplier.objects.all().delete()
-        elif delete_all:
-            cleared = Supplier.objects.exclude(reported_open_balance__isnull=True).update(
-                reported_open_balance=None
-            )
-            deleted["reported_balances_cleared"] = cleared
 
-        if options["reset_coa_balances"]:
-            updated = BankAccount.objects.update(starting_balance=Decimal("0"), balance_as_of_date=None)
+        if options["reset_coa_balances"] and not options["delete_coa_accounts"]:
+            updated = BankAccount.objects.update(
+                starting_balance=Decimal("0"),
+                reference_balance=Decimal("0"),
+                balance_as_of_date=None,
+            )
             deleted["coa_balances_reset"] = updated
+
+        if options["delete_coa_accounts"]:
+            deleted["coa_accounts_deleted"], _ = BankAccount.objects.all().delete()
 
         return deleted

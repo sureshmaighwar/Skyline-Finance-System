@@ -9,6 +9,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from django.contrib.auth.base_user import AbstractBaseUser
+from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -849,6 +850,7 @@ class BankAccount(models.Model):
         related_name="bank_accounts",
     )
     starting_balance = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    reference_balance = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     balance_as_of_date = models.DateField(null=True, blank=True)
     receptionist_register = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
@@ -934,6 +936,162 @@ class BankProductService(models.Model):
         ordering = ["name"]
 
 
+class ImportRunQuerySet(models.QuerySet):
+    """Helpers for org-scoped import run queries."""
+
+    def for_organization(self, organization_id: int) -> "ImportRunQuerySet":
+        return self.filter(organization_id=organization_id)
+
+
+class ImportRun(models.Model):
+    MODE_INITIAL_MIGRATION = "initial_migration"
+    MODE_INCREMENTAL = "incremental"
+    MODE_CHOICES = [
+        (MODE_INITIAL_MIGRATION, "Initial migration"),
+        (MODE_INCREMENTAL, "Incremental"),
+    ]
+    STATUS_PENDING = "pending"
+    STATUS_RUNNING = "running"
+    STATUS_COMPLETED = "completed"
+    STATUS_COMPLETED_WITH_QUARANTINE = "completed_with_quarantine"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_COMPLETED_WITH_QUARANTINE, "Completed with quarantine"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    organization_id = models.PositiveIntegerField(
+        db_index=True,
+        default=getattr(settings, "DEFAULT_ORGANIZATION_ID", 1),
+    )
+    mode = models.CharField(max_length=24, choices=MODE_CHOICES, default=MODE_INCREMENTAL)
+    status = models.CharField(max_length=32, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    source_file_path = models.CharField(max_length=1024, blank=True, default="")
+    source_file_name = models.CharField(max_length=255, blank=True, default="")
+    source_file_size_bytes = models.BigIntegerField(default=0)
+    source_file_hash = models.CharField(max_length=64, db_index=True)
+    checkpoint = models.JSONField(default=dict, blank=True)
+    stop_go_config = models.JSONField(default=dict, blank=True)
+    summary = models.JSONField(default=dict, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="import_runs_created",
+        db_constraint=False,
+    )
+
+    objects = ImportRunQuerySet.as_manager()
+
+    class Meta:
+        managed = True
+        db_table = "core_import_run"
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization_id", "source_file_hash", "mode"],
+                name="core_import_run_org_hash_mode_uniq",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["organization_id", "status"], name="core_imp_run_org_status_idx"),
+        ]
+
+
+class RawLedgerRowQuerySet(models.QuerySet):
+    """Helpers for org-scoped raw row queries."""
+
+    def for_organization(self, organization_id: int) -> "RawLedgerRowQuerySet":
+        return self.filter(organization_id=organization_id)
+
+
+class RawLedgerRow(models.Model):
+    STATUS_STAGED = "staged"
+    STATUS_REGISTERED = "registered"
+    STATUS_ROUTED = "routed"
+    STATUS_QUARANTINED = "quarantined"
+    STATUS_CHOICES = [
+        (STATUS_STAGED, "Staged"),
+        (STATUS_REGISTERED, "Registered"),
+        (STATUS_ROUTED, "Routed"),
+        (STATUS_QUARANTINED, "Quarantined"),
+    ]
+
+    import_run = models.ForeignKey(ImportRun, models.CASCADE, related_name="raw_rows")
+    organization_id = models.PositiveIntegerField(
+        db_index=True,
+        default=getattr(settings, "DEFAULT_ORGANIZATION_ID", 1),
+    )
+    source_sheet_name = models.CharField(max_length=255)
+    source_row_number = models.PositiveIntegerField()
+    entry_date = models.DateField(null=True, blank=True)
+    transaction_type = models.CharField(max_length=100, blank=True, default="")
+    amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    parse_status = models.CharField(max_length=24, choices=STATUS_CHOICES, default=STATUS_STAGED)
+    quarantine_reason = models.CharField(max_length=64, blank=True, default="")
+    route_status = models.CharField(max_length=64, blank=True, default="")
+    route_message = models.TextField(blank=True, default="")
+    raw_payload = models.JSONField(default=dict, blank=True)
+    raw_row_fingerprint = models.CharField(max_length=64)
+    business_event_fingerprint = models.CharField(max_length=64, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = RawLedgerRowQuerySet.as_manager()
+
+    class Meta:
+        managed = True
+        db_table = "core_raw_ledger_row"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization_id", "raw_row_fingerprint"],
+                name="core_raw_ledger_row_org_raw_fp_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["import_run", "source_sheet_name", "source_row_number"], name="core_raw_row_run_sheet_row_idx"),
+            models.Index(fields=["organization_id", "business_event_fingerprint"], name="core_raw_row_org_biz_fp_idx"),
+        ]
+
+
+class ImportRunAuditEvent(models.Model):
+    import_run = models.ForeignKey(ImportRun, models.CASCADE, related_name="audit_events")
+    organization_id = models.PositiveIntegerField(
+        db_index=True,
+        default=getattr(settings, "DEFAULT_ORGANIZATION_ID", 1),
+    )
+    event_type = models.CharField(max_length=64)
+    severity = models.CharField(max_length=16, default="info")
+    message = models.TextField(blank=True, default="")
+    payload = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="import_run_audit_events_created",
+        db_constraint=False,
+    )
+
+    class Meta:
+        managed = True
+        db_table = "core_import_run_audit_event"
+        ordering = ["id"]
+        indexes = [
+            models.Index(fields=["organization_id", "event_type"], name="core_imp_audit_org_event_idx"),
+            models.Index(fields=["import_run", "created_at"], name="core_imp_audit_run_created_idx"),
+        ]
+
+
 class BankRegisterEntry(models.Model):
     SOURCE_MANUAL = "manual"
     SOURCE_RECEPTIONIST = "receptionist"
@@ -997,6 +1155,16 @@ class BankRegisterEntry(models.Model):
     qb_extra = models.JSONField(default=dict, blank=True)
     source_type = models.CharField(max_length=20, default=SOURCE_MANUAL, choices=SOURCE_CHOICES)
     source_id = models.PositiveIntegerField(null=True, blank=True)
+    import_run = models.ForeignKey(
+        ImportRun,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="register_entries",
+    )
+    source_sheet_name = models.CharField(max_length=255, blank=True, default="")
+    source_row_number = models.PositiveIntegerField(null=True, blank=True)
+    raw_row_fingerprint = models.CharField(max_length=64, null=True, blank=True)
     affects_balance = models.BooleanField(default=True)
     created_by = models.ForeignKey(
         User,
@@ -1014,6 +1182,14 @@ class BankRegisterEntry(models.Model):
         ordering = ["-entry_date", "-created_at", "-id"]
         indexes = [
             models.Index(fields=["bank_account", "entry_date"], name="bank_reg_acct_date_idx"),
+            models.Index(fields=["import_run", "source_sheet_name"], name="bank_reg_run_sheet_idx"),
+            models.Index(fields=["raw_row_fingerprint"], name="bank_reg_raw_fp_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["import_run", "raw_row_fingerprint"],
+                name="core_bank_reg_run_raw_fp_uniq",
+            ),
         ]
 
 

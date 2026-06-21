@@ -229,7 +229,7 @@ def preview_rows(
         ref_balance = parse_decimal(row_value(row, mapping, "open_balance"))
         errors = list(currency_errors)
         warnings: list[str] = []
-        if import_balances and ref_balance is not None and ref_balance != 0 and equity_missing:
+        if options.get("import_opening_bills") and import_balances and ref_balance is not None and ref_balance != 0 and equity_missing:
             warnings.append("Opening balance equity account not found; import opening bill without split.")
         fields = _extract_row_fields(row, mapping)
         preview.append(
@@ -309,13 +309,13 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
 
         ref_balance = parse_decimal(str(row.get("reference_balance") or ""))
         balance_sync_only = options.get("balance_sync_only", False) is True
-        # Master-only import (import_balances=False) must not set reported_open_balance;
-        # GL owns AP. Use sync_reference_balances after GL, or import_balances=True in UI.
+        import_opening_bills = options.get("import_opening_bills", False) is True
+        # Master import: reference balance only unless explicitly importing opening AP bills.
         if ref_balance is not None and (import_balances or balance_sync_only):
             supplier_obj.reported_open_balance = _quantize(ref_balance)
             supplier_obj.save(update_fields=["reported_open_balance", "updated_at"])
 
-        if import_balances and not balance_sync_only and ref_balance is not None:
+        if import_balances and import_opening_bills and not balance_sync_only and ref_balance is not None:
             _upsert_opening_balance_bill(supplier_obj, ref_balance, user, import_balances=True)
             opening_bills += 1
 

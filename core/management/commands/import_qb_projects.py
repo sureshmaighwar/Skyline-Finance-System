@@ -41,6 +41,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Preview counts only; do not write to database.",
         )
+        parser.add_argument(
+            "--list-only",
+            action="store_true",
+            help="Import project/customer master only; skip Income/Costs/Profit/Budget reference columns.",
+        )
 
     def handle(self, *args, **options) -> None:
         xlsx_dir = Path(options["xlsx_dir"]).expanduser()
@@ -68,7 +73,11 @@ class Command(BaseCommand):
             raise CommandError("No user found for import audit. Pass --user-email.")
 
         dry_run = bool(options.get("dry_run"))
+        list_only = bool(options.get("list_only"))
+        commit_options = {"import_balances": not list_only}
         self.stdout.write(f"Using user: {user.email}")
+        if list_only:
+            self.stdout.write("List-only mode — reference Income/Costs/Profit/Budget columns skipped.")
         self.stdout.write(f"Found {len(files)} file(s) in {xlsx_dir}:")
         for path in files:
             self.stdout.write(f"  - {path.name}")
@@ -91,7 +100,7 @@ class Command(BaseCommand):
                     f"{summary.get('error', 0)} error(s) (dry-run)"
                 )
                 continue
-            result = projects.commit_rows(all_parsed, {}, user)
+            result = projects.commit_rows(all_parsed, commit_options, user)
             totals["created"] += result.get("created", 0)
             totals["updated"] += result.get("updated", 0)
             totals["skipped"] += result.get("skipped", 0)

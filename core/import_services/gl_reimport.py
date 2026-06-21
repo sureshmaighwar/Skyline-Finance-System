@@ -104,7 +104,9 @@ def import_chart_of_accounts(csv_dir: Path, user, *, progress: ProgressFn = None
     return result
 
 
-def import_suppliers_master(csv_dir: Path, user, *, progress: ProgressFn = None) -> dict[str, Any]:
+def import_suppliers_master(
+    csv_dir: Path, user, *, progress: ProgressFn = None, list_only: bool = False
+) -> dict[str, Any]:
     """Upsert supplier master from Suppliers.xls (no opening-balance bills — GL owns AP)."""
     from core.import_services import suppliers as suppliers_module
 
@@ -113,12 +115,16 @@ def import_suppliers_master(csv_dir: Path, user, *, progress: ProgressFn = None)
         return {"skipped": True, "reason": "Suppliers.xls not found"}
 
     if progress:
-        progress(f"  Importing suppliers from {path.name} (master only, no open-balance bills)...")
+        if list_only:
+            progress(f"  Importing suppliers from {path.name} (master list only, no reference balances)...")
+        else:
+            progress(f"  Importing suppliers from {path.name} (master only, no open-balance bills)...")
     file_bytes = path.read_bytes()
     headers, rows = load_tabular_rows(file_bytes, path.name, entity=suppliers_module.ENTITY)
     mapping = suppliers_module.suggested_mapping(headers)
     options = {
-        "import_balances": False,
+        "import_balances": not list_only,
+        "balance_sync_only": not list_only,
         "update_existing": True,
     }
     preview = suppliers_module.preview_rows(rows, headers, mapping, options)
