@@ -31,9 +31,11 @@ class ConsoleSafeTests(SimpleTestCase):
 
         from core.console_safe import patch_django_management_output
 
+        class Latin1StringIO(StringIO):
+            encoding = "latin-1"
+
         patch_django_management_output()
-        buf = StringIO()
-        buf.encoding = "latin-1"
+        buf = Latin1StringIO()
         wrapper = OutputWrapper(buf)
         wrapper.write("Masters — projects: 162/162")
         output = buf.getvalue()

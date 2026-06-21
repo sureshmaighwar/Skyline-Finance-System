@@ -1275,7 +1275,10 @@ def list_bills(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, A
     if filters.get("status"):
         status_filter = str(filters["status"]).strip().lower()
         if status_filter == "unpaid":
-            qs = qs.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL]).exclude(balance_due=0)
+            qs = qs.filter(
+                status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+                balance_due__gt=0,
+            )
         elif status_filter == "paid":
             qs = qs.filter(status=Bill.STATUS_PAID)
         else:

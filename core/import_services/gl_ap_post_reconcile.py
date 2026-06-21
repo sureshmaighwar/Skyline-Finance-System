@@ -57,9 +57,10 @@ def _bill_snapshot(bill: Bill) -> dict[str, str]:
 def plan_close_partial_paid_bills() -> dict[str, Any]:
     """Dry-run: bills with partial balance that QB validation closes as paid."""
     candidates: list[dict[str, str]] = []
-    for bill in Bill.objects.filter(status=Bill.STATUS_PARTIAL, balance_due__gt=0).select_related(
-        "supplier", "currency"
-    ):
+    for bill in Bill.objects.filter(
+        status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+        balance_due__gt=0,
+    ).select_related("supplier", "currency"):
         if _is_partial_paid_bill(bill):
             candidates.append(_bill_snapshot(bill))
     return {"partial_paid_to_close": len(candidates), "bills": candidates}

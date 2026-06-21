@@ -14,6 +14,7 @@ from core.accounting_docs_services import (
     build_supplier_mailing_address,
     calc_supplier_overdue_balance,
     compute_bill_totals,
+    list_bills,
     resolve_bill_due_date,
     suppliers_dashboard_summary,
     validate_je_balanced,
@@ -300,3 +301,60 @@ class GlBillRouteTests(SimpleTestCase):
         meta = _route_target_for_type("Bill")
         self.assertEqual(meta["target_document"], "bill")
         self.assertIn("Bills page", meta["linked_summary"])
+
+
+class ListBillsUnpaidFilterTests(TestCase):
+    def setUp(self) -> None:
+        self.currency_egp, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={
+                "name": "Egyptian Pound",
+                "conversion_rate_to_egp": Decimal("1.0000"),
+                "is_fixed": True,
+                "is_active": True,
+            },
+        )
+        self.supplier = Supplier.objects.create(
+            currency=self.currency_egp,
+            display_name="Benben Aswan Hotel-1",
+            is_active=True,
+        )
+
+    def test_unpaid_filter_excludes_vendor_credits_and_zero_balance(self) -> None:
+        Bill.objects.create(
+            supplier=self.supplier,
+            currency=self.currency_egp,
+            bill_date=date(2026, 1, 10),
+            due_date=date(2026, 1, 10),
+            bill_no="OPEN-1",
+            total=Decimal("1000.00"),
+            balance_due=Decimal("1000.00"),
+            status=Bill.STATUS_OPEN,
+        )
+        Bill.objects.create(
+            supplier=self.supplier,
+            currency=self.currency_egp,
+            bill_date=date(2026, 1, 11),
+            due_date=date(2026, 1, 11),
+            bill_no="CREDIT-1",
+            total=Decimal("-5130.00"),
+            balance_due=Decimal("-5130.00"),
+            status=Bill.STATUS_OPEN,
+        )
+        Bill.objects.create(
+            supplier=self.supplier,
+            currency=self.currency_egp,
+            bill_date=date(2026, 1, 12),
+            due_date=date(2026, 1, 12),
+            bill_no="PAID-ZERO",
+            total=Decimal("500.00"),
+            balance_due=Decimal("0.00"),
+            status=Bill.STATUS_PAID,
+        )
+        result = list_bills(
+            filters={"status": "unpaid", "supplier_id": self.supplier.id},
+            page=1,
+            limit=20,
+        )
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["results"][0]["bill_no"], "OPEN-1")
