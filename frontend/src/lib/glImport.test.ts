@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest";
+
 import { GL_IMPORT_AUTO_START_MAX_BYTES, shouldAutoStartGlImport } from "./glImport";
 
 describe("glImport size guard", () => {

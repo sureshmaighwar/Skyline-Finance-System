@@ -1,0 +1,2057 @@
+{
+  ".vscode/settings.json": {
+    "mtime": 1779332447.3770716,
+    "ast_hash": "4490851291a3d9e23fd17ef0707798f4",
+    "semantic_hash": ""
+  },
+  ".vscode/tailwind.css-data.json": {
+    "mtime": 1779332449.1695282,
+    "ast_hash": "102b606299bb9c38e01722565b97ff0c",
+    "semantic_hash": ""
+  },
+  "core/__init__.py": {
+    "mtime": 1781879312.3072684,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "core/accounting_docs_serializers.py": {
+    "mtime": 1781943613.8895583,
+    "ast_hash": "802af77ecebf3a197acce55be9d4cdf6",
+    "semantic_hash": ""
+  },
+  "core/accounting_docs_services.py": {
+    "mtime": 1781943681.4783924,
+    "ast_hash": "b9a9f9fa776b9cbadfa8a555e2c5e4a2",
+    "semantic_hash": ""
+  },
+  "core/accounting_docs_views.py": {
+    "mtime": 1781943658.633376,
+    "ast_hash": "42a9d4da80a77f7aefa027ef4b34b720",
+    "semantic_hash": ""
+  },
+  "core/accounting_services.py": {
+    "mtime": 1780831818.829128,
+    "ast_hash": "33dcba231773f9467af7ebb768c0d2e9",
+    "semantic_hash": ""
+  },
+  "core/admin.py": {
+    "mtime": 1781290547.2839487,
+    "ast_hash": "bcc1ff8ee600cb824d78d77c2b689f71",
+    "semantic_hash": ""
+  },
+  "core/admin_security_views.py": {
+    "mtime": 1781290215.9647405,
+    "ast_hash": "7c85ad6cf70de75061177ad85d63afb5",
+    "semantic_hash": ""
+  },
+  "core/apps.py": {
+    "mtime": 1778488976.7652655,
+    "ast_hash": "829097dc788a8fcf72c81fda267e73e8",
+    "semantic_hash": ""
+  },
+  "core/audit.py": {
+    "mtime": 1778848641.0252352,
+    "ast_hash": "dffd1bdb285cd5f5595df268d9aac332",
+    "semantic_hash": ""
+  },
+  "core/audit_helpers.py": {
+    "mtime": 1781290656.601434,
+    "ast_hash": "f11b11a7be780b3ad1ef8e6e7a7c69b1",
+    "semantic_hash": ""
+  },
+  "core/auth_backends.py": {
+    "mtime": 1778496710.5842865,
+    "ast_hash": "efe14c620d997beff1c4442b525fd3e5",
+    "semantic_hash": ""
+  },
+  "core/auth_cookies.py": {
+    "mtime": 1778848863.6331213,
+    "ast_hash": "e7b1df3ec2441cdbe15bd4db2a1177f1",
+    "semantic_hash": ""
+  },
+  "core/bank_constants.py": {
+    "mtime": 1781116782.861113,
+    "ast_hash": "a945960cbe932d6c6bf4315d2a6f5463",
+    "semantic_hash": ""
+  },
+  "core/bank_serializers.py": {
+    "mtime": 1781097636.2837465,
+    "ast_hash": "59dfcc8fe63f685d9c275ba3f99b0813",
+    "semantic_hash": ""
+  },
+  "core/bank_services.py": {
+    "mtime": 1781879375.0932064,
+    "ast_hash": "3252f31682e0003693fa93b062ef56ee",
+    "semantic_hash": ""
+  },
+  "core/bank_views.py": {
+    "mtime": 1781557956.212446,
+    "ast_hash": "77c87399d62baa7c32e98455227c780d",
+    "semantic_hash": ""
+  },
+  "core/bill_dedup_services.py": {
+    "mtime": 1781827605.292023,
+    "ast_hash": "3bc44d841aef2a906e491145c96dbb58",
+    "semantic_hash": ""
+  },
+  "core/coa_reconcile_services.py": {
+    "mtime": 1781879384.1854455,
+    "ast_hash": "2701e22617f6287811cd0088eed4779f",
+    "semantic_hash": ""
+  },
+  "core/console_safe.py": {
+    "mtime": 1781912336.5621116,
+    "ast_hash": "ab259e3fbfd6256464e82a541ad995f0",
+    "semantic_hash": ""
+  },
+  "core/exceptions.py": {
+    "mtime": 1781459747.6949396,
+    "ast_hash": "867665ba6fdc460857314dd134679660",
+    "semantic_hash": ""
+  },
+  "core/expense_serializers.py": {
+    "mtime": 1781824119.5002809,
+    "ast_hash": "7d769084257e0e2b0615b5f1be03a771",
+    "semantic_hash": ""
+  },
+  "core/expense_services.py": {
+    "mtime": 1781879369.5702288,
+    "ast_hash": "cc2757c6175f7de2d4bb312d336e786b",
+    "semantic_hash": ""
+  },
+  "core/expense_views.py": {
+    "mtime": 1781818410.9008029,
+    "ast_hash": "cd5bd0adfc15467bf2675b1ae966f20e",
+    "semantic_hash": ""
+  },
+  "core/export_services.py": {
+    "mtime": 1781959885.3962069,
+    "ast_hash": "3bcd7719ef33c31282e2d21e7c706292",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/__init__.py": {
+    "mtime": 1781943750.8646803,
+    "ast_hash": "1ba011d65de85fe9297e99147618606c",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/account_balances.py": {
+    "mtime": 1781948184.176509,
+    "ast_hash": "fc5a58eeb5b43c439bd455caf7d4141b",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/account_list.py": {
+    "mtime": 1781952070.460557,
+    "ast_hash": "4a45c807459ba64aa7b5ccb204b0c1d6",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/aging.py": {
+    "mtime": 1781952113.2117283,
+    "ast_hash": "ee7ddaaa25b2bd3231fafda8fd07ac2a",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/balance_sheet.py": {
+    "mtime": 1781948159.4937103,
+    "ast_hash": "f96e7ab323cb07f668813576e451b4b8",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/balance_sheet_variants.py": {
+    "mtime": 1781952138.0632489,
+    "ast_hash": "84150e06cc42282d28d243e3a0930bdb",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/date_presets.py": {
+    "mtime": 1781948183.897511,
+    "ast_hash": "4cd64f6bc636af032a3cf28686472c0f",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/expenses_by_supplier.py": {
+    "mtime": 1781952156.1863947,
+    "ast_hash": "c12e1f41223700f6a2b481b914cd94de",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/export.py": {
+    "mtime": 1781959866.1429715,
+    "ast_hash": "e2938687def52294063c74b5150d0926",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/general_ledger.py": {
+    "mtime": 1781951869.7800353,
+    "ast_hash": "53fa0e7a205f028e3028ce040c652fa6",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/hierarchy.py": {
+    "mtime": 1781951926.2921214,
+    "ast_hash": "917651c6fabdd09660ce3fcf5a449ccf",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/journal_list.py": {
+    "mtime": 1781952124.1766725,
+    "ast_hash": "e84624e62f5209752c89ab763fe575a9",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/ledger_rows.py": {
+    "mtime": 1781951868.0934374,
+    "ast_hash": "a5503ac1f4d98d7c14c77e3f0fe87dfa",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/number_format.py": {
+    "mtime": 1781946606.2977967,
+    "ast_hash": "b9a4d981c044b2f3efe2104782cee140",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/open_invoices.py": {
+    "mtime": 1781952182.8771813,
+    "ast_hash": "eb6e8ca8f3b6a2af32f6998b798fa283",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/profit_loss.py": {
+    "mtime": 1781951898.0151973,
+    "ast_hash": "500d94bd7bbe3cc787d915c885327546",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/project_profitability.py": {
+    "mtime": 1781943801.047881,
+    "ast_hash": "06c1b6370311ac54f65c2d1973d3b8bd",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/registry.py": {
+    "mtime": 1781952285.451799,
+    "ast_hash": "0c04a9fdb24c05c59cce9fa6f22d41a6",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/sales_by_customer.py": {
+    "mtime": 1781952147.0746675,
+    "ast_hash": "4a78c90696284ab459ba9d71058c5321",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/schemas.py": {
+    "mtime": 1781952269.3982658,
+    "ast_hash": "610021cc16d2f649f76b8786787b417b",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/transaction_detail_by_account.py": {
+    "mtime": 1781952165.526457,
+    "ast_hash": "a836e09f30254124410eeb21afd4d80d",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/transaction_list.py": {
+    "mtime": 1781952063.3780324,
+    "ast_hash": "d68de3c6549466b06a624d33bb87d5ec",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/trial_balance.py": {
+    "mtime": 1781952186.2879994,
+    "ast_hash": "e7e9ec7857cc33fb6a12d6ecbf3c3f03",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/unpaid_bills.py": {
+    "mtime": 1781952094.3610318,
+    "ast_hash": "dc2ba2feda01e17bd324eebde1470b08",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/vendor_balances.py": {
+    "mtime": 1781951898.0432088,
+    "ast_hash": "074a861890f006b7e128301368384033",
+    "semantic_hash": ""
+  },
+  "core/financial_reports/views.py": {
+    "mtime": 1781961735.9934108,
+    "ast_hash": "9518dc80dd1b419e2de4d9e2f3c2234f",
+    "semantic_hash": ""
+  },
+  "core/fx_services.py": {
+    "mtime": 1781818411.0214422,
+    "ast_hash": "e8fe141622c4831973d6b71a790d8937",
+    "semantic_hash": ""
+  },
+  "core/gl_backfill_repair_services.py": {
+    "mtime": 1781835364.8123558,
+    "ast_hash": "6bc739b9d002186355d2121a1846a335",
+    "semantic_hash": ""
+  },
+  "core/import_services/__init__.py": {
+    "mtime": 1781459747.6949396,
+    "ast_hash": "1ba2d8cd73d0255e9344a8aea5a3aebc",
+    "semantic_hash": ""
+  },
+  "core/import_services/account_history.py": {
+    "mtime": 1781879380.8420823,
+    "ast_hash": "70ead529dae8e1919af3dd7d107dd964",
+    "semantic_hash": ""
+  },
+  "core/import_services/account_resolve.py": {
+    "mtime": 1781920938.5028353,
+    "ast_hash": "6606abbf9fb2348fa92fba6cf527ac51",
+    "semantic_hash": ""
+  },
+  "core/import_services/base.py": {
+    "mtime": 1781824119.3981586,
+    "ast_hash": "01255d265d26b0495fc78fe9fb86a03e",
+    "semantic_hash": ""
+  },
+  "core/import_services/bills.py": {
+    "mtime": 1781818411.0204432,
+    "ast_hash": "574fa0cfc74c49204ef7da9ea7435db5",
+    "semantic_hash": ""
+  },
+  "core/import_services/chart_of_accounts.py": {
+    "mtime": 1781912347.4316223,
+    "ast_hash": "5999704ad7b00b5deb672cd754cf5062",
+    "semantic_hash": ""
+  },
+  "core/import_services/csv_ap_simulator.py": {
+    "mtime": 1781818410.9943414,
+    "ast_hash": "6bf0c9c5c0ba96e537f7d981c3b87dd3",
+    "semantic_hash": ""
+  },
+  "core/import_services/expenses.py": {
+    "mtime": 1781548593.2212875,
+    "ast_hash": "8b2f4acf680ab9a5ef4d37fc101e2228",
+    "semantic_hash": ""
+  },
+  "core/import_services/file_detection.py": {
+    "mtime": 1781548593.2586298,
+    "ast_hash": "85ada2828afeecbcd51736ec674f538c",
+    "semantic_hash": ""
+  },
+  "core/import_services/gl_ap_simulator.py": {
+    "mtime": 1781879382.635289,
+    "ast_hash": "09198fff05219d5026dbc7765badd0fa",
+    "semantic_hash": ""
+  },
+  "core/import_services/gl_backfill.py": {
+    "mtime": 1781879383.6577287,
+    "ast_hash": "6267d1b70fcae6f37f990d746f868091",
+    "semantic_hash": ""
+  },
+  "core/import_services/gl_reimport.py": {
+    "mtime": 1781913004.4636886,
+    "ast_hash": "f1f44238bcb567af5aacf105464a6397",
+    "semantic_hash": ""
+  },
+  "core/import_services/gl_transaction_router.py": {
+    "mtime": 1781912681.2480488,
+    "ast_hash": "b62ac99052c75af5a78d7fa0301b711d",
+    "semantic_hash": ""
+  },
+  "core/import_services/import_dedup.py": {
+    "mtime": 1781818410.9582815,
+    "ast_hash": "c1448bfcc6de4a1fc502aa4c1b07bf2b",
+    "semantic_hash": ""
+  },
+  "core/import_services/journal.py": {
+    "mtime": 1781548593.2452967,
+    "ast_hash": "41af71a199f66982004009905f5eb707",
+    "semantic_hash": ""
+  },
+  "core/import_services/migration_checkpoint.py": {
+    "mtime": 1781912336.5621116,
+    "ast_hash": "876c16c9c201c2c2b276e742bd9e3309",
+    "semantic_hash": ""
+  },
+  "core/import_services/projects.py": {
+    "mtime": 1781943726.349133,
+    "ast_hash": "6f8e86004a0f2f8b4847eadb124f5f05",
+    "semantic_hash": ""
+  },
+  "core/import_services/qb_ap_purge.py": {
+    "mtime": 1781818411.023442,
+    "ast_hash": "5172da822145134405e084e0b580c1db",
+    "semantic_hash": ""
+  },
+  "core/import_services/qb_label_maps.py": {
+    "mtime": 1781459747.6949396,
+    "ast_hash": "bb66ca33cc8b1548c2e872cb76f2fe4a",
+    "semantic_hash": ""
+  },
+  "core/import_services/reference_file_io.py": {
+    "mtime": 1781924542.5283206,
+    "ast_hash": "67f7a9ad9f4f32757bd786cfcfb04b4c",
+    "semantic_hash": ""
+  },
+  "core/import_services/registry.py": {
+    "mtime": 1781824119.5002809,
+    "ast_hash": "792d7ea0c3f12636503040c247ed2143",
+    "semantic_hash": ""
+  },
+  "core/import_services/supplier_transactions.py": {
+    "mtime": 1781824119.4032016,
+    "ast_hash": "b5b753caa481cce4e1093b08d47fcc64",
+    "semantic_hash": ""
+  },
+  "core/import_services/suppliers.py": {
+    "mtime": 1781892786.921538,
+    "ast_hash": "1a80151d35082e8720d0132c33f04053",
+    "semantic_hash": ""
+  },
+  "core/import_services/transfers.py": {
+    "mtime": 1781548593.261631,
+    "ast_hash": "d8eadd4859f295b80c8de5495f897519",
+    "semantic_hash": ""
+  },
+  "core/import_views.py": {
+    "mtime": 1781818410.8963,
+    "ast_hash": "aa986a0b2bfed1d7ab0f54dfb00e0672",
+    "semantic_hash": ""
+  },
+  "core/invoice_services.py": {
+    "mtime": 1781818410.9903407,
+    "ast_hash": "2871ca92a97ce011a2b9c9d209745b45",
+    "semantic_hash": ""
+  },
+  "core/invoice_views.py": {
+    "mtime": 1781818410.9088032,
+    "ast_hash": "cf3a3771e2e1433bd50bde55b0f4e8e4",
+    "semantic_hash": ""
+  },
+  "core/ip_block_service.py": {
+    "mtime": 1781290523.785139,
+    "ast_hash": "f000dacdb335c3017fb6e5e00531f487",
+    "semantic_hash": ""
+  },
+  "core/jwt_cookie_auth.py": {
+    "mtime": 1778848605.924896,
+    "ast_hash": "df7d0a466462a8ed7a5c663b5fe4d0a3",
+    "semantic_hash": ""
+  },
+  "core/login_security.py": {
+    "mtime": 1778848650.808304,
+    "ast_hash": "20dd01a2fc63f04e15b229a5b9f96154",
+    "semantic_hash": ""
+  },
+  "core/management/__init__.py": {
+    "mtime": 1781879326.025971,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "core/management/commands/__init__.py": {
+    "mtime": 1781879327.4383807,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "core/management/commands/backfill_gl_documents.py": {
+    "mtime": 1781892222.3385265,
+    "ast_hash": "45f0336a348260ab097a0856fbdb2b74",
+    "semantic_hash": ""
+  },
+  "core/management/commands/backfill_project_links.py": {
+    "mtime": 1781921073.4691231,
+    "ast_hash": "80161b9b21d60bfed5f30f567d48dc4f",
+    "semantic_hash": ""
+  },
+  "core/management/commands/backfill_receptionist_register.py": {
+    "mtime": 1781548593.2750504,
+    "ast_hash": "2febefd40bb708450c1197f1d336c74e",
+    "semantic_hash": ""
+  },
+  "core/management/commands/dedupe_open_bills.py": {
+    "mtime": 1781892222.3705194,
+    "ast_hash": "5c378602c08728c0342e8dffcfe4a7ae",
+    "semantic_hash": ""
+  },
+  "core/management/commands/diagnose_project_transactions.py": {
+    "mtime": 1781923828.8316784,
+    "ast_hash": "27a0bc099f3bf16b294b52dd39777b51",
+    "semantic_hash": ""
+  },
+  "core/management/commands/diagnose_supplier_ap.py": {
+    "mtime": 1781892222.45852,
+    "ast_hash": "14ccb10d70a14aabe5c1d010ab9b3b02",
+    "semantic_hash": ""
+  },
+  "core/management/commands/diagnose_supplier_import.py": {
+    "mtime": 1781892222.407522,
+    "ast_hash": "f590db8b0dc409279068655f7a73bab9",
+    "semantic_hash": ""
+  },
+  "core/management/commands/ensure_cache_table.py": {
+    "mtime": 1781293507.85134,
+    "ast_hash": "b399915936c3db8d8c421ff25b3330dc",
+    "semantic_hash": ""
+  },
+  "core/management/commands/ensure_ceo_user.py": {
+    "mtime": 1778835555.9513414,
+    "ast_hash": "0aff0a7c067bd40d6172bba904ffa70c",
+    "semantic_hash": ""
+  },
+  "core/management/commands/ensure_finance_admin.py": {
+    "mtime": 1778529912.6645856,
+    "ast_hash": "baa0c207bc64f927b77df0af1d8accfc",
+    "semantic_hash": ""
+  },
+  "core/management/commands/ensure_finance_staff.py": {
+    "mtime": 1780448086.8486836,
+    "ast_hash": "ec226a219a8a130e1a44e64c27ff55a7",
+    "semantic_hash": ""
+  },
+  "core/management/commands/import_projects_xlsx.py": {
+    "mtime": 1781892218.891251,
+    "ast_hash": "0b9260877e946cfc8bd72ca805b357a2",
+    "semantic_hash": ""
+  },
+  "core/management/commands/import_qb_projects.py": {
+    "mtime": 1781892222.4545188,
+    "ast_hash": "6d058ac5188ac92263e54abdb17ba291",
+    "semantic_hash": ""
+  },
+  "core/management/commands/qb_migration.py": {
+    "mtime": 1781912568.071954,
+    "ast_hash": "9c78977b46908f8b6c2e5dbf2c1f9f83",
+    "semantic_hash": ""
+  },
+  "core/management/commands/reconcile_coa_bank_balances.py": {
+    "mtime": 1781892229.3280592,
+    "ast_hash": "b0cc79332fdb8e8b97ca9b9ce934895a",
+    "semantic_hash": ""
+  },
+  "core/management/commands/repair_bill_due_dates.py": {
+    "mtime": 1781892222.3955214,
+    "ast_hash": "5f60c1dc7333bfa6d798e169a8bc9edc",
+    "semantic_hash": ""
+  },
+  "core/management/commands/repair_gl_backfill_payments.py": {
+    "mtime": 1781835366.349618,
+    "ast_hash": "106bfc6efd6778cc89692ea0eecdd37a",
+    "semantic_hash": ""
+  },
+  "core/management/commands/repair_import_surplus_credits.py": {
+    "mtime": 1781892222.377521,
+    "ast_hash": "6955d7b9001106ca255a3873246e333e",
+    "semantic_hash": ""
+  },
+  "core/management/commands/repost_journal_registers.py": {
+    "mtime": 1781818410.866341,
+    "ast_hash": "f23fe4e9edf17b5eb5360b588fcc0f24",
+    "semantic_hash": ""
+  },
+  "core/management/commands/reset_and_reimport_gl.py": {
+    "mtime": 1781912545.5287275,
+    "ast_hash": "3e3b5711b957242bca8fa380442a7319",
+    "semantic_hash": ""
+  },
+  "core/management/commands/reset_gl_bank_import.py": {
+    "mtime": 1781548593.2666287,
+    "ast_hash": "ec7bcee7b6757b47b6b3fe19871ca0ac",
+    "semantic_hash": ""
+  },
+  "core/management/commands/reset_qb_supplier_data.py": {
+    "mtime": 1781818411.0037577,
+    "ast_hash": "b91ed7fab336fb7ea05d4aa0661e03db",
+    "semantic_hash": ""
+  },
+  "core/management/commands/reset_quickbooks_migration.py": {
+    "mtime": 1781910171.5825598,
+    "ast_hash": "6b4a505d613ccd881c385c1a55a37c34",
+    "semantic_hash": ""
+  },
+  "core/management/commands/restore_open_bills_from_unpaid_xls.py": {
+    "mtime": 1781835782.244861,
+    "ast_hash": "4fd7b3047faffd6bf50458d2b038a79a",
+    "semantic_hash": ""
+  },
+  "core/management/commands/skyline_seed_egp.py": {
+    "mtime": 1778489613.9130843,
+    "ast_hash": "89026993f0be396c33d7e951af6c6b05",
+    "semantic_hash": ""
+  },
+  "core/management/commands/sync_reference_balances.py": {
+    "mtime": 1781924593.9737914,
+    "ast_hash": "4fa0b3253db24eb0b64786706cf3d5bf",
+    "semantic_hash": ""
+  },
+  "core/management/commands/validate_coa_import.py": {
+    "mtime": 1781560798.078417,
+    "ast_hash": "6acd510349e332b30ffd30338de7a59c",
+    "semantic_hash": ""
+  },
+  "core/management/commands/validate_coa_reference_balances.py": {
+    "mtime": 1781923828.863676,
+    "ast_hash": "4de19d74cf18da6a96d3a8ff49ae4dda",
+    "semantic_hash": ""
+  },
+  "core/management/commands/validate_gl_supplier_ap.py": {
+    "mtime": 1781912582.176338,
+    "ast_hash": "faafc997bfc869686cab77ab78b2123d",
+    "semantic_hash": ""
+  },
+  "core/management/commands/validate_supplier_csv_ap.py": {
+    "mtime": 1781818410.8569524,
+    "ast_hash": "237245c7d9ebdfc0c1166977362affd7",
+    "semantic_hash": ""
+  },
+  "core/management/commands/validate_supplier_list_balances.py": {
+    "mtime": 1781923828.8476806,
+    "ast_hash": "2a64c57acfe2e9cec45511cc5d8d6743",
+    "semantic_hash": ""
+  },
+  "core/migrations/0001_initial.py": {
+    "mtime": 1778528647.8797042,
+    "ast_hash": "137eed8c24876fdd907b8c54f885295d",
+    "semantic_hash": ""
+  },
+  "core/migrations/0002_create_managed_tables_if_missing.py": {
+    "mtime": 1778528509.1504853,
+    "ast_hash": "9107f59db159a9ef93ba50833e076a08",
+    "semantic_hash": ""
+  },
+  "core/migrations/0003_payment_clearance.py": {
+    "mtime": 1778751682.1768122,
+    "ast_hash": "1573f37b57d9b10a1bf118528d5ad4d0",
+    "semantic_hash": ""
+  },
+  "core/migrations/0004_head_clearance_and_currency_arabic_name.py": {
+    "mtime": 1778758046.945787,
+    "ast_hash": "3842af268d0545f8f7863e53f0930e4c",
+    "semantic_hash": ""
+  },
+  "core/migrations/0005_ceo_clearance_workflow.py": {
+    "mtime": 1778831064.8738067,
+    "ast_hash": "4803d54531bae587bd91532995451992",
+    "semantic_hash": ""
+  },
+  "core/migrations/0006_security_audit_log.py": {
+    "mtime": 1778848903.070038,
+    "ast_hash": "deba8fd707ffa664125fc0210fdcfb04",
+    "semantic_hash": ""
+  },
+  "core/migrations/0007_receptionist_transaction_meta.py": {
+    "mtime": 1779293342.537722,
+    "ast_hash": "8cc6829c9f9ee376767e414b6beca252",
+    "semantic_hash": ""
+  },
+  "core/migrations/0008_subtransaction_and_transaction_rate.py": {
+    "mtime": 1779353629.3645551,
+    "ast_hash": "76fc8c0860831bda09da294b471f55c1",
+    "semantic_hash": ""
+  },
+  "core/migrations/0009_reservation_invoice_meta.py": {
+    "mtime": 1780798990.753273,
+    "ast_hash": "6f2288878f5dcbd6f730c47ee7a5da49",
+    "semantic_hash": ""
+  },
+  "core/migrations/0010_transactions_log_currency.py": {
+    "mtime": 1780799653.69081,
+    "ast_hash": "794e4ea15c906738c221ccf95f8dabee",
+    "semantic_hash": ""
+  },
+  "core/migrations/0011_resync_currency_and_drop_orphan_table.py": {
+    "mtime": 1780801157.1104794,
+    "ast_hash": "1c5d2c4aab34b110d93f98e0649be521",
+    "semantic_hash": ""
+  },
+  "core/migrations/0012_backfill_hidden_cancelled.py": {
+    "mtime": 1780823137.04164,
+    "ast_hash": "c3b8b2c2a5549d03168fb97a68ead38b",
+    "semantic_hash": ""
+  },
+  "core/migrations/0013_currency_updated_by.py": {
+    "mtime": 1780827984.771266,
+    "ast_hash": "6e513168c52869f5bc946e71d7e333b4",
+    "semantic_hash": ""
+  },
+  "core/migrations/0014_expenses_module.py": {
+    "mtime": 1780839782.8834853,
+    "ast_hash": "a8a4246809e2e63bfa0610395d4841f3",
+    "semantic_hash": ""
+  },
+  "core/migrations/0015_seed_expense_defaults.py": {
+    "mtime": 1780918326.5375082,
+    "ast_hash": "0b2b92a4240d458146acc7e13280c0fe",
+    "semantic_hash": ""
+  },
+  "core/migrations/0016_bank_accounts.py": {
+    "mtime": 1781080217.4116025,
+    "ast_hash": "ec26757dfb6dd69726516f4a453ea790",
+    "semantic_hash": ""
+  },
+  "core/migrations/0017_seed_bank_defaults.py": {
+    "mtime": 1781080218.2370112,
+    "ast_hash": "9460d4975a86d7520ee0ee8b412cdd65",
+    "semantic_hash": ""
+  },
+  "core/migrations/0018_accounting_docs.py": {
+    "mtime": 1781099563.9258673,
+    "ast_hash": "5526ea1bc21ec5b72ecc0008664f5de1",
+    "semantic_hash": ""
+  },
+  "core/migrations/0019_expense_tax_kind_register_index.py": {
+    "mtime": 1781099563.8321168,
+    "ast_hash": "5adb5671b8598c114a6325d352b28f1b",
+    "semantic_hash": ""
+  },
+  "core/migrations/0020_alter_billattachment_file_and_more.py": {
+    "mtime": 1781100054.5840693,
+    "ast_hash": "cb816791d7feca82481152f08b7b9d7d",
+    "semantic_hash": ""
+  },
+  "core/migrations/0021_payment_terms_bill_memo_detail_map.py": {
+    "mtime": 1781120704.6866076,
+    "ast_hash": "e9bc5d763c4489aa722aeff8717a06d6",
+    "semantic_hash": ""
+  },
+  "core/migrations/0022_expense_payment_bank_account.py": {
+    "mtime": 1781173144.4587421,
+    "ast_hash": "cedaa39e702a5f097b51d5acc61f56fc",
+    "semantic_hash": ""
+  },
+  "core/migrations/0023_alter_bankregisterentry_source_type_invoice_and_more.py": {
+    "mtime": 1781284928.326394,
+    "ast_hash": "2d6231bba18f828d895ef4e770cd7eff",
+    "semantic_hash": ""
+  },
+  "core/migrations/0024_ipblock.py": {
+    "mtime": 1781289084.0876682,
+    "ast_hash": "6533df7ba455acf5a532883f195a1606",
+    "semantic_hash": ""
+  },
+  "core/migrations/0025_alter_bankregisterentry_source_type_add_expense.py": {
+    "mtime": 1781548593.2492957,
+    "ast_hash": "14ed8b1bc8cb4eb48068ffd8adc64c80",
+    "semantic_hash": ""
+  },
+  "core/migrations/0026_bankregisterentry_affects_balance.py": {
+    "mtime": 1781548593.2268765,
+    "ast_hash": "b0516329b397a23e27590f3b763a18e2",
+    "semantic_hash": ""
+  },
+  "core/migrations/0027_expense_supplier_fk.py": {
+    "mtime": 1781824119.3901587,
+    "ast_hash": "19e35e30a9af3f70fcf14327ff1724a1",
+    "semantic_hash": ""
+  },
+  "core/migrations/0028_journal_entry_void_fields.py": {
+    "mtime": 1781818410.9259577,
+    "ast_hash": "f6d38fcce6229953b565b2246c126d89",
+    "semantic_hash": ""
+  },
+  "core/migrations/0029_bankregisterentry_qb_metadata.py": {
+    "mtime": 1781818410.9486527,
+    "ast_hash": "161e159f28917a9169b9ae3c0460daf9",
+    "semantic_hash": ""
+  },
+  "core/migrations/0030_customer_project_fields.py": {
+    "mtime": 1781824119.399158,
+    "ast_hash": "98f67a2141b2869fe14265c865b61e6c",
+    "semantic_hash": ""
+  },
+  "core/migrations/0031_expense_line_customer_project.py": {
+    "mtime": 1781824119.3911583,
+    "ast_hash": "b6bc962f29bcb03cee80984c6cc2b89a",
+    "semantic_hash": ""
+  },
+  "core/migrations/0032_customer_project_reported_balances.py": {
+    "mtime": 1781879383.9347463,
+    "ast_hash": "0d3f86bf5b097618171ee39ca335e70b",
+    "semantic_hash": ""
+  },
+  "core/migrations/0033_supplier_reported_open_balance.py": {
+    "mtime": 1781838678.1806295,
+    "ast_hash": "a433abde5e633a8d7ca1e79c81869c97",
+    "semantic_hash": ""
+  },
+  "core/migrations/0034_customer_master_fields.py": {
+    "mtime": 1781943585.1726434,
+    "ast_hash": "50c1ea13d0e050c710d33a2f6e02cfb4",
+    "semantic_hash": ""
+  },
+  "core/migrations/0035_alter_customer_options_and_more.py": {
+    "mtime": 1781945282.5974357,
+    "ast_hash": "8743a8dbc79052ccf592bc81495b3588",
+    "semantic_hash": ""
+  },
+  "core/migrations/__init__.py": {
+    "mtime": 1781879316.3503218,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "core/models.py": {
+    "mtime": 1781943583.950638,
+    "ast_hash": "244f178759d19d501d43191e223bba77",
+    "semantic_hash": ""
+  },
+  "core/pdf_fonts.py": {
+    "mtime": 1781959300.0907805,
+    "ast_hash": "ad5e76c04d8448afe041f7f4a6b7ac23",
+    "semantic_hash": ""
+  },
+  "core/permissions.py": {
+    "mtime": 1778831054.6009762,
+    "ast_hash": "c43d417a900cd4c694693c8cdd200288",
+    "semantic_hash": ""
+  },
+  "core/project_backfill_services.py": {
+    "mtime": 1781921084.2925203,
+    "ast_hash": "9430b0c31c9a7422128d813ae5cfb8de",
+    "semantic_hash": ""
+  },
+  "core/project_diagnostic_services.py": {
+    "mtime": 1781923812.206002,
+    "ast_hash": "c88d68a746a54d72079724c2196cc97b",
+    "semantic_hash": ""
+  },
+  "core/project_gl_index_services.py": {
+    "mtime": 1781921030.3250518,
+    "ast_hash": "0deaee3f9c08712ae463ce9726835ccb",
+    "semantic_hash": ""
+  },
+  "core/project_services.py": {
+    "mtime": 1781943682.36685,
+    "ast_hash": "c31e1d18df5d521ff54fa2bf341710c9",
+    "semantic_hash": ""
+  },
+  "core/reception_services.py": {
+    "mtime": 1781882238.1465783,
+    "ast_hash": "d603bb784908b0f2b2b59b6ca5e5f852",
+    "semantic_hash": ""
+  },
+  "core/receptionist_register_services.py": {
+    "mtime": 1781548593.2696316,
+    "ast_hash": "36d25cd2e7854009b21b001c5583e629",
+    "semantic_hash": ""
+  },
+  "core/reference_balance_services.py": {
+    "mtime": 1781924554.2477713,
+    "ast_hash": "49bf29fd471b934cb2c36cabc0a1576c",
+    "semantic_hash": ""
+  },
+  "core/register_metadata.py": {
+    "mtime": 1781879381.7535665,
+    "ast_hash": "4953ede7c2d6883fc2dfbdb5e9c70b34",
+    "semantic_hash": ""
+  },
+  "core/sanitization.py": {
+    "mtime": 1778848593.9510486,
+    "ast_hash": "a77b1084eeb2dfa834ae824f159825d4",
+    "semantic_hash": ""
+  },
+  "core/serializers.py": {
+    "mtime": 1781459747.6741087,
+    "ast_hash": "a875df3ae774f4ee5567f17fd49a0b8d",
+    "semantic_hash": ""
+  },
+  "core/services.py": {
+    "mtime": 1781548593.2740514,
+    "ast_hash": "17034cce97da2cbdb4622021f55b8114",
+    "semantic_hash": ""
+  },
+  "core/tests/__init__.py": {
+    "mtime": 1780918326.5375082,
+    "ast_hash": "81051bcc2cf1bedf378224b0a93e2877",
+    "semantic_hash": ""
+  },
+  "core/tests/test_accounting_docs.py": {
+    "mtime": 1781924676.3096752,
+    "ast_hash": "d38bf8fec67dc8ebcffcecb0965c5370",
+    "semantic_hash": ""
+  },
+  "core/tests/test_admin_security.py": {
+    "mtime": 1781290145.5685594,
+    "ast_hash": "7309cf317b896629637a8a3195322524",
+    "semantic_hash": ""
+  },
+  "core/tests/test_bank_services.py": {
+    "mtime": 1781913185.5175056,
+    "ast_hash": "2d7ebc105d921a2f09556bfbc8c65a8c",
+    "semantic_hash": ""
+  },
+  "core/tests/test_coa_reference_balance.py": {
+    "mtime": 1781924570.6918132,
+    "ast_hash": "b3fc893f6a7b5efaca2f34506ddefc64",
+    "semantic_hash": ""
+  },
+  "core/tests/test_customer_master.py": {
+    "mtime": 1781945798.6245844,
+    "ast_hash": "a896b9257c937c88fbb2707c34b432fe",
+    "semantic_hash": ""
+  },
+  "core/tests/test_expense_services.py": {
+    "mtime": 1781818410.9933426,
+    "ast_hash": "b5aad8cf83484299bfb0e8ff6b885e49",
+    "semantic_hash": ""
+  },
+  "core/tests/test_financial_reports.py": {
+    "mtime": 1781961782.8689036,
+    "ast_hash": "92f2168c5d328cc3b90f2618dc3f0b75",
+    "semantic_hash": ""
+  },
+  "core/tests/test_fx_services.py": {
+    "mtime": 1781818410.9486527,
+    "ast_hash": "99284ed7b17c2aed50b64565110cc9bd",
+    "semantic_hash": ""
+  },
+  "core/tests/test_import_services.py": {
+    "mtime": 1781913310.895437,
+    "ast_hash": "4355bcc891f6d395452296781092fe80",
+    "semantic_hash": ""
+  },
+  "core/tests/test_invoices.py": {
+    "mtime": 1781579024.0595758,
+    "ast_hash": "57379923ed587e4eaaa1729639902c70",
+    "semantic_hash": ""
+  },
+  "core/tests/test_project_backfill_performance.py": {
+    "mtime": 1781921842.9176118,
+    "ast_hash": "7df1a9a4ea807167566112dfac86e457",
+    "semantic_hash": ""
+  },
+  "core/tests/test_project_services.py": {
+    "mtime": 1781879384.9758961,
+    "ast_hash": "ffd3c1baf5007bfc4a90c998e5cf3022",
+    "semantic_hash": ""
+  },
+  "core/tests/test_register_metadata.py": {
+    "mtime": 1781818410.9943414,
+    "ast_hash": "8d63bc22725f76836a0d1365a66ad48b",
+    "semantic_hash": ""
+  },
+  "core/tests/test_security.py": {
+    "mtime": 1781293823.7744966,
+    "ast_hash": "0d10d85208811a59598323ba28f99426",
+    "semantic_hash": ""
+  },
+  "core/throttles.py": {
+    "mtime": 1781289080.0589967,
+    "ast_hash": "3dd5bd1b420b5b1c7df3b864e21fa9c5",
+    "semantic_hash": ""
+  },
+  "core/urls.py": {
+    "mtime": 1781957691.8116574,
+    "ast_hash": "14d6dfc9ae7ead2dc2d7d706d3a6c63e",
+    "semantic_hash": ""
+  },
+  "core/utils.py": {
+    "mtime": 1778496701.5901563,
+    "ast_hash": "f15d6999c7a522bf02a36cb075fccc8f",
+    "semantic_hash": ""
+  },
+  "core/views.py": {
+    "mtime": 1781459747.682112,
+    "ast_hash": "b0be3ed77eeeee81978236004ba28532",
+    "semantic_hash": ""
+  },
+  "finance_backend/__init__.py": {
+    "mtime": 1781879310.386341,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "finance_backend/asgi.py": {
+    "mtime": 1778488955.2211637,
+    "ast_hash": "96d3c518af768401ebde8825feda06b7",
+    "semantic_hash": ""
+  },
+  "finance_backend/ip_block_middleware.py": {
+    "mtime": 1781290526.4759915,
+    "ast_hash": "e48a06aafb85132d85c49545991e1361",
+    "semantic_hash": ""
+  },
+  "finance_backend/security_headers_middleware.py": {
+    "mtime": 1781477017.3921828,
+    "ast_hash": "66f772a27b9df8eff551f562fdca5902",
+    "semantic_hash": ""
+  },
+  "finance_backend/settings.py": {
+    "mtime": 1781951784.856962,
+    "ast_hash": "35ff444bdb8c1e063e58a0655b2bf964",
+    "semantic_hash": ""
+  },
+  "finance_backend/urls.py": {
+    "mtime": 1780918326.518693,
+    "ast_hash": "733adfe505426a45c60ab0492467ed04",
+    "semantic_hash": ""
+  },
+  "finance_backend/wsgi.py": {
+    "mtime": 1778488955.5406342,
+    "ast_hash": "46cc591595b22cd71156e615e137b100",
+    "semantic_hash": ""
+  },
+  "frontend/package.json": {
+    "mtime": 1781948387.07093,
+    "ast_hash": "a314da22599bceef8b592e7ef39dffef",
+    "semantic_hash": ""
+  },
+  "frontend/src/App.tsx": {
+    "mtime": 1781946356.1517258,
+    "ast_hash": "93e73ec8e9361a6623c777d2917bb1d9",
+    "semantic_hash": ""
+  },
+  "frontend/src/api.ts": {
+    "mtime": 1781957729.5983932,
+    "ast_hash": "6f2748fd81df042f8f9e7bb78804e77f",
+    "semantic_hash": ""
+  },
+  "frontend/src/authSession.ts": {
+    "mtime": 1781295078.0072963,
+    "ast_hash": "35f014e33b359215f5180839b20c631e",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/AmountInput.tsx": {
+    "mtime": 1780797479.8215613,
+    "ast_hash": "27f87e272f52c9ec5269456be2a18220",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/AppErrorBoundary.tsx": {
+    "mtime": 1781295045.3647914,
+    "ast_hash": "96053abb2b5695520c6f280680a2670f",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/AppErrorDialog.tsx": {
+    "mtime": 1781295043.3076365,
+    "ast_hash": "181305c7eba28ad79b9cb63bdbe5e9cb",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/CountryCodeSelect.tsx": {
+    "mtime": 1779307893.2538195,
+    "ast_hash": "64b6f4780294836b81454a37ed038f08",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/NewReservationModal.tsx": {
+    "mtime": 1780798118.5836062,
+    "ast_hash": "4ee022787613fc2abcfd31bee416fe8f",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/PaymentCollectionTable.tsx": {
+    "mtime": 1780821970.0431182,
+    "ast_hash": "7bd0caf3c18ba8bd90232a46408588a8",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/CreateAccountingPaymentModal.tsx": {
+    "mtime": 1780797374.9966466,
+    "ast_hash": "bb4abd8c4b68a55bb2ae4d623d66fd33",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/CurrencyManagementPanel.tsx": {
+    "mtime": 1781459747.7051532,
+    "ast_hash": "6229318cae94a74052aa783c594ba55d",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/SplitTransactionModal.tsx": {
+    "mtime": 1781082002.843145,
+    "ast_hash": "0284614460836645bed975fb9b8996dc",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/SubTransactionsPanel.tsx": {
+    "mtime": 1780817479.1622036,
+    "ast_hash": "ecf906173a6cb9d0fa4abb01e3641adc",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/SupplierFormDrawer.tsx": {
+    "mtime": 1781098010.489189,
+    "ast_hash": "a1953e58054853e63cad9139794b2491",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/BillCategoryLineGrid.tsx": {
+    "mtime": 1781824119.3539412,
+    "ast_hash": "9c7c36664714de8b9ca0ce11a47cd999",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/BillItemLineGrid.tsx": {
+    "mtime": 1781824119.3841987,
+    "ast_hash": "fa8f7d87db66f633a9f06d232059eabc",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/FindInvoicePopover.tsx": {
+    "mtime": 1781289023.6169333,
+    "ast_hash": "b2f79233580b1a1b9d6ba705b2782ca7",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/InvoiceDocumentFooter.tsx": {
+    "mtime": 1781285100.1797824,
+    "ast_hash": "8c7bbd95a9ee1b824e8bdf01cd79d779",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/InvoiceLineGrid.tsx": {
+    "mtime": 1781292054.6746635,
+    "ast_hash": "245d334cfe3657c8a5319f6677ba5492",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/InvoiceSettingsDrawer.tsx": {
+    "mtime": 1781285115.4570246,
+    "ast_hash": "b080fc5788c94240a85bd8a34d03298b",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/InvoiceTotalsPanel.tsx": {
+    "mtime": 1781289020.20567,
+    "ast_hash": "093b9ea1bf00879ebae88a4fa240fc5e",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/JournalEntryLineGrid.tsx": {
+    "mtime": 1781824119.5002809,
+    "ast_hash": "b079d84cdb1f3739b91aa02be2d1eff0",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/OutstandingTransactionsTable.tsx": {
+    "mtime": 1781285138.111579,
+    "ast_hash": "ed4bcdf8613ff2ae06b164aa5c4843d1",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbAccountSelect.tsx": {
+    "mtime": 1781824119.3674302,
+    "ast_hash": "93f29667cb992588095dec8f0c81c01c",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbCurrencyRateBar.tsx": {
+    "mtime": 1781818410.9108033,
+    "ast_hash": "d62174423ecad6c54d8142b25156d406",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbDocumentFooter.tsx": {
+    "mtime": 1781097902.3555808,
+    "ast_hash": "090c2d6cf9ba52c5b42337422af08c00",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbDocumentListShell.tsx": {
+    "mtime": 1781818410.9723005,
+    "ast_hash": "f63db451260a575319ba10e414c1a3a1",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbDocumentTaxSummary.tsx": {
+    "mtime": 1781179914.200074,
+    "ast_hash": "632eb61155cb7213abbee13a6c941fd8",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbEditableLineTable.tsx": {
+    "mtime": 1781292003.3379438,
+    "ast_hash": "aef9b610ce89861954da5c8f4dc49bbd",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbGroupedUnitSelect.tsx": {
+    "mtime": 1781288998.281777,
+    "ast_hash": "d6e264d30a02f31b4743f6ea4cfc290a",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbInvoiceCustomerSelect.tsx": {
+    "mtime": 1781289000.1243472,
+    "ast_hash": "0569a1cadf4fa7bdb54f2aa17403a6c5",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbListFooterMeta.tsx": {
+    "mtime": 1781924243.523861,
+    "ast_hash": "4cc112494b68aeafa0bcf0594f289a65",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbNameSelect.tsx": {
+    "mtime": 1781824119.4112003,
+    "ast_hash": "eefbc424106164d596e37dde6f6bc8e9",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbSupplierSelect.tsx": {
+    "mtime": 1781818410.9987557,
+    "ast_hash": "5dd024c933cd6f3bfa24c1836691d2be",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbSuppliersSummaryBanner.tsx": {
+    "mtime": 1781818410.971299,
+    "ast_hash": "b7f09058a9c6434d809c129cdf79074f",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbTableState.tsx": {
+    "mtime": 1781818410.9489088,
+    "ast_hash": "652b4bdbe2304ad760b918246e5e8135",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbTaxModeSelect.tsx": {
+    "mtime": 1781179914.200074,
+    "ast_hash": "882d4d2404b657ce26ca670bdef78e5d",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/QbTaxSelect.tsx": {
+    "mtime": 1781165874.4817812,
+    "ast_hash": "5ce1d0b8279a5df5d1c131c28ee33b29",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/ReceivePaymentColumnPicker.tsx": {
+    "mtime": 1781286546.821509,
+    "ast_hash": "55692422999546420050275d25eef248",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/ReceivePaymentFilterDrawer.tsx": {
+    "mtime": 1781286534.502168,
+    "ast_hash": "f6457078ea026ff52ceb4f187f71d10a",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/ReceivePaymentFooter.tsx": {
+    "mtime": 1781286548.760075,
+    "ast_hash": "6f2def9d253d6b927f09239bcbb9e7a4",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/ReceivePaymentHeader.tsx": {
+    "mtime": 1781285100.195408,
+    "ast_hash": "4dd2210bdcd3a1eecd16b90a337aba46",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/accounting/qb/ReceivePaymentTotalsPanel.tsx": {
+    "mtime": 1781285124.741681,
+    "ast_hash": "daae1766cbdc16ac84da7fc32f8ae966",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/BankAccountChoiceModal.tsx": {
+    "mtime": 1781080219.588408,
+    "ast_hash": "e6b5475199bb8a2b14ee8fa9b7cd1704",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/BankAccountsTableShell.tsx": {
+    "mtime": 1781924592.1952372,
+    "ast_hash": "9bc17ed1ad9f22f472d775609cc46f37",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/BankRegisterAutoFillPanel.tsx": {
+    "mtime": 1781081817.932233,
+    "ast_hash": "7e822eb0b0f5cbb470d210d6e60e684e",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/BankRegisterEntryDrawer.tsx": {
+    "mtime": 1781818410.952021,
+    "ast_hash": "df353b43308eafdede67d5267e453794",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/BankRegisterTable.tsx": {
+    "mtime": 1781818410.9953406,
+    "ast_hash": "20bbc9f0d02da138767d472355a46968",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/BankRegisterToolbar.tsx": {
+    "mtime": 1781879378.1719105,
+    "ast_hash": "b501b6dc0ae4185a6150783963559e50",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/QbChartAccountSelect.tsx": {
+    "mtime": 1781170834.8093934,
+    "ast_hash": "a69738816675b53bf477806de83d7bc1",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/bank/RegisterEntryDeleteModal.tsx": {
+    "mtime": 1781818410.9873414,
+    "ast_hash": "5a8a7911327e215e0789077b77349f62",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/customers/CustomerFormDrawer.tsx": {
+    "mtime": 1781943866.7972596,
+    "ast_hash": "3723903ff8d65191f1003b9f9ffbfceb",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/customers/CustomerMasterPanel.tsx": {
+    "mtime": 1781943863.170876,
+    "ast_hash": "d85b22cb4a2b3704fe7c58401a6a0c92",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/customers/CustomerSearchSelect.tsx": {
+    "mtime": 1781943783.742502,
+    "ast_hash": "4212fbcdecedbd7a38a02448e42db7dd",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/dashboard-layout.tsx": {
+    "mtime": 1781944037.183156,
+    "ast_hash": "7afa63e14af640197cbb60c80be0fc4a",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/ExpenseDeleteConfirmBody.tsx": {
+    "mtime": 1780918326.5349317,
+    "ast_hash": "e613170c34e06a376d6fc89d1bea2e6e",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/ExpenseLineGrid.tsx": {
+    "mtime": 1781824119.3871596,
+    "ast_hash": "6df4951fe44f9f9da6c43f7e50987660",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/ExpenseMasterDeleteModal.tsx": {
+    "mtime": 1780918326.5141485,
+    "ast_hash": "09a6d4bd500ef65570631dd61920574c",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/ExpenseMasterPanel.tsx": {
+    "mtime": 1781080212.657485,
+    "ast_hash": "0154b204ae23cb64142cb4758f8b2464",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/ExpensePaymentAccountsPanel.tsx": {
+    "mtime": 1781099530.401548,
+    "ast_hash": "d5950db5b5e491c296f4b595772b48ad",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/ExpenseRowActionMenu.tsx": {
+    "mtime": 1780918326.5151472,
+    "ast_hash": "145e79f489d66a7af0279047f74c7852",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/masterUi.tsx": {
+    "mtime": 1780918326.5111477,
+    "ast_hash": "0c823f8f498ea756a9f3c4589d1d2ede",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbBackButton.tsx": {
+    "mtime": 1781081516.7333238,
+    "ast_hash": "37db2bad179a236e0dcebf2ae3f55a2c",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbBatchBar.tsx": {
+    "mtime": 1780918326.504147,
+    "ast_hash": "db4cc7bd3774a02fde86cf103699dbd8",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbDropdownPortal.tsx": {
+    "mtime": 1780918326.5299337,
+    "ast_hash": "8aceede77f56b14c3ee497b69362721c",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbMasterToolbar.tsx": {
+    "mtime": 1780918326.5189328,
+    "ast_hash": "62726275430623a3e3835a3645edbe9c",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbOverlayProvider.tsx": {
+    "mtime": 1780918326.518693,
+    "ast_hash": "d19d2e78aea9ec44ea09c327bc748e89",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbSegmentedToggle.tsx": {
+    "mtime": 1781288998.297402,
+    "ast_hash": "3740f44a5132c321f6d5939024d73f2b",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbShell.tsx": {
+    "mtime": 1781889243.800203,
+    "ast_hash": "ff8ecdf587a5f9ecf12ca64b96336318",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/QbSortableHeader.tsx": {
+    "mtime": 1781924228.4514508,
+    "ast_hash": "18e4d781a348fed422b8a42967372fcd",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/expenses/qb/useCloseOnOutsideClick.ts": {
+    "mtime": 1780918326.5299337,
+    "ast_hash": "fd5e99b5dea40fb03ed4a264d8df7b49",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/export/ExportMenuButton.tsx": {
+    "mtime": 1781824119.5002809,
+    "ast_hash": "5a235076838825f00deef587fc9f5750",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/import/BulkImportModal.tsx": {
+    "mtime": 1781824119.3674302,
+    "ast_hash": "4ab6b1d021bb6d30db71b423b7319163",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/import/GlMirrorSectionsHelp.tsx": {
+    "mtime": 1781602647.104083,
+    "ast_hash": "ab8747029492b55d2f60a02b6c93d349",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/import/ImportDropzone.tsx": {
+    "mtime": 1781459747.6947362,
+    "ast_hash": "dbf2dfb841cb2325fc0f426d3b1ef9ad",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/import/ImportPreviewTable.tsx": {
+    "mtime": 1781602647.0980866,
+    "ast_hash": "13e25385840d0d263b8bf2e821e18ff9",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/import/ImportToolbarButton.tsx": {
+    "mtime": 1781459747.6949396,
+    "ast_hash": "207b2bb2a005db51fb8d9f7e372d278c",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/import/SuppliersImportMenu.tsx": {
+    "mtime": 1781486312.4257505,
+    "ast_hash": "cf2217f17a2c7811c63930438b32b5de",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/payment-clearance.tsx": {
+    "mtime": 1780825264.5246043,
+    "ast_hash": "2143c7fe96df890fbc331e0997576513",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/projects/ProjectFormDrawer.tsx": {
+    "mtime": 1781943885.9652283,
+    "ast_hash": "40faac6a92d73f092b2c659222c9f3f8",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/reports/ReportCustomizeDrawer.tsx": {
+    "mtime": 1781952398.923526,
+    "ast_hash": "9237afb5085aee5060c4ff1855d841d0",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/reports/ReportExportMenu.tsx": {
+    "mtime": 1781957760.530645,
+    "ast_hash": "fdaf99e0b1f3883365c0c30d4d6db148",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/reports/ReportFilterBar.tsx": {
+    "mtime": 1781948352.8588488,
+    "ast_hash": "04bf3d0c3fdc18d1bd27776538a214b7",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/reports/ReportHierarchyTable.tsx": {
+    "mtime": 1781957727.1005664,
+    "ast_hash": "d668756d5bc60e3662e48a84ae7e72e2",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/reports/ReportTable.tsx": {
+    "mtime": 1781952501.1418123,
+    "ast_hash": "73b21a33b9a94c1e7a5bd32b3738a0d8",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/ui.tsx": {
+    "mtime": 1779372311.7238927,
+    "ast_hash": "6151897f8ffc18adf21f74f69d7c3f71",
+    "semantic_hash": ""
+  },
+  "frontend/src/components/ui/ConfirmDialog.tsx": {
+    "mtime": 1781818410.9259577,
+    "ast_hash": "3341d65d666ba08dabfa4a71b4ac0361",
+    "semantic_hash": ""
+  },
+  "frontend/src/data/countries.ts": {
+    "mtime": 1779307882.8176768,
+    "ast_hash": "9f1b6b3041a47366871dcba8e1a99763",
+    "semantic_hash": ""
+  },
+  "frontend/src/envelope.ts": {
+    "mtime": 1780450122.7041368,
+    "ast_hash": "94ec9c0f48f6271cec73b7acd3b0b58e",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/accountingDocs.ts": {
+    "mtime": 1781943728.0071583,
+    "ast_hash": "f785d81a0328a6c4d3d094bffdf3e9cd",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/accountingEditWindow.ts": {
+    "mtime": 1779358594.0700293,
+    "ast_hash": "724f31ae3a9cb30fc0d2cf9db15b4e69",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/accountingRowVisual.ts": {
+    "mtime": 1779369106.302063,
+    "ast_hash": "862dd7c81f650633dbd8fa40ecdefefc",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/apiEnv.ts": {
+    "mtime": 1781955590.8754137,
+    "ast_hash": "a9a0d4211d412f52ae7ae4d4aef316f3",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/apiErrors.ts": {
+    "mtime": 1781587354.534343,
+    "ast_hash": "0807f94723590766299bda3d3b998197",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/appErrorReporter.ts": {
+    "mtime": 1781295041.2057831,
+    "ast_hash": "ac6e13f610f356f18750558de9627af5",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/appToast.ts": {
+    "mtime": 1780820329.8766215,
+    "ast_hash": "8e2787246039c73390e9e42a1b1a081a",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/bankAccountTypes.ts": {
+    "mtime": 1781170684.049013,
+    "ast_hash": "34f1113ca47c38aab9232dc77f2c0d0f",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/bankAccounts.ts": {
+    "mtime": 1781818410.926958,
+    "ast_hash": "c1c7c23e14593455539675781ed9c3c3",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/currencyRate.ts": {
+    "mtime": 1781459747.7066302,
+    "ast_hash": "852faceaff88e76dcf300e5f3aa9bf1e",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/dateRange.ts": {
+    "mtime": 1779366069.6042242,
+    "ast_hash": "f205bb1ed96ed3e712dbf681cc9899fd",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/expenses.ts": {
+    "mtime": 1781824119.3549418,
+    "ast_hash": "dedaae0e33e55ba799b972e730035485",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/exports.ts": {
+    "mtime": 1781824119.5002809,
+    "ast_hash": "3ba392a270da58bf361fc878e70f73a8",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/formatDate.ts": {
+    "mtime": 1780797180.0201302,
+    "ast_hash": "d34675bb23bce3bb9cd27b241f405f71",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/imports.test.ts": {
+    "mtime": 1781563972.8592608,
+    "ast_hash": "ffb1d3c949da0069f2437cafca907cdf",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/imports.ts": {
+    "mtime": 1781824119.386158,
+    "ast_hash": "820405fc3d412db667fbae862b22bf48",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/invoiceTotals.test.ts": {
+    "mtime": 1781285035.263098,
+    "ast_hash": "95bc3d2000ca70740b5950060470aa34",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/invoiceTotals.ts": {
+    "mtime": 1781285027.1139476,
+    "ast_hash": "2e614b222a6337ff74347cf395e631cd",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/invoices.ts": {
+    "mtime": 1781818410.9987557,
+    "ast_hash": "d5d876f5ea849555da2a75a972f02c1a",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/numberFormat.ts": {
+    "mtime": 1780800305.1969647,
+    "ast_hash": "94872e4f3da36efda43aed9422fdd591",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/paymentCollectionAggregate.ts": {
+    "mtime": 1779495400.128872,
+    "ast_hash": "58e9c65bb48218123872a3f7d705c9b5",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/projects.ts": {
+    "mtime": 1781879383.1536236,
+    "ast_hash": "b07479dc5005e1a3b9f49770b9b3a8ef",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/receivePaymentTotals.ts": {
+    "mtime": 1781285028.9810088,
+    "ast_hash": "548f8cddee9f98221d1a87965473346a",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/receptionEditWindow.ts": {
+    "mtime": 1779313395.9272337,
+    "ast_hash": "5c9703eb0749ec21f5e2dc16e3249ec0",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/rentalUnits.test.ts": {
+    "mtime": 1781289601.455894,
+    "ast_hash": "e0a51ff5e1d5240e51c2a0ce1c9a254d",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/rentalUnits.ts": {
+    "mtime": 1781288990.4420404,
+    "ast_hash": "0232f6353f01e29a7952a0ae9581608d",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/reportDatePresets.test.ts": {
+    "mtime": 1781952616.80321,
+    "ast_hash": "8f97523224d14b63cbf002b027595542",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/reportDatePresets.ts": {
+    "mtime": 1781951785.0139594,
+    "ast_hash": "e73f67ea09e402f0e95d15bcee8f424f",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/reportPreferences.test.ts": {
+    "mtime": 1781962755.3687122,
+    "ast_hash": "953d8bc157e965ed4d350e8a6b681d37",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/reportPreferences.ts": {
+    "mtime": 1781955622.7482715,
+    "ast_hash": "26d352e6e08eda774a2961d59644da21",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/reports.ts": {
+    "mtime": 1781961735.9934108,
+    "ast_hash": "659b6c709794ef0f784290c998c3c27f",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/reservationBalance.ts": {
+    "mtime": 1780799044.5166042,
+    "ast_hash": "6c8123c3c0e1fcb0e0299a1c71a17d68",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/roleAccess.ts": {
+    "mtime": 1781289398.1546197,
+    "ast_hash": "09e605b2aec782cebd1c122f2188af09",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/roomDisplay.ts": {
+    "mtime": 1779305615.6933525,
+    "ast_hash": "146e0c98320cf77472be565db0e98296",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/sessionIdle.ts": {
+    "mtime": 1781293515.5694547,
+    "ast_hash": "79390edf891b39efc02315ea52d54cbe",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/splitMemo.ts": {
+    "mtime": 1781081520.147764,
+    "ast_hash": "139f7067e059a562c7a536f86bc4b82f",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/taxTotals.test.ts": {
+    "mtime": 1781818410.891301,
+    "ast_hash": "3c9c11a5091935b25c78697766e9c783",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/taxTotals.ts": {
+    "mtime": 1781818410.9663002,
+    "ast_hash": "8d2b47de99f70bdcb497ff916f479da8",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/useChartAccountOptions.ts": {
+    "mtime": 1781170683.46465,
+    "ast_hash": "7a24e5fe1a5737949274b967b5440260",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/useDebouncedValue.ts": {
+    "mtime": 1781081516.7333238,
+    "ast_hash": "33842f38560e146796c575e26e1fb298",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/useListSearchFilters.ts": {
+    "mtime": 1781818410.9753,
+    "ast_hash": "a8132d0cdf6dbf6f8b05ae4a480bcb4f",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/utils.ts": {
+    "mtime": 1781482702.8372245,
+    "ast_hash": "bea88a8dd0ff87832e812237293a14a5",
+    "semantic_hash": ""
+  },
+  "frontend/src/main.tsx": {
+    "mtime": 1781295114.6916127,
+    "ast_hash": "107d8802f985a112a63a32ba19fd6f29",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/AdminDashboard.tsx": {
+    "mtime": 1781289585.3014073,
+    "ast_hash": "c1d816a57cc4618259bd7de576398b18",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/AdminOverviewPage.tsx": {
+    "mtime": 1781289489.8543508,
+    "ast_hash": "bbac19c804445e660a96dc05cda7ba62",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/AdminSecurityPage.tsx": {
+    "mtime": 1781289546.9674816,
+    "ast_hash": "dcf3b86bfc64fe2b39d497863cf7355c",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/BankAccountFormPage.tsx": {
+    "mtime": 1781171493.8556764,
+    "ast_hash": "d6b1a4d45025bdd594a2eb36b2ab0cc3",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/BankAccountsPage.tsx": {
+    "mtime": 1781097926.8437817,
+    "ast_hash": "65c52e44c32518d083bb83f191fd12ce",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/BankRegisterEntryPage.tsx": {
+    "mtime": 1781879377.9499688,
+    "ast_hash": "5d6a2bf53a7f1a1fb5ce580784e32428",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/BillFormPage.tsx": {
+    "mtime": 1781818410.8693416,
+    "ast_hash": "dd1dbacf259571fe93d206aef9318963",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/BillsPage.tsx": {
+    "mtime": 1781924107.8679273,
+    "ast_hash": "b1a322e7ee8d4af81a81d8c1ffe8d2f2",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/CEODashboard.tsx": {
+    "mtime": 1778831447.9170377,
+    "ast_hash": "4df4bd812d7149092e65c2f98a756ab4",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ChartOfAccountsPage.tsx": {
+    "mtime": 1781097925.41341,
+    "ast_hash": "b0b2cd44fd70f80552428a4f751edcf5",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/DropdownSetupPage.tsx": {
+    "mtime": 1781944042.0517383,
+    "ast_hash": "c8678e470aad5c352519e435e5245275",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ExpenseCategoriesPage.tsx": {
+    "mtime": 1780918326.5279346,
+    "ast_hash": "a99f701278cbfc54becd74b85411b1de",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ExpenseFormPage.tsx": {
+    "mtime": 1781824119.3961587,
+    "ast_hash": "d0d839dbdd1a6fab1977a6975a80c4fb",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ExpensePaymentAccountsPage.tsx": {
+    "mtime": 1781098181.128023,
+    "ast_hash": "900b88604ab2870d341783056a9249fc",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ExpensePaymentMethodsPage.tsx": {
+    "mtime": 1781098189.2012546,
+    "ast_hash": "9d7bc10d5bcec72ba20b17ae52106e80",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ExpenseTaxRatesPage.tsx": {
+    "mtime": 1781098182.9767306,
+    "ast_hash": "c803ce180d686f0fd047e9ac78a62a6d",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ExpensesPage.tsx": {
+    "mtime": 1781924228.8114572,
+    "ast_hash": "70cf950307fac31a5ced6ccc355331bc",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/HeadDashboard.tsx": {
+    "mtime": 1780828901.3712366,
+    "ast_hash": "7b18ab29b57fc74212736c4361f67093",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/InvoiceFormPage.tsx": {
+    "mtime": 1781292038.0788188,
+    "ast_hash": "4cb585f83e6976d7c2bfe907087ce6a5",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/InvoicesPage.tsx": {
+    "mtime": 1781924148.3587253,
+    "ast_hash": "4ab17e0d6d729c2d424fabb937556839",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/JournalEntriesPage.tsx": {
+    "mtime": 1781924243.5638618,
+    "ast_hash": "c06ec3720c3c602febc671549ce012b0",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/JournalEntryFormPage.tsx": {
+    "mtime": 1781824119.4112003,
+    "ast_hash": "e49e8a3c44ac66b3e4de86909997ab80",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/LoginPage.tsx": {
+    "mtime": 1780451210.5378554,
+    "ast_hash": "64c0573872e4fa44b1f99e87d0da0919",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/PayBillsPage.tsx": {
+    "mtime": 1781818411.0087578,
+    "ast_hash": "6afaeff4be027b2e32a1a8791fa6b617",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ProjectDetailPage.tsx": {
+    "mtime": 1781924076.148121,
+    "ast_hash": "e829e684033c1407a56840237188fbf0",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ProjectsPage.tsx": {
+    "mtime": 1781924119.897278,
+    "ast_hash": "29d9c92b716d077fc1a7c845e849124d",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ReceivePaymentPage.tsx": {
+    "mtime": 1781289939.0249908,
+    "ast_hash": "4df02560b6605c2202d25cb4a4837aae",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ReceptionistDashboard.tsx": {
+    "mtime": 1780820448.240565,
+    "ast_hash": "75d758650869734cd978a47eadb3951f",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ReceptionistPaymentsPage.tsx": {
+    "mtime": 1780797479.8215613,
+    "ast_hash": "37215873b60dbd56cd84783be1450a73",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ReportViewerPage.tsx": {
+    "mtime": 1781957788.174114,
+    "ast_hash": "b3448b885cb0eed83cf03dd7949c8cf1",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/ReportsPage.tsx": {
+    "mtime": 1781952465.6403866,
+    "ast_hash": "fb79a6762242073cf08a8bc5b2dc077a",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/SupplierFormPage.tsx": {
+    "mtime": 1781164224.9779468,
+    "ast_hash": "124ae21da64c547826c794b19414e3f4",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/SupplierTransactionsPage.tsx": {
+    "mtime": 1781924019.6916492,
+    "ast_hash": "b6c1b0d90b34ada802f5fde2f78f24db",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/SuppliersPage.tsx": {
+    "mtime": 1781923995.6707258,
+    "ast_hash": "0c587f42eb57d886997be4424f26d726",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/TeamCurrenciesPage.tsx": {
+    "mtime": 1780828042.838602,
+    "ast_hash": "7b62d438baff9446bada20e68b7031aa",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/TeamDashboard.tsx": {
+    "mtime": 1781099530.4796846,
+    "ast_hash": "98a829a1ee0a3de371a9d6a9437a22b6",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/TransferFormPage.tsx": {
+    "mtime": 1781164164.0980294,
+    "ast_hash": "4bc0ab9df59c3e4abc9991fd2a983fcb",
+    "semantic_hash": ""
+  },
+  "frontend/src/pages/TransfersPage.tsx": {
+    "mtime": 1781924177.9831684,
+    "ast_hash": "f9ca1d68d3e109a56e9b95920522de95",
+    "semantic_hash": ""
+  },
+  "frontend/src/vite-env.d.ts": {
+    "mtime": 1780833896.8750937,
+    "ast_hash": "8f68c27c3fc38817b2726b20e2d4f1ee",
+    "semantic_hash": ""
+  },
+  "frontend/tsconfig.json": {
+    "mtime": 1780833897.113175,
+    "ast_hash": "4dc73cff4d15680ce5c642b4dcab0e97",
+    "semantic_hash": ""
+  },
+  "frontend/vite.config.ts": {
+    "mtime": 1781295015.432732,
+    "ast_hash": "bcab8ed9ce3b9558872674d0f9f2dc11",
+    "semantic_hash": ""
+  },
+  "manage.py": {
+    "mtime": 1778488954.8809564,
+    "ast_hash": "7e3e1c36da937270dbfb61a1f6c41f9b",
+    "semantic_hash": ""
+  },
+  "scripts/live-qb-migration.sh": {
+    "mtime": 1781912722.832088,
+    "ast_hash": "5e19fa3557ac014ef5cb25021c1770d6",
+    "semantic_hash": ""
+  },
+  "scripts/sync-spa-template.mjs": {
+    "mtime": 1781295023.4505856,
+    "ast_hash": "71b3e342401779799ea301a1d1f892d8",
+    "semantic_hash": ""
+  },
+  "scripts/sync-spa-template.sh": {
+    "mtime": 1780797673.956927,
+    "ast_hash": "810957bc3170d97e2524c3a06d86202b",
+    "semantic_hash": ""
+  },
+  "scripts/verify-vps-deploy-setup.sh": {
+    "mtime": 1780455322.1833131,
+    "ast_hash": "55ecbab7b40831e5a3625bfd8d8eeee5",
+    "semantic_hash": ""
+  },
+  "scripts/vps-deploy.sh": {
+    "mtime": 1781295022.504927,
+    "ast_hash": "d0e8b7f384e65110a964e3e95de824b0",
+    "semantic_hash": ""
+  },
+  "scripts/vps-manual-deploy.sh": {
+    "mtime": 1780454450.3562298,
+    "ast_hash": "35270e9e307b7b499ad9f399d0599718",
+    "semantic_hash": ""
+  },
+  "start.sh": {
+    "mtime": 1781293507.8662732,
+    "ast_hash": "c6df6681d81f305e679e19ff5a059947",
+    "semantic_hash": ""
+  },
+  ".github/workflows/ci.yml": {
+    "mtime": 1780454452.6572225,
+    "ast_hash": "fa88df8e0c6c2d5430d043974fb4bc05",
+    "semantic_hash": ""
+  },
+  ".github/workflows/deploy-production.yml": {
+    "mtime": 1781187007.7332969,
+    "ast_hash": "e341698df0f13779f6630aeaacb8777f",
+    "semantic_hash": ""
+  },
+  "DOCS/API-REFERENCE.md": {
+    "mtime": 1781289681.6308515,
+    "ast_hash": "26ba7df3f4f58436b9ee532a4831cb64",
+    "semantic_hash": ""
+  },
+  "DOCS/ARCHITECTURE-AND-FILE-MAP.md": {
+    "mtime": 1779499173.3745797,
+    "ast_hash": "e779cd5c356b9852fd76004d55c67853",
+    "semantic_hash": ""
+  },
+  "DOCS/COMMANDS_RUNBOOK.md": {
+    "mtime": 1781961783.5059721,
+    "ast_hash": "a49037303ce6fc74219e86da58fae088",
+    "semantic_hash": ""
+  },
+  "DOCS/DEPLOY-CI.md": {
+    "mtime": 1781607492.9415305,
+    "ast_hash": "3c2dcf296353165e2708cdb3e73bfb00",
+    "semantic_hash": ""
+  },
+  "DOCS/FRONTEND-UI-GUIDE.md": {
+    "mtime": 1781290066.9029982,
+    "ast_hash": "e67236a5879ca2fd1348431bfd3340b7",
+    "semantic_hash": ""
+  },
+  "DOCS/GITHUB-REPOSITORY.md": {
+    "mtime": 1778841989.1271398,
+    "ast_hash": "cd410549e82e6bfb347f3b626a60bc0f",
+    "semantic_hash": ""
+  },
+  "DOCS/PROJECT-DEEP-DIVE.md": {
+    "mtime": 1779499222.2318761,
+    "ast_hash": "47175a050e9019550c768f0f99d919eb",
+    "semantic_hash": ""
+  },
+  "DOCS/README.md": {
+    "mtime": 1781945861.6185348,
+    "ast_hash": "cdb84de0598382a0fa456fd29911c7c0",
+    "semantic_hash": ""
+  },
+  "DOCS/RECEPTION-COLLECTION-AND-CURRENCY.md": {
+    "mtime": 1779499087.295167,
+    "ast_hash": "24f1aff23908491f83782d2cc4b06039",
+    "semantic_hash": ""
+  },
+  "DOCS/ROLES-AND-PERMISSIONS.md": {
+    "mtime": 1781289667.7439995,
+    "ast_hash": "029220b827f938222da652b9777f2985",
+    "semantic_hash": ""
+  },
+  "DOCS/SECURITY-GUIDE.md": {
+    "mtime": 1781293550.3483088,
+    "ast_hash": "9bcee6fdda8e1476e8df2e06eeab5e76",
+    "semantic_hash": ""
+  },
+  "DOCS/SETUP-AND-RUN-GUIDE.md": {
+    "mtime": 1781293545.750525,
+    "ast_hash": "74a1e7fe2ed7cb63cfc5e445341baa22",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/BULK-IMPORT.md": {
+    "mtime": 1781912879.222612,
+    "ast_hash": "27b15a2fa41a86598f65f632e88ae378",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/CUSTOMER-REPORTS-QA.md": {
+    "mtime": 1781961739.2092295,
+    "ast_hash": "917a497910f6f37ff9de62e56352e731",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/GL-RESET-REIMPORT.md": {
+    "mtime": 1781888469.422912,
+    "ast_hash": "f5c837a4753fb28d6f20e9028d364c88",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/LIVE-DEPLOYMENT-SECURITY.md": {
+    "mtime": 1781296089.5388849,
+    "ast_hash": "9f58be6b97b09f8e8a47d1896d0f956a",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/LIVE-QB-MIGRATION.md": {
+    "mtime": 1781912772.5755968,
+    "ast_hash": "b289f2df39af5dab46764f16ab90ceff",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/QB-COLUMN-LINKING.md": {
+    "mtime": 1781912733.860562,
+    "ast_hash": "73c6f21cc9dde6605ff25854231e9a44",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/QB-IMPORT-GAP-ANALYSIS.md": {
+    "mtime": 1781912733.8655617,
+    "ast_hash": "9242d3ea1a199f0ef28c57a96fda6fd0",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/QB-SOURCE-OF-TRUTH.md": {
+    "mtime": 1781912732.9895627,
+    "ast_hash": "fbd8656d557b1d4dcc8ee259f516c90e",
+    "semantic_hash": ""
+  },
+  "DOCS/guides/SETUP.md": {
+    "mtime": 1781293545.6767883,
+    "ast_hash": "76633239c2c4af11f1ae9c1454bf8b26",
+    "semantic_hash": ""
+  },
+  "DOCS/index.html": {
+    "mtime": 1779499210.3204749,
+    "ast_hash": "3400aed020d702b8f7979442030868b2",
+    "semantic_hash": ""
+  },
+  "DOCS/runbooks/MONITORING.md": {
+    "mtime": 1781293551.6732879,
+    "ast_hash": "330d469327fefb91119caa38c3d68527",
+    "semantic_hash": ""
+  },
+  "DOCS/runbooks/SECURITY-TESTING.md": {
+    "mtime": 1781293553.4083889,
+    "ast_hash": "29fb4273088508e8b68306a9a4ca2a6f",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1781293571.7275863,
+    "ast_hash": "61db3c81f3072176b38fb20b0f900e7b",
+    "semantic_hash": ""
+  },
+  "frontend/README.md": {
+    "mtime": 1779499234.5307682,
+    "ast_hash": "28f190d8d686a696194959a34100fe32",
+    "semantic_hash": ""
+  },
+  "frontend/index.html": {
+    "mtime": 1778489447.4721968,
+    "ast_hash": "22d412d5afbe6ff742d9faea6a89a5c1",
+    "semantic_hash": ""
+  },
+  "real_schema.txt": {
+    "mtime": 1778496207.0273814,
+    "ast_hash": "a5171590ca98d0160e5887f78b75ecd1",
+    "semantic_hash": ""
+  },
+  "requirements.txt": {
+    "mtime": 1781959308.3322594,
+    "ast_hash": "472e3b797bc14bbd57822cdfeab7a206",
+    "semantic_hash": ""
+  },
+  "templates/index.html": {
+    "mtime": 1781945951.0098872,
+    "ast_hash": "65a3e2d1641575a559f4387d15b63d44",
+    "semantic_hash": ""
+  },
+  "DOCS/assets/architecture-flow.svg": {
+    "mtime": 1779500463.9500344,
+    "ast_hash": "e7471d6767266edcfdf361b093648e30",
+    "semantic_hash": ""
+  },
+  "DOCS/assets/readme-hero.svg": {
+    "mtime": 1779500448.701421,
+    "ast_hash": "29e8879ae9e284310a394e075b5ef7eb",
+    "semantic_hash": ""
+  },
+  "DOCS/assets/skyline-logo.svg": {
+    "mtime": 1779500468.4665763,
+    "ast_hash": "611972081fa0d68d13d9e933def47673",
+    "semantic_hash": ""
+  },
+  "frontend/public/favicon.svg": {
+    "mtime": 1781295041.061959,
+    "ast_hash": "38ecfe950474933d2c466870dee6d7f4",
+    "semantic_hash": ""
+  }
+}
