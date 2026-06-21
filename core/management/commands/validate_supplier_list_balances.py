@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.console_safe import safe_write
 from core.reference_balance_services import validate_supplier_list_balances
 
 
@@ -43,9 +44,9 @@ class Command(BaseCommand):
             for name in result.get("missing_db") or []:
                 self.stdout.write(f"  MISSING DB: {name}")
             if result["missing_db_count"]:
-                self.stdout.write(self.style.WARNING("FAIL — re-run import_suppliers_master"))
+                safe_write(self.stdout, "FAIL — re-run import_suppliers_master", self.style.WARNING)
             else:
-                self.stdout.write(self.style.SUCCESS("PASS — all Suppliers.xls vendors found in DB."))
+                safe_write(self.stdout, "PASS — all Suppliers.xls vendors found in DB.", self.style.SUCCESS)
             return
 
         result = validate_supplier_list_balances(path)
@@ -67,6 +68,10 @@ class Command(BaseCommand):
             self.stdout.write(f"  NULL reported (using live fallback in list if not synced): {name}")
 
         if result["mismatch_count"] or result["missing_db_count"]:
-            self.stdout.write(self.style.WARNING("FAIL — run sync_reference_balances --suppliers-xls ... --confirm"))
+            safe_write(
+                self.stdout,
+                "FAIL — run sync_reference_balances --suppliers-xls ... --confirm",
+                self.style.WARNING,
+            )
         else:
-            self.stdout.write(self.style.SUCCESS("PASS — all matched suppliers align with Suppliers.xls."))
+            safe_write(self.stdout, "PASS — all matched suppliers align with Suppliers.xls.", self.style.SUCCESS)

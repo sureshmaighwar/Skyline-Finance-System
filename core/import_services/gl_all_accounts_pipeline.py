@@ -21,6 +21,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from core.console_safe import console_safe
+
 from core.import_services.account_resolve import clear_bank_account_cache, prefetch_bank_accounts, resolve_bank_account
 from core.import_services.gl_all_accounts_router import preview_workbook_route_target, route_gl_row
 from core.import_services.gl_fingerprints import (
@@ -74,7 +76,7 @@ class GlImportProgress:
 
     def emit(self, message: str) -> None:
         if self.callback:
-            self.callback(message)
+            self.callback(console_safe(message))
 
     def stage_start(self, stage: str, *, detail: str = "") -> None:
         self._stage = stage

@@ -7,6 +7,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from core.console_safe import safe_write
 from core.import_services.gl_all_accounts_pipeline import GlAllAccountsPipeline
 from core.import_services.gl_workbook_parser import compute_source_file_hash
 from core.models import BankRegisterEntry, ImportRun, RawLedgerRow, UsersProfile
@@ -187,7 +188,7 @@ class Command(BaseCommand):
         if options.get("max_quarantine_pct") is not None:
             stop_go_overrides["max_quarantine_pct"] = options["max_quarantine_pct"]
 
-        progress_callback = self.stdout.write if options.get("verbose") else None
+        progress_callback = (lambda msg: safe_write(self.stdout, msg)) if options.get("verbose") else None
 
         pipeline = GlAllAccountsPipeline(
             import_run=run,

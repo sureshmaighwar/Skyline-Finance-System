@@ -7,6 +7,7 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
+from core.console_safe import safe_write
 from core.import_services import projects
 from core.import_services.base import summarize_preview_rows
 from core.models import UsersProfile
@@ -75,29 +76,33 @@ class Command(BaseCommand):
         dry_run = bool(options.get("dry_run"))
         list_only = bool(options.get("list_only"))
         commit_options = {"import_balances": not list_only}
-        self.stdout.write(f"Using user: {user.email}")
+        safe_write(self.stdout, f"Using user: {user.email}")
         if list_only:
-            self.stdout.write("List-only mode — reference Income/Costs/Profit/Budget columns skipped.")
-        self.stdout.write(f"Found {len(files)} file(s) in {xlsx_dir}:")
+            safe_write(
+                self.stdout,
+                "List-only mode — reference Income/Costs/Profit/Budget columns skipped.",
+            )
+        safe_write(self.stdout, f"Found {len(files)} file(s) in {xlsx_dir}:")
         for path in files:
-            self.stdout.write(f"  - {path.name}")
+            safe_write(self.stdout, f"  - {path.name}")
 
         totals = {"created": 0, "updated": 0, "skipped": 0, "errors": 0, "rows": 0}
         for path in files:
             file_bytes = path.read_bytes()
             headers, rows = projects.load_projects_rows(file_bytes)
             if not headers:
-                self.stdout.write(self.style.WARNING(f"  Skipping empty file: {path.name}"))
+                safe_write(self.stdout, f"  Skipping empty file: {path.name}", self.style.WARNING)
                 continue
             mapping = projects.suggested_mapping(headers)
             all_parsed = [projects._parse_row(row, mapping, idx + 2) for idx, row in enumerate(rows)]
             summary = summarize_preview_rows(all_parsed)
             totals["rows"] += len(all_parsed)
             if dry_run:
-                self.stdout.write(
+                safe_write(
+                    self.stdout,
                     f"  {path.name}: {summary.get('create', 0)} create, "
                     f"{summary.get('update', 0)} update, "
-                    f"{summary.get('error', 0)} error(s) (dry-run)"
+                    f"{summary.get('error', 0)} error(s) (dry-run)",
                 )
                 continue
             result = projects.commit_rows(all_parsed, commit_options, user)
@@ -105,24 +110,25 @@ class Command(BaseCommand):
             totals["updated"] += result.get("updated", 0)
             totals["skipped"] += result.get("skipped", 0)
             totals["errors"] += result.get("errors", 0)
-            self.stdout.write(
+            safe_write(
+                self.stdout,
                 f"  {path.name}: created {result.get('created', 0)}, "
-                f"updated {result.get('updated', 0)}, errors {result.get('errors', 0)}"
+                f"updated {result.get('updated', 0)}, errors {result.get('errors', 0)}",
             )
 
         if dry_run:
-            self.stdout.write(
-                self.style.WARNING(
-                    f"Dry run complete - {totals['rows']} row(s) parsed across {len(files)} file(s). "
-                    "Re-run without --dry-run to apply."
-                )
+            safe_write(
+                self.stdout,
+                f"Dry run complete - {totals['rows']} row(s) parsed across {len(files)} file(s). "
+                "Re-run without --dry-run to apply.",
+                self.style.WARNING,
             )
             return
 
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Done - created {totals['created']}, updated {totals['updated']}, "
-                f"skipped {totals['skipped']}, errors {totals['errors']} "
-                f"from {totals['rows']} row(s)."
-            )
+        safe_write(
+            self.stdout,
+            f"Done - created {totals['created']}, updated {totals['updated']}, "
+            f"skipped {totals['skipped']}, errors {totals['errors']} "
+            f"from {totals['rows']} row(s).",
+            self.style.SUCCESS,
         )

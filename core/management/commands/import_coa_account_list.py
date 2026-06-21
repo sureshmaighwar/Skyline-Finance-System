@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.console_safe import safe_write
 from core.import_services.gl_reimport import import_chart_of_accounts, resolve_coa_csv_path, resolve_reimport_user
 
 
@@ -79,10 +80,11 @@ class Command(BaseCommand):
                 {"import_balances": True, "update_existing": True, "balance_mode": "set_from_csv"},
             )
             summary = preview.get("summary") or {}
-            self.stdout.write(
+            safe_write(
+                self.stdout,
                 f"Dry run — importable accounts: {summary.get('importable_accounts', summary.get('create', 0))} "
                 f"(create={summary.get('create', 0)}, update={summary.get('update', 0)}, "
-                f"skip={summary.get('skip', 0)}, error={summary.get('error', 0)})"
+                f"skip={summary.get('skip', 0)}, error={summary.get('error', 0)})",
             )
             return
 

@@ -145,7 +145,7 @@ class Command(BaseCommand):
 
         if shown == 0:
             self.stdout.write("  (no suppliers with non-zero open AP matching filter)")
-        self.stdout.write(self.style.SUCCESS("\nPASS — DB-only supplier AP validation OK."))
+        safe_write(self.stdout, "\nPASS — DB-only supplier AP validation OK.", self.style.SUCCESS)
 
     def handle(self, *args, **options) -> None:
         csv_dir = Path(options["csv_dir"]).expanduser()

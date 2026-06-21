@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.console_safe import safe_write
 from core.reference_balance_services import validate_projects_master_count
 
 
@@ -40,6 +41,6 @@ class Command(BaseCommand):
             self.stdout.write(f"  MISSING DB: {label}")
 
         if result["missing_db_count"]:
-            self.stdout.write(self.style.WARNING("FAIL — re-run import_projects_xlsx --list-only"))
+            safe_write(self.stdout, "FAIL — re-run import_projects_xlsx --list-only", self.style.WARNING)
         else:
-            self.stdout.write(self.style.SUCCESS("PASS — all Projects xlsx rows found in DB."))
+            safe_write(self.stdout, "PASS — all Projects xlsx rows found in DB.", self.style.SUCCESS)

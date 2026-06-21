@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.console_safe import safe_write
 from core.import_services.gl_reimport import import_suppliers_master, resolve_reimport_user, resolve_suppliers_path
 
 
@@ -89,9 +90,10 @@ class Command(BaseCommand):
                 preview_opts,
             )
             summary = preview.get("summary") or {}
-            self.stdout.write(
+            safe_write(
+                self.stdout,
                 f"Dry run — create={summary.get('create', 0)}, update={summary.get('update', 0)}, "
-                f"skip={summary.get('skip', 0)}, error={summary.get('error', 0)}"
+                f"skip={summary.get('skip', 0)}, error={summary.get('error', 0)}",
             )
             return
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.console_safe import safe_write
 from core.reference_balance_services import validate_coa_reference_balances
 
 
@@ -42,6 +43,10 @@ class Command(BaseCommand):
             self.stdout.write(f"  MISSING DB account code: {code}")
 
         if result["mismatch_count"] or result["missing_db_count"]:
-            self.stdout.write(self.style.WARNING("FAIL — run sync_reference_balances --coa-csv ... --confirm"))
+            safe_write(self.stdout, "FAIL — run sync_reference_balances --coa-csv ... --confirm", self.style.WARNING)
         else:
-            self.stdout.write(self.style.SUCCESS("PASS — COA starting balances match Account List.csv."))
+            safe_write(
+                self.stdout,
+                "PASS — COA starting balances match Account List.csv.",
+                self.style.SUCCESS,
+            )
