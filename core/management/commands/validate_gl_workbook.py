@@ -207,10 +207,11 @@ class Command(BaseCommand):
             master_failures, masters_info = _validate_masters(masters_dir)
             failures.extend(master_failures)
             if pre_import:
-                self.stdout.write(
+                safe_write(
+                    self.stdout,
                     f"Masters — projects: {masters_info.get('projects_db')}/{masters_info.get('projects_expected')} | "
                     f"suppliers: {masters_info.get('suppliers_db')}/{masters_info.get('suppliers_expected')} | "
-                    f"COA: {masters_info.get('coa_db')}"
+                    f"COA: {masters_info.get('coa_db')}",
                 )
 
         summary_rows = parse_summary_sheet(workbook_path)
@@ -371,6 +372,6 @@ class Command(BaseCommand):
             raise CommandError("GL workbook validation failed.")
 
         if pre_import:
-            self.stdout.write(self.style.SUCCESS("PASS — safe to import (pre-import validation OK)."))
+            safe_write(self.stdout, "PASS — safe to import (pre-import validation OK).", self.style.SUCCESS)
         else:
-            self.stdout.write(self.style.SUCCESS("PASS — GL workbook validation OK."))
+            safe_write(self.stdout, "PASS — GL workbook validation OK.", self.style.SUCCESS)

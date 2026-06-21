@@ -16,6 +16,9 @@ def main() -> None:
             "available on your PYTHONPATH environment variable? Did you "
             "forget to activate a virtual environment?"
         ) from exc
+    from core.console_safe import patch_django_management_output
+
+    patch_django_management_output()
     execute_from_command_line(sys.argv)
 
 

@@ -31,3 +31,21 @@ def safe_write(stdout, text: str = "", style=None) -> None:
         stdout.write(style(safe))
     else:
         stdout.write(safe)
+
+
+def patch_django_management_output() -> None:
+    """Ensure all management command stdout/stderr survives latin-1 VPS terminals."""
+    from django.core.management.base import OutputWrapper
+
+    if getattr(OutputWrapper, "_console_safe_patched", False):
+        return
+
+    original_write = OutputWrapper.write
+
+    def patched_write(self, msg: str = "", ending: str | None = None) -> None:
+        if msg:
+            msg = console_safe(str(msg))
+        original_write(self, msg, ending)
+
+    OutputWrapper.write = patched_write  # type: ignore[method-assign]
+    OutputWrapper._console_safe_patched = True  # type: ignore[attr-defined]

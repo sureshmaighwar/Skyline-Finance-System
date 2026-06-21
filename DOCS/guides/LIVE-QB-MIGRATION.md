@@ -117,7 +117,7 @@ If `~/gl-import.log` shows **13/13** GL files and backfill ran, **do not** re-im
 3. Validate:
 
    ```bash
-   DATA=/var/www/stayline/skyline-finance/DATA
+   DATA=/var/www/stayline/skyline-finance/QB-Data
    sudo -u stayline .venv/bin/python manage.py validate_gl_supplier_ap \
      --compare-db --egp-banner --unpaid-xls "$DATA/Unpaid Bills.xls" --csv-dir "$DATA"
    ```

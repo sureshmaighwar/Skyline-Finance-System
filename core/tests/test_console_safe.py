@@ -23,3 +23,19 @@ class ConsoleSafeTests(SimpleTestCase):
     def test_arabic_backslashreplace_on_latin1(self) -> None:
         safe = console_safe("محجوز", encoding="latin-1")
         safe.encode("latin-1")
+
+    def test_patch_django_output_wrapper(self) -> None:
+        from io import StringIO
+
+        from django.core.management.base import OutputWrapper
+
+        from core.console_safe import patch_django_management_output
+
+        patch_django_management_output()
+        buf = StringIO()
+        buf.encoding = "latin-1"
+        wrapper = OutputWrapper(buf)
+        wrapper.write("Masters — projects: 162/162")
+        output = buf.getvalue()
+        self.assertIn("-", output)
+        self.assertNotIn("\u2014", output)
