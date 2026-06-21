@@ -45,13 +45,18 @@ class BankRegisterEntryWriteSerializer(serializers.Serializer):
     entry_date = serializers.DateField()
     transaction_type_id = serializers.IntegerField()
     unit_room_id = serializers.IntegerField(required=False, allow_null=True)
-    unit_label = serializers.CharField(required=False, allow_blank=True, default="")
+    unit_label = serializers.CharField(required=False, allow_blank=True, allow_null=True, default="")
     memo = serializers.CharField(required=False, allow_blank=True, default="")
     category_id = serializers.IntegerField(required=False, allow_null=True)
     chart_account_id = serializers.IntegerField(required=False, allow_null=True)
     side = serializers.ChoiceField(choices=[c[0] for c in SIDE_CHOICES])
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
     product_service_id = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if attrs.get("unit_label") is None:
+            attrs["unit_label"] = ""
+        return attrs
 
 
 class BankTransactionTypeWriteSerializer(serializers.Serializer):

@@ -49,9 +49,10 @@ export function BillCategoryLineGrid({
       {lines.map((line, index) => (
         <tr key={index} className="border-b border-slate-100 align-top">
           <td className="px-2 py-2 pt-3">{index + 1}</td>
-          <td className="min-w-[220px] px-2 py-2">
+          <td className="min-w-[280px] px-2 py-2">
             <QbChartAccountSelect
               value={line.chart_account_id ? String(line.chart_account_id) : line.category_id ? String(line.category_id) : ""}
+              pickerContext="bill_line"
               onChange={(v) =>
                 onUpdateLine(index, {
                   chart_account_id: v ? Number(v) : null,

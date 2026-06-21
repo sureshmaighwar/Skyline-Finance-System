@@ -1,8 +1,12 @@
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
+import { buildChartAccountTreeOptions, type ChartAccountPickerContext } from "../../../lib/chartAccountTree";
 import { fetchBankAccount, fetchBankAccounts, formatBankMoney } from "../../../lib/bankAccounts";
-import { accountTypeLabel } from "../../../lib/bankAccountTypes";
+import {
+  CHART_SELECT_PANEL_MAX_HEIGHT_CLASS,
+  CHART_SELECT_PANEL_MIN_WIDTH,
+} from "../../../lib/chartSelectLayout";
 import { QbSearchableSelect, type QbSelectOption } from "../../expenses/qb/QbShell";
 
 type QbAccountSelectProps = {
@@ -10,6 +14,7 @@ type QbAccountSelectProps = {
   value: string;
   onChange: (value: string) => void;
   accountType?: string;
+  pickerContext?: ChartAccountPickerContext;
   currencyId?: string;
   showBalance?: boolean;
   disabled?: boolean;
@@ -22,6 +27,7 @@ export function QbAccountSelect({
   value,
   onChange,
   accountType,
+  pickerContext = "default",
   currencyId,
   showBalance = false,
   disabled,
@@ -50,13 +56,10 @@ export function QbAccountSelect({
     staleTime: 15_000,
   });
 
-  const options: QbSelectOption[] = (listQuery.data?.results ?? [])
-    .filter((a) => !currencyId || String(a.currency_id) === currencyId)
-    .map((a) => ({
-    value: String(a.id),
-    label: `${a.code} ${a.name}`.trim(),
-    subLabel: `${a.currency_code} · ${a.account_type_label || accountTypeLabel(a.account_type)}`,
-  }));
+  const filteredRows = (listQuery.data?.results ?? []).filter(
+    (a) => !currencyId || String(a.currency_id) === currencyId,
+  );
+  const options: QbSelectOption[] = buildChartAccountTreeOptions(filteredRows, pickerContext);
 
   const balance = balanceQuery.data;
 
@@ -73,9 +76,11 @@ export function QbAccountSelect({
         isError={listQuery.isError}
         emptyMessage="No accounts yet — use Add new"
         placeholder={placeholder ?? "Select account…"}
-        panelMinWidth={420}
+        panelMinWidth={CHART_SELECT_PANEL_MIN_WIDTH}
+        panelMaxHeightClass={CHART_SELECT_PANEL_MAX_HEIGHT_CLASS}
         onAddNew={() => navigate("/dashboard/accounting-team/bank-accounts/new")}
         addNewLabel="+ Add new"
+        treeMode
       />
       {showBalance && balance ? (
         <p className="mt-1 text-right text-xs tabular-nums text-slate-500">

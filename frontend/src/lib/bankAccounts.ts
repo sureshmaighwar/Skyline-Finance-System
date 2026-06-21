@@ -1,5 +1,8 @@
 import api from "../api";
+import axios from "axios";
 import { apiData } from "../envelope";
+import type { ExportFormat } from "../components/export/ExportMenuButton";
+import { getApiErrorMessage } from "./apiErrors";
 import { downloadBlob } from "./utils";
 
 export type BankAccountRow = {
@@ -181,14 +184,58 @@ export async function exportBankAccountsCsv(params: Record<string, string | unde
   downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `bank-accounts-${new Date().toISOString().slice(0, 10)}.csv`);
 }
 
-export async function exportRegisterCsv(accountId: number, params: Record<string, string | undefined>) {
+export async function exportRegister(accountId: number, format: ExportFormat, params: Record<string, string | undefined>) {
   const qs = new URLSearchParams();
+  qs.set("format", format);
   Object.entries(params).forEach(([k, v]) => {
     if (v) qs.set(k, v);
   });
-  const q = qs.toString();
-  const res = await api.get(`/api/bank-accounts/${accountId}/register/export.csv${q ? `?${q}` : ""}`, { responseType: "blob" });
-  downloadBlob(res.data as Blob, `register-${accountId}.csv`);
+  const ext = format === "xlsx" ? "xlsx" : format === "pdf" ? "pdf" : "csv";
+  try {
+    const res = await api.get(`/api/bank-accounts/${accountId}/register/export?${qs.toString()}`, {
+      responseType: "blob",
+      validateStatus: (status) => status < 500,
+    });
+    if (res.status >= 400) {
+      const data = res.data as Blob;
+      const text = await data.text();
+      try {
+        const parsed = JSON.parse(text) as { error?: string; message?: string };
+        throw new Error(parsed.error || parsed.message || "Export failed.");
+      } catch (err) {
+        if (err instanceof Error && err.message !== "Export failed.") throw err;
+        throw new Error(text || "Export failed.");
+      }
+    }
+    downloadBlob(res.data as Blob, `register-${accountId}.${ext}`);
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      const text = await err.response.data.text();
+      try {
+        const parsed = JSON.parse(text) as { error?: string; message?: string };
+        throw new Error(parsed.error || parsed.message || "Export failed.");
+      } catch (parseErr) {
+        if (parseErr instanceof Error && parseErr.message !== "Export failed.") throw parseErr;
+        throw new Error(text || "Export failed.");
+      }
+    }
+    const message = getApiErrorMessage(err, "Export failed.");
+    const code = (err as { code?: string })?.code;
+    if (
+      code === "ERR_NETWORK" ||
+      /blocked by client|network error|failed to fetch/i.test(message)
+    ) {
+      throw new Error(
+        "Download blocked by a browser extension. Disable ad blocker for localhost or allow this site.",
+      );
+    }
+    throw err instanceof Error ? err : new Error(message);
+  }
+}
+
+/** @deprecated Use exportRegister(accountId, "csv", params) */
+export async function exportRegisterCsv(accountId: number, params: Record<string, string | undefined>) {
+  await exportRegister(accountId, "csv", params);
 }
 
 export function formatBankMoney(value: string | number, currency = "EGP"): string {

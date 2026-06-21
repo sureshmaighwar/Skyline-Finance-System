@@ -134,25 +134,64 @@
 }
 
 @media print {
-  body * {
+  body.qb-printing-register * {
     visibility: hidden;
   }
 
-  .qb-print-register,
-  .qb-print-register *,
-  .qb-print-report,
-  .qb-print-report * {
+  body.qb-printing-register .qb-print-register,
+  body.qb-printing-register .qb-print-register * {
     visibility: visible;
   }
 
-  .qb-print-register {
+  body.qb-printing-register .qb-print-register {
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
+    background: #fff;
   }
 
-  .qb-print-report {
+  body.qb-printing-register .qb-register-print-header {
+    margin-bottom: 0.75rem;
+  }
+
+  body.qb-printing-register .qb-register-table,
+  body.qb-printing-register .qb-register-table th,
+  body.qb-printing-register .qb-register-table td {
+    font-size: 9px;
+    border-color: #cbd5e1;
+  }
+
+  body.qb-printing-register .qb-register-table .tabular-nums {
+    font-weight: 700;
+  }
+
+  body.qb-printing-register .qb-no-print {
+    display: none !important;
+  }
+
+  body.qb-printing-register .qb-print-only {
+    display: block !important;
+  }
+
+  body.qb-printing-register .qb-register-table td.max-w-\[200px\] {
+    max-width: none;
+    white-space: normal;
+    overflow: visible;
+  }
+
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  /* Other pages that call window.print() without register mode */
+  body:not(.qb-printing-register) .qb-print-report,
+  body:not(.qb-printing-register) .qb-print-report * {
+    visibility: visible;
+  }
+
+  body:not(.qb-printing-register) .qb-print-report {
     position: absolute;
     left: 0;
     top: 0;
@@ -160,21 +199,19 @@
     padding: 1rem;
   }
 
-  .qb-print-register .qb-register-table,
-  .qb-print-report table {
-    font-size: 10px;
-  }
-
-  .qb-no-print {
+  body:not(.qb-printing-register) .qb-no-print {
     display: none !important;
   }
 
-  .qb-print-register .qb-register-starting-balance {
-    margin-bottom: 0.5rem;
+  body:not(.qb-printing-register) * {
+    visibility: hidden;
   }
 
-  @page {
-    size: landscape;
-    margin: 12mm;
+  body:not(.qb-printing-register) .qb-print-report table {
+    font-size: 10px;
   }
+}
+
+.qb-print-only {
+  display: none;
 }

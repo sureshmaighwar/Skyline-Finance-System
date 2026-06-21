@@ -32,6 +32,7 @@ class HierarchyAccountLine:
     account_type_label: str
     account_code: str
     account_name: str
+    account_id: int
     value: Decimal
 
 
@@ -115,6 +116,7 @@ def build_hierarchy_rows(
                         "account_type": line.account_type_label,
                         "account_code": line.account_code,
                         "account_name": line.account_name,
+                        "account_id": line.account_id,
                         "row_key": f"detail:{section}:{line.account_code}",
                         value_key: str(line.value),
                     }

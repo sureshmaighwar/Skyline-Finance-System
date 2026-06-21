@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Columns3, Download, Printer, Upload } from "lucide-react";
+import { Columns3, Printer, Upload } from "lucide-react";
+
+import { ExportMenuButton, type ExportFormat } from "../export/ExportMenuButton";
 
 export type RegisterColumnId =
   | "ref_no"
@@ -76,8 +78,9 @@ type BankRegisterToolbarProps = {
   dateTo: string;
   onDateFromChange: (v: string) => void;
   onDateToChange: (v: string) => void;
-  onExport: () => void;
+  onExport: (format: ExportFormat) => void | Promise<void>;
   onPrint: () => void;
+  printing?: boolean;
   onColumnsChange: (visible: Set<RegisterColumnId>) => void;
   onImport?: () => void;
 };
@@ -91,6 +94,7 @@ export function BankRegisterToolbar({
   onDateToChange,
   onExport,
   onPrint,
+  printing = false,
   onColumnsChange,
   onImport,
 }: BankRegisterToolbarProps) {
@@ -160,14 +164,16 @@ export function BankRegisterToolbar({
           </div>
         ) : null}
       </div>
-      <button type="button" onClick={onPrint} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+      <button
+        type="button"
+        onClick={onPrint}
+        disabled={printing}
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-50"
+      >
         <Printer className="h-4 w-4" />
-        Print
+        {printing ? "Preparing…" : "Print"}
       </button>
-      <button type="button" onClick={onExport} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-        <Download className="h-4 w-4" />
-        Export
-      </button>
+      <ExportMenuButton onExport={onExport} />
       {onImport ? (
         <button
           type="button"

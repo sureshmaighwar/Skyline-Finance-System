@@ -38,10 +38,8 @@ class ExpenseCreateUpdateSerializer(serializers.Serializer):
     lines = ExpenseLineWriteSerializer(many=True)
 
     def validate(self, attrs):
-        if not attrs.get("payee_room_id") and not attrs.get("supplier_id"):
-            raise serializers.ValidationError({"payee_room_id": "Payee or supplier is required."})
         lines = attrs.get("lines") or []
-        if not lines or not any(ln.get("category_id") for ln in lines):
+        if not lines or not any(ln.get("chart_account_id") or ln.get("category_id") for ln in lines):
             raise serializers.ValidationError({"lines": "At least one category line is required."})
         if not any((ln.get("amount") or 0) > 0 for ln in lines):
             raise serializers.ValidationError({"lines": "At least one line must have an amount greater than zero."})

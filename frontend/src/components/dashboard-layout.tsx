@@ -185,7 +185,7 @@ export function DashboardLayout({
   return (
     <div className="min-h-screen overflow-x-hidden bg-slate-100">
       <div className="flex min-h-screen w-full overflow-x-hidden">
-        <aside className="hidden w-64 shrink-0 xl:w-72 lg:block">{sidebar}</aside>
+        <aside className="qb-no-print hidden w-64 shrink-0 xl:w-72 lg:block">{sidebar}</aside>
 
         <AnimatePresence>
           {sidebarOpen ? (
@@ -211,7 +211,7 @@ export function DashboardLayout({
         </AnimatePresence>
 
         <main className="min-w-0 flex-1 overflow-x-hidden">
-          <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+          <header className="qb-no-print sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
             <div
               className={cn(
                 "mx-auto flex w-full flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8",

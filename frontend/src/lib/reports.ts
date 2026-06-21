@@ -1,4 +1,5 @@
 import api from "../api";
+import axios from "axios";
 import { apiData } from "../envelope";
 import { getApiErrorMessage } from "./apiErrors";
 import { buildExportFilename } from "./reportDatePresets";
@@ -55,6 +56,44 @@ export type NumberFormatOptions = {
   negative_red?: boolean;
 };
 
+/** Money column ids shared by report tables and backend number_format. */
+export const REPORT_MONEY_COLUMN_IDS = new Set([
+  "balance",
+  "amount",
+  "debit",
+  "credit",
+  "open_balance",
+  "income",
+  "costs",
+  "profit",
+  "profit_margin_pct",
+  "starting_balance",
+  "register_delta",
+  "total_balance",
+  "current",
+  "1_30",
+  "31_60",
+  "61_90",
+  "91_and_over",
+]);
+
+/** Account identity columns that link to register when account_id is present. */
+export const REPORT_ACCOUNT_LINK_COLUMN_IDS = new Set([
+  "account_code",
+  "account_name",
+  "code",
+  "name",
+  "label",
+]);
+
+export function isReportMoneyColumn(columnId: string): boolean {
+  return REPORT_MONEY_COLUMN_IDS.has(columnId);
+}
+
+export function isReportAccountLinkColumn(columnId: string): boolean {
+  return REPORT_ACCOUNT_LINK_COLUMN_IDS.has(columnId);
+}
+
 export type ReportRunParams = {
   report_id: string;
   preset?: ReportDatePreset;
@@ -79,6 +118,7 @@ export type ReportResultRow = Record<string, string | number | null> & {
   label?: string;
   section?: string;
   account_type?: string;
+  account_id?: number | null;
 };
 
 export type ReportResult = {
@@ -120,6 +160,27 @@ function parseContentDispositionFilename(header: string | undefined): string | n
   return decodeURIComponent(match[1].replace(/"/g, "").trim());
 }
 
+async function parseBlobExportError(data: unknown, fallback: string): Promise<string> {
+  if (data instanceof Blob) {
+    const text = await data.text();
+    try {
+      const parsed = JSON.parse(text) as { error?: string; message?: string };
+      return parsed.error || parsed.message || text || fallback;
+    } catch {
+      return text || fallback;
+    }
+  }
+  if (typeof data === "string" && data) {
+    try {
+      const parsed = JSON.parse(data) as { error?: string; message?: string };
+      return parsed.error || parsed.message || data;
+    } catch {
+      return data;
+    }
+  }
+  return fallback;
+}
+
 export async function fetchReportCatalog() {
   return apiData<{ company_name: string; reports: ReportCatalogItem[]; presets: ReportDatePreset[] }>(
     await api.get("/api/financial-reports/catalog/"),
@@ -140,17 +201,13 @@ export async function exportReport(
     const res = await api.post(
       "/api/financial-reports/run/",
       { ...body, format, export_all: true },
-      { responseType: "blob" },
+      {
+        responseType: "blob",
+        validateStatus: (status) => status < 500,
+      },
     );
     if (res.status >= 400) {
-      const text = await (res.data as Blob).text();
-      try {
-        const parsed = JSON.parse(text) as { error?: string; message?: string };
-        throw new Error(parsed.error || parsed.message || "Export failed.");
-      } catch (err) {
-        if (err instanceof Error && err.message !== "Export failed.") throw err;
-        throw new Error(text || "Export failed.");
-      }
+      throw new Error(await parseBlobExportError(res.data, "Export failed."));
     }
     const serverName = parseContentDispositionFilename(res.headers["content-disposition"] as string | undefined);
     const fromDate = body.from_date ?? undefined;
@@ -158,6 +215,9 @@ export async function exportReport(
     const fallback = buildExportFilename(companyName, body.report_id, fromDate, toDate, format);
     downloadBlob(res.data as Blob, serverName || fallback);
   } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      throw new Error(await parseBlobExportError(err.response.data, "Export failed."));
+    }
     const message = getApiErrorMessage(err, "Export failed.");
     const code = (err as { code?: string })?.code;
     if (

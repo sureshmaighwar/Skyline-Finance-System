@@ -112,7 +112,7 @@ export function BankRegisterEntryDrawer({
         entry_date: entryDate,
         transaction_type_id: Number(transactionTypeId),
         unit_room_id: unitParsed.unit_room_id ?? null,
-        unit_label: unitParsed.unit_label ?? null,
+        unit_label: unitParsed.unit_label ?? "",
         memo,
         chart_account_id: chartAccountId ? Number(chartAccountId) : null,
         side,
@@ -299,7 +299,7 @@ export function BankRegisterEntryDrawer({
             <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Memo</label>
             <textarea value={memo} onChange={(e) => setMemo(e.target.value)} dir="auto" rows={3} className="w-full rounded-lg border px-3 py-2" />
           </div>
-          <QbChartAccountSelect label="Category" value={chartAccountId} onChange={setChartAccountId} />
+          <QbChartAccountSelect label="Category" value={chartAccountId} onChange={setChartAccountId} pickerContext="register_line" />
           <div className="flex gap-2">
             {(["debit", "credit"] as const).map((s) => (
               <button

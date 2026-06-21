@@ -17,6 +17,7 @@ from core.financial_reports.export import (
     build_report_pdf_bytes,
     build_report_xlsx_bytes,
     filter_rows_by_collapsed_keys,
+    prepare_report_for_export,
 )
 from core.financial_reports.hierarchy import HierarchyAccountLine, build_hierarchy_rows
 from core.financial_reports.schemas import BaseReportParams, ReportDatePreset, validate_sort
@@ -70,6 +71,7 @@ class HierarchyBuilderTests(SimpleTestCase):
                 account_type_label="Cash and cash equivalents",
                 account_code="1000",
                 account_name="Cash",
+                account_id=1,
                 value=Decimal("100.00"),
             ),
             HierarchyAccountLine(
@@ -78,6 +80,7 @@ class HierarchyBuilderTests(SimpleTestCase):
                 account_type_label="Accounts payable (A/P)",
                 account_code="2000",
                 account_name="AP",
+                account_id=2,
                 value=Decimal("40.00"),
             ),
         ]
@@ -93,6 +96,8 @@ class HierarchyBuilderTests(SimpleTestCase):
         self.assertIn("detail", row_types)
         self.assertIn("section_total", row_types)
         self.assertIn("grand_total", row_types)
+        detail = next(row for row in rows if row["row_type"] == "detail")
+        self.assertEqual(detail["account_id"], 1)
         self.assertEqual(totals["ASSET"], Decimal("100.00"))
         self.assertEqual(totals["LIABILITY"], Decimal("40.00"))
 
@@ -212,6 +217,90 @@ class FinancialReportExportTests(SimpleTestCase):
         labels = [row["label"] for row in filtered]
         self.assertEqual(labels, ["Assets", "Total Assets"])
 
+    def test_prepare_report_for_export_applies_default_number_format(self) -> None:
+        report = {
+            "meta": {"title": "Trial Balance", "company_name": "Test Co"},
+            "columns": [
+                {"id": "account_name", "label": "Account"},
+                {"id": "debit", "label": "Debit", "align": "right"},
+            ],
+            "rows": [{"account_name": "Cash", "debit": "7502785.56", "account_id": 1}],
+            "totals": {"total_debit": "7502785.56"},
+        }
+        prepared = prepare_report_for_export(report)
+        self.assertEqual(prepared["rows"][0]["debit"], "7,502,785.56")
+        self.assertEqual(prepared["totals"]["total_debit"], "7,502,785.56")
+
+    def test_prepare_report_after_runner_format_succeeds(self) -> None:
+        """Simulate runner formatting then export prepare (double-format path)."""
+        from core.financial_reports.number_format import apply_number_format_to_rows, apply_number_format_to_totals
+
+        columns = [
+            {"id": "description", "label": "Description"},
+            {"id": "debit", "label": "Debit", "align": "right"},
+            {"id": "credit", "label": "Credit", "align": "right"},
+        ]
+        raw_rows = [{"description": "تمويل", "debit": "108374.00", "credit": ""}]
+        totals_raw = {"total_debit": "108374.00", "total_credit": "0.00"}
+        runner_report = {
+            "meta": {
+                "company_name": "SkyLine Tours",
+                "title": "General Ledger",
+                "report_id": "general_ledger",
+                "from_date": "2026-06-01",
+                "to_date": "2026-06-21",
+                "render_mode": "table",
+            },
+            "columns": columns,
+            "rows": apply_number_format_to_rows(raw_rows, columns, {}),
+            "totals": apply_number_format_to_totals(totals_raw, {}),
+        }
+        prepared = prepare_report_for_export(runner_report)
+        self.assertEqual(prepared["rows"][0]["debit"], "108,374.00")
+        self.assertEqual(prepared["rows"][0]["description"], "تمويل")
+        csv_text = build_report_csv_text(prepared)
+        self.assertIn("تمويل", csv_text)
+        pdf_bytes = build_report_pdf_bytes(prepared)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        xlsx_bytes = build_report_xlsx_bytes(prepared)
+        self.assertGreater(len(xlsx_bytes), 100)
+
+    def test_tabular_gl_pdf_non_empty(self) -> None:
+        report = {
+            "meta": {
+                "company_name": "SkyLine Tours",
+                "title": "General Ledger",
+                "from_date": "2026-01-01",
+                "to_date": "2026-06-20",
+                "render_mode": "table",
+            },
+            "columns": [
+                {"id": "entry_date", "label": "Date"},
+                {"id": "account_code", "label": "Account"},
+                {"id": "description", "label": "Description"},
+                {"id": "memo", "label": "Memo"},
+                {"id": "debit", "label": "Debit", "align": "right"},
+                {"id": "credit", "label": "Credit", "align": "right"},
+                {"id": "balance", "label": "Balance", "align": "right"},
+            ],
+            "rows": [
+                {
+                    "entry_date": "2026-06-01",
+                    "account_code": "11101",
+                    "description": "Payment",
+                    "memo": "تمويل",
+                    "debit": "1,234.56",
+                    "credit": "",
+                    "balance": "1,234.56",
+                    "account_id": 1,
+                }
+            ],
+            "totals": {"total_debit": "1,234.56", "total_credit": "0.00"},
+        }
+        pdf_bytes = build_report_pdf_bytes(report)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        self.assertGreater(len(pdf_bytes), 200)
+
     def test_hierarchy_pdf_bytes_non_empty(self) -> None:
         report = {
             "meta": {
@@ -321,6 +410,12 @@ class FinancialReportRegistryTests(SimpleTestCase):
 
 
 class NumberFormatTests(SimpleTestCase):
+    def test_format_decimal_parses_comma_grouped_input(self) -> None:
+        from core.financial_reports.number_format import format_decimal
+
+        self.assertEqual(format_decimal("1,234.56", {}), "1,234.56")
+        self.assertEqual(format_decimal("(1,234.56)", {"negative_parentheses": True}), "(1,234.56)")
+
     def test_divide_by_1000(self) -> None:
         from core.financial_reports.number_format import format_decimal
 

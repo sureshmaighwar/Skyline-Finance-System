@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ViewSet
 
 from core import bank_services
+from core.export_services import csv_response, pdf_response, xlsx_response
 from core.bank_serializers import (
     BankAccountWriteSerializer,
     BankProductServiceWriteSerializer,
@@ -21,6 +22,16 @@ from core.models import BankAccount, BankProductService, BankRegisterEntry, Bank
 from core.permissions import IsAccountingTeamOrAbove
 from core.throttles import ExportThrottle, FinancialWritesThrottle
 from core.utils import fail, ok
+
+REGISTER_EXPORT_ALL_LIMIT = 500_000
+
+
+def _register_page_limit(request: Request) -> tuple[int, int, bool]:
+    export_all = str(request.query_params.get("export_all") or "").lower() in {"1", "true", "yes"}
+    if export_all:
+        return 1, REGISTER_EXPORT_ALL_LIMIT, True
+    page, limit = _page_limit(request)
+    return page, limit, False
 
 
 def _parse_bank_filters(request: Request) -> dict:
@@ -123,12 +134,13 @@ class BankAccountRegisterView(APIView):
             account = BankAccount.objects.get(pk=account_id)
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
-        page, limit = _page_limit(request)
+        page, limit, export_all = _register_page_limit(request)
         data = bank_services.build_account_register(
             account,
             filters=_parse_register_filters(request),
             page=page,
             limit=limit,
+            paginate=not export_all,
         )
         return ok(data)
 
@@ -189,9 +201,58 @@ class BankAccountRegisterExportCsvView(APIView):
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
         csv_text = bank_services.export_register_csv(account, _parse_register_filters(request))
-        response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="register-{account.code}.csv"'
-        return response
+        return csv_response(csv_text, filename=f"register-{account.code}.csv")
+
+
+class BankAccountRegisterExportXlsxView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request, account_id: int) -> HttpResponse:
+        try:
+            account = BankAccount.objects.get(pk=account_id)
+        except BankAccount.DoesNotExist:
+            return fail("not_found", "Bank account not found.", status=404)
+        xlsx_bytes = bank_services.export_register_xlsx(account, _parse_register_filters(request))
+        return xlsx_response(xlsx_bytes, filename=f"register-{account.code}.xlsx")
+
+
+class BankAccountRegisterExportPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request, account_id: int) -> HttpResponse:
+        try:
+            account = BankAccount.objects.get(pk=account_id)
+        except BankAccount.DoesNotExist:
+            return fail("not_found", "Bank account not found.", status=404)
+        pdf_bytes = bank_services.export_register_pdf(account, _parse_register_filters(request))
+        return pdf_response(pdf_bytes, filename=f"register-{account.code}.pdf")
+
+
+class BankAccountRegisterExportView(APIView):
+    """Ad-blocker-safe register export: ?format=csv|xlsx|pdf (avoids .pdf in URL path)."""
+
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request, account_id: int) -> HttpResponse:
+        export_format = (request.query_params.get("format") or "csv").lower()
+        if export_format not in ("csv", "xlsx", "pdf"):
+            return fail("validation_error", "format must be csv, xlsx, or pdf.", status=400)
+        try:
+            account = BankAccount.objects.get(pk=account_id)
+        except BankAccount.DoesNotExist:
+            return fail("not_found", "Bank account not found.", status=404)
+        filters = _parse_register_filters(request)
+        if export_format == "xlsx":
+            xlsx_bytes = bank_services.export_register_xlsx(account, filters)
+            return xlsx_response(xlsx_bytes, filename=f"register-{account.code}.xlsx")
+        if export_format == "pdf":
+            pdf_bytes = bank_services.export_register_pdf(account, filters)
+            return pdf_response(pdf_bytes, filename=f"register-{account.code}.pdf")
+        csv_text = bank_services.export_register_csv(account, filters)
+        return csv_response(csv_text, filename=f"register-{account.code}.csv")
 
 
 class BankAccountExportCsvView(APIView):
@@ -200,9 +261,7 @@ class BankAccountExportCsvView(APIView):
 
     def get(self, request: Request) -> HttpResponse:
         csv_text = bank_services.export_bank_accounts_csv(_parse_bank_filters(request))
-        response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = 'attachment; filename="bank-accounts.csv"'
-        return response
+        return csv_response(csv_text, filename="bank-accounts.csv")
 
 
 class BankTransactionTypeViewSet(ViewSet, _MasterFilterMixin):

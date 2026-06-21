@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import api from "../api";
 import { apiData } from "../envelope";
 import { fetchBankAccounts } from "../lib/bankAccounts";
+import { buildChartAccountTreeOptions } from "../lib/chartAccountTree";
 import { ExportMenuButton } from "../components/export/ExportMenuButton";
 import {
   EXPENSE_COLUMNS,
@@ -127,11 +128,7 @@ export default function ExpensesPage() {
   });
 
   const categoryOptions = useMemo(
-    () =>
-      (categoriesQuery.data ?? []).map((c) => ({
-        value: String(c.id),
-        label: `${c.code} ${c.name}`,
-      })),
+    () => buildChartAccountTreeOptions(categoriesQuery.data ?? [], "filter_expense"),
     [categoriesQuery.data],
   );
 
@@ -259,6 +256,7 @@ export default function ExpensesPage() {
               value={row.category_id ? String(row.category_id) : ""}
               placeholder={row.category_summary || "Choose category"}
               options={categoryOptions}
+              treeMode
               onChange={(v) =>
                 categoryPatchMutation.mutate({ id: row.id, category_id: v ? Number(v) : null })
               }
@@ -516,12 +514,14 @@ export default function ExpensesPage() {
             label="Category"
             value={advanced.category_id}
             options={categoryOptions}
+            treeMode
             onChange={(v) => setAdvanced((a) => ({ ...a, category_id: v }))}
           />
           <QbSearchableSelect
             label="Payment account"
             value={advanced.payment_account_id}
             options={accountOptions}
+            treeMode
             onChange={(v) => setAdvanced((a) => ({ ...a, payment_account_id: v }))}
           />
           <div>

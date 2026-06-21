@@ -24,13 +24,13 @@ export function rentalUnitLabelFromValue(value: string): string | null {
   return value.slice(RENTAL_UNIT_PREFIX.length);
 }
 
-export function parseUnitSelection(value: string): { unit_room_id?: number | null; unit_label?: string | null } {
-  if (!value) return { unit_room_id: null, unit_label: null };
+export function parseUnitSelection(value: string): { unit_room_id?: number | null; unit_label?: string } {
+  if (!value) return { unit_room_id: null, unit_label: "" };
   if (isRentalUnitValue(value)) {
-    return { unit_room_id: null, unit_label: rentalUnitLabelFromValue(value) };
+    return { unit_room_id: null, unit_label: rentalUnitLabelFromValue(value) ?? "" };
   }
   const id = Number(value);
-  return Number.isFinite(id) ? { unit_room_id: id, unit_label: null } : { unit_room_id: null, unit_label: null };
+  return Number.isFinite(id) ? { unit_room_id: id, unit_label: "" } : { unit_room_id: null, unit_label: "" };
 }
 
 export const ROOM_LIST_CAP = 40;

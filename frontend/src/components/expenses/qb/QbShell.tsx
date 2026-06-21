@@ -2,6 +2,11 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Copy, Filter, Plus, Settings, Trash2, X } from "lucide-react";
 import { cn, formatCurrency } from "../../../lib/utils";
 import { cnQb, stripAmountCommas } from "../../../lib/expenses";
+import {
+  CHART_SELECT_PANEL_MAX_HEIGHT_CLASS,
+  DEFAULT_SELECT_PANEL_MAX_HEIGHT_CLASS,
+  DEFAULT_SELECT_PANEL_MIN_WIDTH,
+} from "../../../lib/chartSelectLayout";
 import { QbDropdownPortal } from "./QbDropdownPortal";
 import { QbOverlayProvider, useQbOverlayControl } from "./QbOverlayProvider";
 import { useCloseOnOutsideClick } from "./useCloseOnOutsideClick";
@@ -117,7 +122,13 @@ export function QbSplitButton({
   );
 }
 
-export type QbSelectOption = { value: string; label: string; subLabel?: string };
+export type QbSelectOption = {
+  value: string;
+  label: string;
+  subLabel?: string;
+  kind?: "group" | "account";
+  indentLevel?: number;
+};
 
 export function QbSearchableSelect({
   label,
@@ -133,7 +144,10 @@ export function QbSearchableSelect({
   isError,
   emptyMessage,
   onSearchChange,
-  panelMinWidth = 360,
+  panelMinWidth = DEFAULT_SELECT_PANEL_MIN_WIDTH,
+  searchHint,
+  treeMode = false,
+  panelMaxHeightClass,
 }: {
   label?: string;
   placeholder?: string;
@@ -149,6 +163,9 @@ export function QbSearchableSelect({
   emptyMessage?: string;
   onSearchChange?: (query: string) => void;
   panelMinWidth?: number;
+  searchHint?: string;
+  treeMode?: boolean;
+  panelMaxHeightClass?: string;
 }) {
   const { open, setOpen } = useQbOverlayControl();
   const [search, setSearch] = useState("");
@@ -165,18 +182,46 @@ export function QbSearchableSelect({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const pool = q
-      ? options.filter(
-          (o) => o.label.toLowerCase().includes(q) || (o.subLabel && o.subLabel.toLowerCase().includes(q)),
-        )
-      : options.slice(0, 50);
-    return pool;
-  }, [options, search]);
+    if (!q) {
+      if (treeMode) return options;
+      return options.slice(0, 50);
+    }
+    const matchingValues = new Set(
+      options
+        .filter((o) => o.kind !== "group" && (o.label.toLowerCase().includes(q) || (o.subLabel && o.subLabel.toLowerCase().includes(q))))
+        .map((o) => o.value),
+    );
+    if (!treeMode || matchingValues.size === 0) {
+      return options.filter(
+        (o) => o.kind === "group" || o.label.toLowerCase().includes(q) || (o.subLabel && o.subLabel.toLowerCase().includes(q)),
+      );
+    }
+    const included = new Set<string>();
+    for (let i = 0; i < options.length; i += 1) {
+      const opt = options[i];
+      if (opt.kind !== "group" && matchingValues.has(opt.value)) {
+        included.add(opt.value);
+        let indent = opt.indentLevel ?? 0;
+        for (let j = i - 1; j >= 0 && indent > 0; j -= 1) {
+          const prev = options[j];
+          if (prev.kind === "group" && (prev.indentLevel ?? 0) < indent) {
+            included.add(prev.value);
+            indent = prev.indentLevel ?? 0;
+          }
+        }
+      }
+    }
+    return options.filter((o) => o.kind === "group" && included.has(o.value) || matchingValues.has(o.value));
+  }, [options, search, treeMode]);
 
+  const selectableCount = options.filter((o) => o.kind !== "group").length;
   const triggerTitle = selected
     ? [selected.label, selected.subLabel].filter(Boolean).join(" · ")
     : placeholder || "Select…";
-  const showTypeToSearchHint = !search.trim() && options.length > 50;
+  const showTypeToSearchHint = !search.trim() && selectableCount > 50;
+  const hintText = searchHint ?? (treeMode ? `Type to search… (${selectableCount} accounts)` : `Type to search… (${selectableCount} accounts)`);
+  const resolvedPanelMaxHeight =
+    panelMaxHeightClass ?? (treeMode ? CHART_SELECT_PANEL_MAX_HEIGHT_CLASS : DEFAULT_SELECT_PANEL_MAX_HEIGHT_CLASS);
 
   return (
     <div className="relative min-w-0">
@@ -194,7 +239,7 @@ export function QbSearchableSelect({
         )}
         title={triggerTitle}
       >
-        <span className={cn("truncate", !selected && "text-slate-400")}>
+        <span className={cn("truncate", !selected && "text-slate-400")} dir="auto">
           {isLoading
             ? "Loading…"
             : selected
@@ -203,7 +248,7 @@ export function QbSearchableSelect({
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
       </button>
-      <QbDropdownPortal open={open} triggerRef={triggerRef} minWidth={panelMinWidth} className="max-h-64 overflow-auto">
+      <QbDropdownPortal open={open} triggerRef={triggerRef} minWidth={panelMinWidth} className={`${resolvedPanelMaxHeight} overflow-auto`}>
         <div ref={panelRef}>
           <div className="border-b border-slate-100 p-2">
             <input
@@ -224,7 +269,7 @@ export function QbSearchableSelect({
             </button>
           ) : null}
           {showTypeToSearchHint ? (
-            <p className="border-b border-slate-100 px-3 py-1.5 text-xs text-slate-500">Type to search… ({options.length} accounts)</p>
+            <p className="border-b border-slate-100 px-3 py-1.5 text-xs text-slate-500">{hintText}</p>
           ) : null}
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-slate-400">Loading options…</p>
@@ -234,21 +279,48 @@ export function QbSearchableSelect({
             <p className="px-3 py-2 text-sm text-slate-400">{emptyMessage ?? "No matches"}</p>
           ) : null}
           {!isLoading && !isError
-            ? filtered.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className="flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm hover:bg-slate-50"
-                  onClick={() => {
-                    onChange(opt.value);
-                    setOpen(false);
-                    setSearch("");
-                  }}
-                >
-                  <span className="font-semibold text-slate-900">{opt.label}</span>
-                  {opt.subLabel ? <span className="text-xs text-slate-500">{opt.subLabel}</span> : null}
-                </button>
-              ))
+            ? filtered.map((opt) =>
+                opt.kind === "group" ? (
+                  <div
+                    key={opt.value}
+                    className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500"
+                    style={{ paddingLeft: `${(opt.indentLevel ?? 0) * 0.75 + 0.75}rem` }}
+                    dir="auto"
+                  >
+                    {opt.label}
+                  </div>
+                ) : (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={cnQb(
+                      "flex w-full py-2 text-left text-sm hover:bg-slate-50",
+                      treeMode ? "items-center justify-between gap-3" : "flex-col gap-0.5",
+                    )}
+                    style={{ paddingLeft: `${(opt.indentLevel ?? 0) * 0.75 + 0.75}rem`, paddingRight: "0.75rem" }}
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                      setSearch("");
+                    }}
+                  >
+                    <span className="min-w-0 flex-1 truncate font-semibold text-slate-900" dir="auto">
+                      {opt.label}
+                    </span>
+                    {opt.subLabel ? (
+                      <span
+                        className={cnQb(
+                          "text-xs text-slate-500",
+                          treeMode ? "max-w-[50%] shrink-0 truncate text-right" : "",
+                        )}
+                        dir="auto"
+                      >
+                        {opt.subLabel}
+                      </span>
+                    ) : null}
+                  </button>
+                ),
+              )
             : null}
         </div>
       </QbDropdownPortal>

@@ -72,7 +72,7 @@ export function BankRegisterTable({
   const col = (id: RegisterColumnId) => visibleColumns.has(id);
 
   return (
-    <div className="qb-print-register">
+    <div className="qb-register-table-wrap">
       {error ? (
         <p className="mx-4 mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>
       ) : null}
@@ -80,7 +80,7 @@ export function BankRegisterTable({
         <table className="qb-register-table min-w-[1400px] w-full text-left text-sm">
           <thead className="text-[11px] uppercase tracking-wide text-slate-700">
             <tr>
-              <th className="w-10 px-3 py-2">
+              <th className="qb-no-print w-10 px-3 py-2">
                 <input
                   type="checkbox"
                   checked={allDeletableSelected}
@@ -139,7 +139,7 @@ export function BankRegisterTable({
                 const linkedPath = row.linked_doc_path || row.source_edit_path;
                 return (
                   <tr key={String(row.id)} className="border-t border-slate-200">
-                    <td className="px-3 py-2">
+                    <td className="qb-no-print px-3 py-2">
                       {canDelete && rowId != null ? (
                         <input
                           type="checkbox"

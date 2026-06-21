@@ -1426,77 +1426,132 @@ def delete_register_entry(account: BankAccount, entry_id: int, user=None) -> Non
 
 
 def export_bank_accounts_csv(filters: dict) -> str:
+    from core.export_services import build_csv_text
+
     data = list_bank_accounts(filters={**filters, "include_balance": "true"}, page=1, limit=10000)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(
+    headers = [
+        "Code",
+        "Name",
+        "Account Type",
+        "Currency",
+        "Starting Balance",
+        "QB Balance",
+        "Active",
+        "Description",
+    ]
+    rows = [
         [
-            "Code",
-            "Name",
-            "Account Type",
-            "Currency",
-            "Starting Balance",
-            "QB Balance",
-            "Active",
-            "Description",
+            row.get("code"),
+            row.get("name"),
+            row.get("account_type_label"),
+            row.get("currency_code"),
+            row.get("starting_balance"),
+            row.get("quickbooks_balance"),
+            "Yes" if row.get("is_active") else "No",
+            row.get("description"),
         ]
-    )
-    for row in data["results"]:
-        writer.writerow(
-            [
-                row.get("code"),
-                row.get("name"),
-                row.get("account_type_label"),
-                row.get("currency_code"),
-                row.get("starting_balance"),
-                row.get("quickbooks_balance"),
-                "Yes" if row.get("is_active") else "No",
-                row.get("description"),
-            ]
-        )
-    return output.getvalue()
+        for row in data["results"]
+    ]
+    return build_csv_text(headers, rows)
+
+
+REGISTER_EXPORT_HEADERS = [
+    "Date",
+    "Transaction Type",
+    "Recorded At",
+    "Name",
+    "Memo",
+    "Category",
+    "Product/Service",
+    "Debit",
+    "Credit",
+    "Amount",
+    "Balance",
+    "Source",
+]
+
+
+def build_register_export_tables(account: BankAccount, filters: dict) -> tuple[list[str], list[list], dict]:
+    """Build tabular register export headers, body rows, and metadata."""
+    data = build_account_register(account, filters=filters, page=1, limit=1, paginate=False)
+    rows: list[list] = [
+        [
+            row.get("entry_date"),
+            row.get("transaction_type"),
+            row.get("recorded_at"),
+            row.get("name"),
+            row.get("memo"),
+            row.get("category_label"),
+            row.get("product_service_label"),
+            row.get("debit"),
+            row.get("credit"),
+            row.get("amount"),
+            row.get("balance"),
+            row.get("source"),
+        ]
+        for row in data["results"]
+    ]
+    meta = {
+        "account_code": account.code,
+        "account_name": account.name,
+        "starting_balance": data["starting_balance"],
+        "ending_balance": data["ending_balance"],
+        "date_from": filters.get("date_from") or "",
+        "date_to": filters.get("date_to") or "",
+    }
+    return REGISTER_EXPORT_HEADERS, rows, meta
 
 
 def export_register_csv(account: BankAccount, filters: dict) -> str:
-    data = build_account_register(account, filters=filters, page=1, limit=1, paginate=False)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(["Starting Balance", data["starting_balance"]])
-    writer.writerow(
-        [
-            "Date",
-            "Transaction Type",
-            "Recorded At",
-            "Name",
-            "Memo",
-            "Category",
-            "Product/Service",
-            "Debit",
-            "Credit",
-            "Amount",
-            "Balance",
-            "Source",
-        ]
+    from core.export_services import build_csv_text
+
+    headers, rows, meta = build_register_export_tables(account, filters)
+    preamble = [
+        ["Account", f"{meta['account_code']} {meta['account_name']}"],
+        ["Starting Balance", meta["starting_balance"]],
+    ]
+    if meta["date_from"] or meta["date_to"]:
+        preamble.append(["Period", f"{meta['date_from']} — {meta['date_to']}"])
+    body = preamble + [headers] + rows + [["Ending Balance", meta["ending_balance"]]]
+    return build_csv_text([], body)
+
+
+def export_register_xlsx(account: BankAccount, filters: dict) -> bytes:
+    from core.export_services import build_xlsx_bytes
+
+    headers, rows, meta = build_register_export_tables(account, filters)
+    sheet_rows: list[list] = [
+        ["Account", f"{meta['account_code']} {meta['account_name']}"],
+        ["Starting Balance", meta["starting_balance"]],
+    ]
+    if meta["date_from"] or meta["date_to"]:
+        sheet_rows.append(["Period", f"{meta['date_from']} — {meta['date_to']}"])
+    sheet_rows.append([])
+    sheet_rows.append(headers)
+    sheet_rows.extend(rows)
+    sheet_rows.append(["Ending Balance", meta["ending_balance"]])
+    return build_xlsx_bytes([], sheet_rows)
+
+
+def export_register_pdf(account: BankAccount, filters: dict) -> bytes:
+    from django.conf import settings
+
+    from core.report_pdf_builder import build_register_pdf_bytes
+
+    headers, rows, meta = build_register_export_tables(account, filters)
+    period = ""
+    if meta["date_from"] or meta["date_to"]:
+        period = f"{meta['date_from']} — {meta['date_to']}"
+    return build_register_pdf_bytes(
+        account_code=str(meta["account_code"]),
+        account_name=str(meta["account_name"]),
+        period=period,
+        starting_balance=str(meta["starting_balance"]),
+        ending_balance=str(meta["ending_balance"]),
+        headers=headers,
+        rows=rows,
+        company=getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
     )
-    for row in data["results"]:
-        writer.writerow(
-            [
-                row.get("entry_date"),
-                row.get("transaction_type"),
-                row.get("recorded_at"),
-                row.get("name"),
-                row.get("memo"),
-                row.get("category_label"),
-                row.get("product_service_label"),
-                row.get("debit"),
-                row.get("credit"),
-                row.get("amount"),
-                row.get("balance"),
-                row.get("source"),
-            ]
-        )
-    writer.writerow(["Ending Balance", data["ending_balance"]])
-    return output.getvalue()
 
 
 def seed_bank_defaults() -> None:

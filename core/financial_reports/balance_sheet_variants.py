@@ -52,6 +52,7 @@ def _base_balances(params: BaseReportParams) -> tuple[list[dict[str, Any]], dict
                 "account_type": _account_type_label(account.account_type),
                 "account_code": account.code,
                 "account_name": account.name,
+                "account_id": account.id,
                 "balance": str(balance),
             }
         )

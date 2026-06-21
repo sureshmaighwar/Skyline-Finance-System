@@ -55,7 +55,7 @@ export default function ExpenseFormPage() {
   const [lines, setLines] = useState<ExpenseLine[]>([emptyLine()]);
   const [attachments, setAttachments] = useState<ExpenseDetail["attachments"]>([]);
   const [roomSearch, setRoomSearch] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<{ payee?: boolean; paymentAccount?: boolean; categoryLines?: number[] }>({});
+  const [fieldErrors, setFieldErrors] = useState<{ paymentAccount?: boolean; categoryLines?: number[] }>({});
   const [hydratedFrom, setHydratedFrom] = useState<string | null>(null);
 
   const detailQuery = useQuery({
@@ -78,7 +78,8 @@ export default function ExpenseFormPage() {
     },
   });
 
-  const chartAccounts = useChartAccountOptions();
+  const categoryAccounts = useChartAccountOptions(undefined, "expense_line");
+  const paymentAccounts = useChartAccountOptions(undefined, "expense_payment");
 
   const taxRatesQuery = useQuery({
     queryKey: ["expense-tax-rates", "active"],
@@ -140,12 +141,12 @@ export default function ExpenseFormPage() {
   }, [isNew, searchParams, supplierId]);
 
   useEffect(() => {
-    if (isNew && chartAccounts.rows.length && !paymentAccountId && !duplicateFromId) {
-      const preferred = chartAccounts.rows.find((a) => a.code === "11107") ?? chartAccounts.rows[0];
+    if (isNew && paymentAccounts.rows.length && !paymentAccountId && !duplicateFromId) {
+      const preferred = paymentAccounts.rows.find((a) => a.code === "11107") ?? paymentAccounts.rows[0];
       setPaymentAccountId(String(preferred.id));
       setCurrencyId(String(preferred.currency_id));
     }
-  }, [isNew, chartAccounts.rows, paymentAccountId, duplicateFromId]);
+  }, [isNew, paymentAccounts.rows, paymentAccountId, duplicateFromId]);
 
   const roomOptions = useMemo(
     () => (roomsQuery.data ?? []).map((r) => ({ value: String(r.id), label: r.label, subLabel: "Room" })),
@@ -175,13 +176,10 @@ export default function ExpenseFormPage() {
   );
 
   const validateExpenseForm = (): boolean => {
-    const errors: { payee?: boolean; paymentAccount?: boolean; categoryLines?: number[] } = {};
+    const errors: { paymentAccount?: boolean; categoryLines?: number[] } = {};
     let message = "";
 
-    if (!payeeRoomId && !supplierId) {
-      errors.payee = true;
-      message = "Payee or supplier is required.";
-    } else if (!paymentAccountId) {
+    if (!paymentAccountId) {
       errors.paymentAccount = true;
       message = "Payment account is required.";
     } else if (!lines.some((ln) => ln.chart_account_id || ln.category_id)) {
@@ -210,8 +208,8 @@ export default function ExpenseFormPage() {
     tax_mode: taxMode,
     memo,
     lines: lines.map((ln, index) => ({
-      category_id: ln.chart_account_id ?? ln.category_id,
-      chart_account_id: ln.chart_account_id ?? ln.category_id,
+      chart_account_id: ln.chart_account_id ?? ln.category_id ?? null,
+      category_id: null,
       description: ln.description,
       amount: stripAmountCommas(ln.amount) || "0",
       tax_rate_id: taxMode === "out_of_scope" ? null : ln.tax_rate_id,
@@ -236,7 +234,7 @@ export default function ExpenseFormPage() {
     setFieldErrors({});
     setPaymentDate(deskTodayIso());
     setHydratedFrom(null);
-    const preferred = chartAccounts.rows.find((a) => a.code === "11107") ?? chartAccounts.rows[0];
+    const preferred = paymentAccounts.rows.find((a) => a.code === "11107") ?? paymentAccounts.rows[0];
     if (preferred) {
       setPaymentAccountId(String(preferred.id));
       setCurrencyId(String(preferred.currency_id));
@@ -347,38 +345,37 @@ export default function ExpenseFormPage() {
           <div className="qb-section-divider !mt-0 !border-t-0 !pt-0">
             <h3 className="mb-4 text-sm font-semibold text-slate-800">Payment details</h3>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <QbSearchableSelect
-              label="Payee"
-              placeholder="Who did you pay?"
-              value={payeeRoomId}
-              options={roomOptions}
-              onSearchChange={setRoomSearch}
-              onChange={(v) => {
-                setPayeeRoomId(v);
-                if (v) setFieldErrors((prev) => ({ ...prev, payee: false }));
-              }}
-              error={fieldErrors.payee}
-            />
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Supplier</label>
-              <QbSupplierSelect
-                value={supplierId}
-                onChange={(v) => {
-                  setSupplierId(v);
-                  if (v) setFieldErrors((prev) => ({ ...prev, payee: false }));
-                }}
+            <div className="min-w-0">
+              <QbSearchableSelect
+                label="Payee"
+                placeholder="Who did you pay?"
+                value={payeeRoomId}
+                options={roomOptions}
+                onSearchChange={setRoomSearch}
+                onChange={setPayeeRoomId}
               />
+              <p className="mt-1 text-xs text-slate-400">Optional</p>
+            </div>
+            <div className="min-w-0">
+              <QbSupplierSelect
+                label="Supplier"
+                placeholder="Select supplier…"
+                value={supplierId}
+                onChange={setSupplierId}
+              />
+              <p className="mt-1 text-xs text-slate-400">Optional</p>
             </div>
             <QbChartAccountSelect
               label="Payment account *"
               value={paymentAccountId}
-              options={chartAccounts.options}
-              isLoading={chartAccounts.isLoading}
-              isError={chartAccounts.isError}
+              pickerContext="expense_payment"
+              options={paymentAccounts.treeOptions}
+              isLoading={paymentAccounts.isLoading}
+              isError={paymentAccounts.isError}
               onChange={(v) => {
                 setPaymentAccountId(v);
                 if (v) setFieldErrors((prev) => ({ ...prev, paymentAccount: false }));
-                const acct = chartAccounts.byId.get(v);
+                const acct = paymentAccounts.byId.get(v);
                 if (acct) setCurrencyId(String(acct.currency_id));
               }}
               error={fieldErrors.paymentAccount}
@@ -405,9 +402,9 @@ export default function ExpenseFormPage() {
               taxMode={taxMode}
               onTaxModeChange={setTaxMode}
               taxOptions={taxOptions}
-              categoryOptions={chartAccounts.options}
-              categoryOptionsLoading={chartAccounts.isLoading}
-              categoryOptionsError={chartAccounts.isError}
+              categoryOptions={categoryAccounts.treeOptions}
+              categoryOptionsLoading={categoryAccounts.isLoading}
+              categoryOptionsError={categoryAccounts.isError}
               onUpdateLine={updateLine}
               onAddLine={addLine}
               onCopyLine={copyLine}

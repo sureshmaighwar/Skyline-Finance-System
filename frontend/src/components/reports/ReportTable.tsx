@@ -1,4 +1,11 @@
+import { Link } from "react-router-dom";
+
 import type { ReportColumnDef, ReportResult, NumberFormatOptions } from "../../lib/reports";
+import {
+  isReportAccountLinkColumn,
+  isReportMoneyColumn,
+} from "../../lib/reports";
+import { buildAccountRegisterHref, parseAccountId } from "../../lib/reportRegisterLink";
 import { cn } from "../../lib/utils";
 
 type Props = {
@@ -13,20 +20,6 @@ type Props = {
   totalPages?: number;
   onPageChange?: (page: number) => void;
 };
-
-const MONEY_COLUMNS = new Set([
-  "balance",
-  "amount",
-  "debit",
-  "credit",
-  "open_balance",
-  "income",
-  "costs",
-  "profit",
-  "profit_margin_pct",
-  "starting_balance",
-  "register_delta",
-]);
 
 function formatPeriod(meta: ReportResult["meta"]): string {
   if (meta.from_date && meta.to_date) {
@@ -64,21 +57,34 @@ export function ReportTable({
     return <p className="py-8 text-center text-sm text-slate-500">No transactions for this period.</p>;
   }
 
+  const registerHrefForRow = (row: ReportResult["rows"][0]) => {
+    const accountId = parseAccountId(row.account_id);
+    return accountId ? buildAccountRegisterHref(accountId, result.meta) : null;
+  };
+
   const renderCell = (row: ReportResult["rows"][0], col: ReportColumnDef) => {
     const raw = row[col.id];
     const text = raw == null ? "" : String(raw);
     const isNegative = text.startsWith("-") || text.startsWith("(");
-    const alignRight = col.align === "right" || MONEY_COLUMNS.has(col.id);
-    return (
-      <span
-        className={cn(
-          alignRight && "tabular-nums",
-          isNegative && numberFormat?.negative_red && "font-medium text-red-600",
-        )}
-      >
-        {text || "—"}
-      </span>
+    const alignRight = col.align === "right" || isReportMoneyColumn(col.id);
+    const registerHref = registerHrefForRow(row);
+    const isLinkColumn =
+      registerHref &&
+      text &&
+      (isReportMoneyColumn(col.id) || isReportAccountLinkColumn(col.id));
+    const className = cn(
+      alignRight && "tabular-nums",
+      isNegative && numberFormat?.negative_red && "font-medium text-red-600",
+      isLinkColumn && "text-sky-700 underline-offset-2 hover:underline",
     );
+    if (isLinkColumn && registerHref) {
+      return (
+        <Link to={registerHref} className={className}>
+          {text || "—"}
+        </Link>
+      );
+    }
+    return <span className={className}>{text || "—"}</span>;
   };
 
   const periodLabel = formatPeriod(result.meta);
@@ -110,7 +116,7 @@ export function ReportTable({
                       key={col.id}
                       className={cn(
                         "px-3 py-2 font-semibold",
-                        (col.align === "right" || MONEY_COLUMNS.has(col.id)) && "text-right",
+                        (col.align === "right" || isReportMoneyColumn(col.id)) && "text-right",
                         sortable && "cursor-pointer select-none hover:bg-slate-100",
                       )}
                       onClick={sortable ? () => onSort(col.id) : undefined}
@@ -132,7 +138,7 @@ export function ReportTable({
                       key={col.id}
                       className={cn(
                         "px-3 py-2",
-                        (col.align === "right" || MONEY_COLUMNS.has(col.id)) && "text-right",
+                        (col.align === "right" || isReportMoneyColumn(col.id)) && "text-right",
                       )}
                     >
                       {renderCell(row, col)}

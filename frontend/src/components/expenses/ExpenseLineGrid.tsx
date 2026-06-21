@@ -67,7 +67,7 @@ export function ExpenseLineGrid({
           <thead className="sticky top-0 z-10 border-b bg-white text-[11px] uppercase text-slate-500">
             <tr>
               <th className="w-10 min-w-[40px] px-2 py-2 text-left">#</th>
-              <th className="min-w-[220px] px-2 py-2 text-left">Category</th>
+              <th className="min-w-[280px] px-2 py-2 text-left">Category</th>
               <th className="min-w-[280px] px-2 py-2 text-left">Description</th>
               <th className="min-w-[130px] px-2 py-2 text-left">Amount ({currencyCode})</th>
               <th className="min-w-[180px] px-2 py-2 text-left">Tax</th>
@@ -82,9 +82,10 @@ export function ExpenseLineGrid({
             {lines.map((line, index) => (
               <tr key={index} className="border-b border-slate-100 align-top">
                 <td className="px-2 py-2 pt-3">{index + 1}</td>
-                <td className="px-2 py-2">
+                <td className="min-w-[280px] px-2 py-2">
                   <QbChartAccountSelect
                     value={accountValue(line)}
+                    pickerContext="expense_line"
                     options={categoryOptions}
                     isLoading={categoryOptionsLoading}
                     isError={categoryOptionsError}
@@ -153,6 +154,7 @@ export function ExpenseLineGrid({
               <QbChartAccountSelect
                 label="Category *"
                 value={accountValue(line)}
+                pickerContext="expense_line"
                 options={categoryOptions}
                 isLoading={categoryOptionsLoading}
                 isError={categoryOptionsError}

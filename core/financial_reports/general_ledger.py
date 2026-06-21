@@ -12,7 +12,7 @@ from core.financial_reports.ledger_rows import (
     collect_ledger_rows,
     strip_ledger_sort_keys,
 )
-from core.financial_reports.number_format import apply_number_format_to_rows
+from core.financial_reports.number_format import apply_number_format_to_rows, apply_number_format_to_totals
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns, validate_sort
 from core.models import BankAccount
 
@@ -61,6 +61,12 @@ def run_general_ledger(params: BaseReportParams) -> dict[str, Any]:
     if account_label:
         meta["account"] = account_label
 
+    totals_raw = {
+        "total_debit": str(_quantize(total_debit)),
+        "total_credit": str(_quantize(total_credit)),
+    }
+    totals = apply_number_format_to_totals(totals_raw, params.number_format)
+
     return {
         "meta": meta,
         "columns": columns,
@@ -68,8 +74,5 @@ def run_general_ledger(params: BaseReportParams) -> dict[str, Any]:
         "count": total_count,
         "page": page,
         "total_pages": total_pages,
-        "totals": {
-            "total_debit": str(_quantize(total_debit)),
-            "total_credit": str(_quantize(total_credit)),
-        },
+        "totals": totals,
     }

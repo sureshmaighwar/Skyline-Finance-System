@@ -29,6 +29,7 @@ def run_account_list(params: BaseReportParams) -> dict[str, Any]:
     )
     rows = [
         {
+            "account_id": account.id,
             "code": account.code,
             "name": account.name,
             "section": _section_for_account_type(account.account_type) or "",

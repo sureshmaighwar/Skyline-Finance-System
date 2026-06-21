@@ -441,7 +441,7 @@ export default function ReceivePaymentPage() {
               <label className="mb-1 block text-xs font-medium text-slate-600">Reference no.</label>
               <input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} className="qb-input w-full rounded border px-3 py-2 text-sm" />
             </div>
-            <QbAccountSelect label="Deposit To" value={depositAccountId} onChange={setDepositAccountId} />
+            <QbAccountSelect label="Deposit To" value={depositAccountId} onChange={setDepositAccountId} pickerContext="expense_payment" />
             <div className="md:col-span-2 lg:col-span-4">
               <QbCurrencyRateBar
                 currencyId={currencyId}

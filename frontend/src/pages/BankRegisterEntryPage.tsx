@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 
 import api from "../api";
 import { apiData } from "../envelope";
 import { BankRegisterEntryDrawer } from "../components/bank/BankRegisterEntryDrawer";
+import { BankRegisterPrintHeader } from "../components/bank/BankRegisterPrintHeader";
 import { BankRegisterTable } from "../components/bank/BankRegisterTable";
 import { RegisterEntryDeleteModal } from "../components/bank/RegisterEntryDeleteModal";
 import { BankRegisterToolbar, REGISTER_COLUMNS, type RegisterColumnId } from "../components/bank/BankRegisterToolbar";
@@ -20,7 +21,7 @@ import { QbGroupedUnitSelect } from "../components/accounting/qb/QbGroupedUnitSe
 import { Pagination } from "../components/ui";
 import {
   deleteRegisterEntry,
-  exportRegisterCsv,
+  exportRegister,
   fetchBankAccount,
   fetchRegister,
   type RegisterEntryRow,
@@ -38,6 +39,7 @@ type RoomOption = { id: number; label: string };
 
 export default function BankRegisterEntryPage() {
   const { accountId } = useParams();
+  const [searchParams] = useSearchParams();
   const id = Number(accountId);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -54,8 +56,8 @@ export default function BankRegisterEntryPage() {
   const [regPage, setRegPage] = useState(1);
   const [regSearch, setRegSearch] = useState("");
   const defaultRange = last12MonthsRange();
-  const [dateFrom, setDateFrom] = useState(defaultRange.from);
-  const [dateTo, setDateTo] = useState(defaultRange.to);
+  const [dateFrom, setDateFrom] = useState(() => searchParams.get("date_from") || defaultRange.from);
+  const [dateTo, setDateTo] = useState(() => searchParams.get("date_to") || defaultRange.to);
   const [formExpanded, setFormExpanded] = useState(true);
   const [visibleColumns, setVisibleColumns] = useState<Set<RegisterColumnId>>(
     () => new Set(REGISTER_COLUMNS.filter((c) => c.default).map((c) => c.id)),
@@ -66,6 +68,9 @@ export default function BankRegisterEntryPage() {
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [deleteConfirmRows, setDeleteConfirmRows] = useState<RegisterEntryRow[] | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [printRows, setPrintRows] = useState<RegisterEntryRow[] | null>(null);
+  const [printMeta, setPrintMeta] = useState<{ starting_balance: string; ending_balance?: string; count: number } | null>(null);
+  const [printing, setPrinting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ date?: boolean; txType?: boolean; side?: boolean; amount?: boolean }>({});
   const categoryTouchedRef = useRef(false);
 
@@ -159,7 +164,7 @@ export default function BankRegisterEntryPage() {
         entry_date: entryDate,
         transaction_type_id: Number(transactionTypeId),
         unit_room_id: unitParsed.unit_room_id ?? null,
-        unit_label: unitParsed.unit_label ?? null,
+        unit_label: unitParsed.unit_label ?? "",
         memo,
         chart_account_id: chartAccountId ? Number(chartAccountId) : null,
         side,
@@ -196,11 +201,43 @@ export default function BankRegisterEntryPage() {
     setFieldErrors({});
   };
 
-  const printRegisterReport = () => {
-    document.body.classList.add("qb-printing-register");
-    window.print();
-    window.setTimeout(() => document.body.classList.remove("qb-printing-register"), 500);
-  };
+  const printRegisterReport = useCallback(async () => {
+    if (!Number.isFinite(id) || printing) return;
+    setPrinting(true);
+    try {
+      const data = await fetchRegister(id, {
+        export_all: 1,
+        search: debouncedSearch,
+        date_from: debouncedSearch.trim() ? undefined : dateFrom || undefined,
+        date_to: debouncedSearch.trim() ? undefined : dateTo || undefined,
+        ordering: "-entry_date",
+      });
+      setPrintRows(data.results);
+      setPrintMeta({
+        starting_balance: data.starting_balance,
+        ending_balance: data.ending_balance,
+        count: data.count ?? data.results.length,
+      });
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          document.body.classList.add("qb-printing-register");
+          const cleanup = () => {
+            document.body.classList.remove("qb-printing-register");
+            setPrintRows(null);
+            setPrintMeta(null);
+            window.removeEventListener("afterprint", cleanup);
+            resolve();
+          };
+          window.addEventListener("afterprint", cleanup);
+          window.print();
+        });
+      });
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Could not prepare register for printing."));
+    } finally {
+      setPrinting(false);
+    }
+  }, [id, printing, debouncedSearch, dateFrom, dateTo]);
 
   const handleColumnsChange = useCallback((cols: Set<RegisterColumnId>) => {
     setVisibleColumns(cols);
@@ -276,6 +313,12 @@ export default function BankRegisterEntryPage() {
   const registerError =
     registerQuery.isError && registerQuery.error instanceof Error ? registerQuery.error.message : null;
 
+  const displayRows = printRows ?? registerQuery.data?.results ?? [];
+  const displayStartingBalance =
+    printMeta?.starting_balance ?? registerQuery.data?.starting_balance ?? account?.starting_balance ?? "0";
+  const displayEndingBalance = printMeta?.ending_balance ?? registerQuery.data?.ending_balance;
+  const displayRowCount = printMeta?.count ?? registerQuery.data?.count;
+
   return (
     <DashboardLayout
       role="accounting_team"
@@ -286,74 +329,91 @@ export default function BankRegisterEntryPage() {
       <QbBackButton fallbackPath="/dashboard/accounting-team/bank-accounts" />
 
       <QbPageShell title={title} className="qb-page-compact">
-        <QbCard className="qb-no-print mb-6 overflow-hidden p-0">
-          <BankRegisterToolbar
-            search={regSearch}
-            onSearchChange={(v) => {
-              setRegSearch(v);
-              setRegPage(1);
-            }}
-            dateFrom={dateFrom}
-            dateTo={dateTo}
-            onDateFromChange={(v) => {
-              setDateFrom(v);
-              setRegPage(1);
-            }}
-            onDateToChange={(v) => {
-              setDateTo(v);
-              setRegPage(1);
-            }}
-            onExport={() =>
-              void exportRegisterCsv(id, {
-                search: debouncedSearch,
-                date_from: debouncedSearch.trim() ? undefined : dateFrom,
-                date_to: debouncedSearch.trim() ? undefined : dateTo,
-              })
-            }
-            onPrint={printRegisterReport}
-            onColumnsChange={handleColumnsChange}
-            onImport={() => setImportOpen(true)}
-          />
-          {selectedIds.size > 0 ? (
-            <QbBatchBar
-              label={`${selectedIds.size} selected`}
-              onDelete={() => void handleBulkDelete()}
-              onClearSelection={() => setSelectedIds(new Set())}
-              deleting={bulkDeleting}
-            />
-          ) : null}
-          {registerQuery.data?.has_frozen_balance_rows ? (
-            <div className="border-b border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-              Some imported rows are history-only and do not affect the running balance or COA grid. Re-import with{" "}
-              <strong>Update Chart of Accounts balances</strong> checked to post them, or add new manual entries to
-              update balance going forward.
-            </div>
-          ) : null}
-          <BankRegisterTable
-            rows={registerQuery.data?.results ?? []}
-            startingBalance={registerQuery.data?.starting_balance ?? account?.starting_balance ?? "0"}
-            endingBalance={registerQuery.data?.ending_balance}
-            currencyCode={account?.currency_code}
-            loading={registerQuery.isLoading}
-            error={registerError}
-            visibleColumns={visibleColumns}
-            selectedIds={selectedIds}
-            onToggleSelect={toggleSelect}
-            onToggleSelectAll={toggleSelectAll}
-            onView={(row) => {
-              setDrawerRow(row);
-              setDrawerMode("view");
-            }}
-            onEdit={(row) => {
-              if (row.source_edit_path) {
-                navigate(row.source_edit_path);
-                return;
+        <QbCard className="mb-6 overflow-hidden p-0">
+          <div className="qb-no-print">
+            <BankRegisterToolbar
+              search={regSearch}
+              onSearchChange={(v) => {
+                setRegSearch(v);
+                setRegPage(1);
+              }}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              onDateFromChange={(v) => {
+                setDateFrom(v);
+                setRegPage(1);
+              }}
+              onDateToChange={(v) => {
+                setDateTo(v);
+                setRegPage(1);
+              }}
+              onExport={(format) =>
+                void exportRegister(id, format, {
+                  search: debouncedSearch,
+                  date_from: debouncedSearch.trim() ? undefined : dateFrom,
+                  date_to: debouncedSearch.trim() ? undefined : dateTo,
+                })
               }
-              setDrawerRow(row);
-              setDrawerMode("edit");
-            }}
-            onDelete={(row) => handleDeleteRow(row)}
-          />
+              onPrint={() => void printRegisterReport()}
+              printing={printing}
+              onColumnsChange={handleColumnsChange}
+              onImport={() => setImportOpen(true)}
+            />
+            {selectedIds.size > 0 ? (
+              <QbBatchBar
+                label={`${selectedIds.size} selected`}
+                onDelete={() => void handleBulkDelete()}
+                onClearSelection={() => setSelectedIds(new Set())}
+                deleting={bulkDeleting}
+              />
+            ) : null}
+            {registerQuery.data?.has_frozen_balance_rows ? (
+              <div className="border-b border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                Some imported rows are history-only and do not affect the running balance or COA grid. Re-import with{" "}
+                <strong>Update Chart of Accounts balances</strong> checked to post them, or add new manual entries to
+                update balance going forward.
+              </div>
+            ) : null}
+            {displayRowCount != null ? (
+              <p className="border-b border-slate-100 px-4 py-2 text-sm text-slate-500">
+                {displayRowCount.toLocaleString()} {displayRowCount === 1 ? "entry" : "entries"}
+              </p>
+            ) : null}
+          </div>
+          <div className="qb-print-register">
+            <BankRegisterPrintHeader
+              accountCode={account?.code ?? ""}
+              accountName={account?.name ?? title}
+              accountTypeLabel={account?.account_type_label}
+              dateFrom={debouncedSearch.trim() ? undefined : dateFrom}
+              dateTo={debouncedSearch.trim() ? undefined : dateTo}
+            />
+            <BankRegisterTable
+              rows={displayRows}
+              startingBalance={displayStartingBalance}
+              endingBalance={displayEndingBalance}
+              currencyCode={account?.currency_code}
+              loading={registerQuery.isLoading && !printRows}
+              error={registerError}
+              visibleColumns={visibleColumns}
+              selectedIds={selectedIds}
+              onToggleSelect={toggleSelect}
+              onToggleSelectAll={toggleSelectAll}
+              onView={(row) => {
+                setDrawerRow(row);
+                setDrawerMode("view");
+              }}
+              onEdit={(row) => {
+                if (row.source_edit_path) {
+                  navigate(row.source_edit_path);
+                  return;
+                }
+                setDrawerRow(row);
+                setDrawerMode("edit");
+              }}
+              onDelete={(row) => handleDeleteRow(row)}
+            />
+          </div>
           {registerQuery.data && registerQuery.data.total_pages > 1 ? (
             <div className="qb-no-print border-t border-slate-100 px-4 py-3">
               <Pagination page={regPage} totalPages={registerQuery.data.total_pages} onPageChange={setRegPage} />
@@ -411,6 +471,7 @@ export default function BankRegisterEntryPage() {
                 <QbChartAccountSelect
                   label="Category"
                   value={chartAccountId}
+                  pickerContext="register_line"
                   onChange={(value) => {
                     categoryTouchedRef.current = true;
                     setChartAccountId(value);
@@ -454,7 +515,7 @@ export default function BankRegisterEntryPage() {
               <QbInlineFormFooter
                 onCancel={() => navigate("/dashboard/accounting-team/bank-accounts")}
                 onClear={clearForm}
-                onPrint={printRegisterReport}
+                onPrint={() => void printRegisterReport()}
                 onSave={() => validateForm() && saveMutation.mutate()}
                 onSaveAndNew={() => {
                   if (validateForm()) saveMutation.mutate(undefined, { onSuccess: () => clearForm() });

@@ -116,6 +116,7 @@ def run_balance_sheet(params: BaseReportParams) -> dict[str, Any]:
                 account_type_label=_account_type_label(account.account_type),
                 account_code=account.code,
                 account_name=account.name,
+                account_id=account.id,
                 value=balance,
             )
         )

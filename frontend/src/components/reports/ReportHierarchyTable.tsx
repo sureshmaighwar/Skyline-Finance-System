@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import type { ReportColumnDef, ReportResult, NumberFormatOptions } from "../../lib/reports";
+import { isReportMoneyColumn } from "../../lib/reports";
+import { buildAccountRegisterHref, parseAccountId } from "../../lib/reportRegisterLink";
 import { cn } from "../../lib/utils";
 
 type Props = {
@@ -12,8 +15,6 @@ type Props = {
   collapsedKeys?: Set<string>;
   onCollapsedKeysChange?: (keys: Set<string>) => void;
 };
-
-const MONEY_IDS = new Set(["balance", "amount"]);
 
 function formatPeriod(meta: ReportResult["meta"]): string {
   const from = meta.resolved_from_date ?? meta.from_date;
@@ -114,7 +115,11 @@ export function ReportHierarchyTable({
     );
   }
 
-  const moneyCol = columns.find((column) => MONEY_IDS.has(column.id))?.id ?? "balance";
+  const registerHrefForDetail = (row: ReportResult["rows"][0]) => {
+    if (row.row_type !== "detail") return null;
+    const accountId = parseAccountId(row.account_id);
+    return accountId ? buildAccountRegisterHref(accountId, result.meta) : null;
+  };
 
   const renderLabel = (row: ReportResult["rows"][0], index: number) => {
     const indent = row.indent_level ?? 0;
@@ -125,6 +130,16 @@ export function ReportHierarchyTable({
     const key = rowKey(row, index);
     const canCollapse = rowType === "section_header" || rowType === "group_header";
     const isCollapsed = collapsed.has(key);
+    const labelText = row.label ?? "—";
+    const registerHref = registerHrefForDetail(row);
+
+    const labelBody = registerHref ? (
+      <Link to={registerHref} className="text-sky-700 underline-offset-2 hover:underline">
+        {labelText}
+      </Link>
+    ) : (
+      labelText
+    );
 
     return (
       <span
@@ -147,13 +162,13 @@ export function ReportHierarchyTable({
         ) : (
           <span className="inline-block w-5" />
         )}
-        {row.label ?? "—"}
+        {labelBody}
       </span>
     );
   };
 
-  const renderMoney = (row: ReportResult["rows"][0]) => {
-    const raw = row[moneyCol];
+  const renderMoney = (row: ReportResult["rows"][0], colId: string) => {
+    const raw = row[colId];
     const text = raw == null || raw === "" ? "" : String(raw);
     const isNegative = text.startsWith("-") || text.startsWith("(");
     if (
@@ -164,11 +179,21 @@ export function ReportHierarchyTable({
     ) {
       return null;
     }
-    return (
-      <span className={cn("tabular-nums", isNegative && numberFormat?.negative_red && "font-medium text-red-600")}>
-        {text || "—"}
-      </span>
+    const href = registerHrefForDetail(row);
+    const registerHref = href && text ? href : null;
+    const className = cn(
+      "tabular-nums",
+      isNegative && numberFormat?.negative_red && "font-medium text-red-600",
+      registerHref && "text-sky-700 underline-offset-2 hover:underline",
     );
+    if (registerHref) {
+      return (
+        <Link to={registerHref} className={className}>
+          {text || "—"}
+        </Link>
+      );
+    }
+    return <span className={className}>{text || "—"}</span>;
   };
 
   const periodLabel = formatPeriod(result.meta);
@@ -189,7 +214,7 @@ export function ReportHierarchyTable({
                   key={col.id}
                   className={cn(
                     "px-3 py-2 font-semibold",
-                    (col.align === "right" || MONEY_IDS.has(col.id)) && "text-right",
+                    (col.align === "right" || isReportMoneyColumn(col.id)) && "text-right",
                   )}
                 >
                   {col.label}
@@ -216,13 +241,13 @@ export function ReportHierarchyTable({
                       key={col.id}
                       className={cn(
                         "px-3 py-2",
-                        (col.align === "right" || MONEY_IDS.has(col.id)) && "text-right",
+                        (col.align === "right" || isReportMoneyColumn(col.id)) && "text-right",
                       )}
                     >
                       {col.id === "label"
                         ? renderLabel(row, idx)
-                        : col.id === moneyCol
-                          ? renderMoney(row)
+                        : isReportMoneyColumn(col.id)
+                          ? renderMoney(row, col.id)
                           : (row[col.id] ?? "")}
                     </td>
                   ))}

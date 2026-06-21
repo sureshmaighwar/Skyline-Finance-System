@@ -1282,15 +1282,11 @@ class PaymentClearanceExportCsvView(APIView):
         clearance_map = services.ensure_payment_clearances(transactions)
         rows = [services.serialize_payment_clearance_row(txn, clearance_map[txn.id]) for txn in transactions if txn.id in clearance_map]
 
-        buf = StringIO()
-        writer = csv.writer(buf)
-        writer.writerow([CLEARANCE_EXPORT_COLUMNS[column] for column in columns])
-        for row in rows:
-            writer.writerow([_clearance_export_value(row, column) for column in columns])
+        from core.export_services import build_csv_text, csv_response
 
-        resp = HttpResponse(buf.getvalue(), content_type="text/csv")
-        resp["Content-Disposition"] = 'attachment; filename="payment_clearance_report.csv"'
-        return resp
+        headers = [CLEARANCE_EXPORT_COLUMNS[column] for column in columns]
+        body = [[_clearance_export_value(row, column) for column in columns] for row in rows]
+        return csv_response(build_csv_text(headers, body), filename="payment_clearance_report.csv")
 
 
 class TransactionExportCsvView(APIView):
@@ -1299,27 +1295,26 @@ class TransactionExportCsvView(APIView):
 
     def get(self, request: Request) -> HttpResponse:
         qs = TransactionsLog.objects.select_related("reservation", "transaction_type").order_by("-processed_at")[:5000]
-        buf = StringIO()
-        w = csv.writer(buf)
-        w.writerow(
-            [
-                "id",
-                "reservation_id",
-                "amount",
-                "currency_code",
-                "currency_rate",
-                "transaction_type",
-                "payment_method",
-                "payment_reference",
-                "transaction_status",
-                "processed_at",
-                "created_by",
-                "processed_by",
-            ]
-        )
+        from core.export_services import build_csv_text, csv_response
+
+        headers = [
+            "id",
+            "reservation_id",
+            "amount",
+            "currency_code",
+            "currency_rate",
+            "transaction_type",
+            "payment_method",
+            "payment_reference",
+            "transaction_status",
+            "processed_at",
+            "created_by",
+            "processed_by",
+        ]
+        body = []
         for t in qs:
             currency_fields = reception_services.transaction_currency_api_fields(t)
-            w.writerow(
+            body.append(
                 [
                     t.id,
                     t.reservation_id,
@@ -1335,10 +1330,8 @@ class TransactionExportCsvView(APIView):
                     t.processed_by or "",
                 ]
             )
-        resp = HttpResponse(buf.getvalue(), content_type="text/csv")
-        resp["Content-Disposition"] = 'attachment; filename="transactions_export.csv"'
         audit_financial_export(request, "transactions_export.csv")
-        return resp
+        return csv_response(build_csv_text(headers, body), filename="transactions_export.csv")
 
 
 class CurrencyViewSet(ViewSet):
@@ -2106,15 +2099,11 @@ class CEOReviewExportCsvView(APIView):
         items = list(qs[:limit])
         rows = [services.serialize_payment_clearance_row(item.transaction_log, item) for item in items]
 
-        buf = StringIO()
-        writer = csv.writer(buf)
-        writer.writerow([CLEARANCE_EXPORT_COLUMNS[column] for column in columns])
-        for row in rows:
-            writer.writerow([_clearance_export_value(row, column) for column in columns])
+        from core.export_services import build_csv_text, csv_response
 
-        resp = HttpResponse(buf.getvalue(), content_type="text/csv")
-        resp["Content-Disposition"] = f'attachment; filename="ceo_{mode}_report.csv"'
-        return resp
+        headers = [CLEARANCE_EXPORT_COLUMNS[column] for column in columns]
+        body = [[_clearance_export_value(row, column) for column in columns] for row in rows]
+        return csv_response(build_csv_text(headers, body), filename=f"ceo_{mode}_report.csv")
 
 
 class ColumnConfigView(APIView):

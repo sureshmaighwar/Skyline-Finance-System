@@ -62,6 +62,7 @@ def run_account_balances(params: BaseReportParams) -> dict[str, Any]:
             {
                 "account_code": account.code,
                 "account_name": account.name,
+                "account_id": account.id,
                 "section": section,
                 "account_type": _account_type_label(account.account_type),
                 "currency_code": account.currency.code if account.currency_id else "EGP",

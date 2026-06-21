@@ -68,9 +68,10 @@ export function JournalEntryLineGrid({
       {lines.map((line, index) => (
         <tr key={index} className="border-b border-slate-100 align-top">
           <td className="px-2 py-2 pt-3">{index + 1}</td>
-          <td className="min-w-[220px] px-2 py-2">
+          <td className="min-w-[280px] px-2 py-2">
             <QbAccountSelect
               value={line.bank_account_id ? String(line.bank_account_id) : ""}
+              pickerContext="journal_line"
               onChange={(v) => onUpdateLine(index, { bank_account_id: v ? Number(v) : null })}
               disabled={readOnly}
             />

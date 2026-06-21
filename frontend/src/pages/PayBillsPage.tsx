@@ -196,6 +196,7 @@ export default function PayBillsPage() {
                 value={paymentAccountId}
                 onChange={setPaymentAccountId}
                 accountType="cash_and_equivalents"
+                pickerContext="expense_payment"
                 currencyId={currencyId || undefined}
                 showBalance
                 error={Boolean(currencyId) && !paymentAccountId}

@@ -407,3 +407,103 @@ class ReconcileCoaBankBalanceTests(TestCase):
         payload = serialize_bank_account_list(self.account, manual_delta=Decimal("50.00"))
         self.assertEqual(payload["quickbooks_balance"], "1000.00")
         self.assertEqual(payload["bank_balance"], "1050.00")
+
+
+class RegisterExportTests(TestCase):
+    def setUp(self) -> None:
+        from core.models import BankRegisterEntry, BankTransactionType, Currency
+
+        self.currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        self.account = BankAccount.objects.create(
+            code="99901",
+            name="Export Test Cash",
+            account_type="cash_and_equivalents",
+            currency=self.currency,
+            starting_balance=Decimal("0"),
+        )
+        self.tx_type, _ = BankTransactionType.objects.get_or_create(
+            name="Expense",
+            defaults={"kind": "expense", "is_active": True},
+        )
+        self.arabic_memo = "تمويل من الوحدات"
+        BankRegisterEntry.objects.create(
+            bank_account=self.account,
+            transaction_type=self.tx_type,
+            entry_date=date(2026, 6, 1),
+            side=SIDE_CREDIT,
+            amount=Decimal("100.00"),
+            memo=self.arabic_memo,
+            affects_balance=True,
+        )
+
+    def test_export_register_csv_has_utf8_bom_and_arabic(self) -> None:
+        from core.bank_services import export_register_csv
+
+        csv_text = export_register_csv(self.account, {})
+        self.assertTrue(csv_text.startswith("\ufeff"))
+        self.assertIn(self.arabic_memo, csv_text)
+
+    def test_export_all_returns_full_register_without_pagination(self) -> None:
+        from datetime import date
+        from decimal import Decimal
+
+        from core.bank_constants import SIDE_DEBIT
+        from core.bank_services import build_account_register
+        from core.models import BankAccount, BankRegisterEntry, BankTransactionType, Currency
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        account = BankAccount.objects.create(
+            code="EXPALL01",
+            name="Export All Test",
+            account_type="bank",
+            currency=currency,
+            starting_balance=Decimal("0"),
+        )
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="Payment")
+        for day in (1, 2, 3):
+            BankRegisterEntry.objects.create(
+                bank_account=account,
+                entry_date=date(2026, 6, day),
+                transaction_type=tx_type,
+                side=SIDE_DEBIT,
+                amount=Decimal("10.00"),
+                source_type=BankRegisterEntry.SOURCE_MANUAL,
+            )
+        paged = build_account_register(account, filters={}, page=1, limit=1, paginate=True)
+        full = build_account_register(account, filters={}, page=1, limit=500_000, paginate=False)
+        self.assertEqual(paged["count"], 3)
+        self.assertEqual(len(paged["results"]), 1)
+        self.assertEqual(full["count"], 3)
+        self.assertEqual(len(full["results"]), 3)
+
+    def test_export_register_xlsx_and_pdf(self) -> None:
+        from core.bank_services import export_register_pdf, export_register_xlsx
+
+        xlsx_bytes = export_register_xlsx(self.account, {})
+        pdf_bytes = export_register_pdf(self.account, {})
+        self.assertTrue(xlsx_bytes[:2] == b"PK")
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        self.assertGreater(len(pdf_bytes), 500)
+
+
+class BankRegisterEntrySerializerTests(SimpleTestCase):
+    def test_unit_label_null_coerced_to_empty(self) -> None:
+        from core.bank_serializers import BankRegisterEntryWriteSerializer
+
+        ser = BankRegisterEntryWriteSerializer(
+            data={
+                "entry_date": "2026-06-01",
+                "transaction_type_id": 1,
+                "unit_label": None,
+                "side": "debit",
+                "amount": "10.00",
+            }
+        )
+        self.assertTrue(ser.is_valid(), ser.errors)
+        self.assertEqual(ser.validated_data["unit_label"], "")

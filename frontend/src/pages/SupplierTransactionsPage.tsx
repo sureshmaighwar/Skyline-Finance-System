@@ -60,7 +60,7 @@ function downloadSupplierTransactionsCsv(rows: SupplierTransactionRow[], supplie
       .map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`)
       .join(","),
   );
-  const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob(["\uFEFF", [header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

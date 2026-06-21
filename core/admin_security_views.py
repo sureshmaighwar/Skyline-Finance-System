@@ -124,21 +124,21 @@ class AdminAuditLogExportView(APIView):
 
     def get(self, request: Request):
         qs = SecurityAuditLog.objects.select_related("user").order_by("-created_at")[:5000]
-        buffer = StringIO()
-        writer = csv.writer(buffer)
-        writer.writerow(["Time", "Action", "Success", "User", "Resource", "IP", "Detail"])
-        for row in qs:
-            writer.writerow(
-                [
-                    row.created_at.isoformat(),
-                    row.action,
-                    row.success,
-                    row.user.email if row.user_id else row.actor_label,
-                    f"{row.resource_type}:{row.resource_id}",
-                    row.ip_address or "",
-                    (row.detail or "")[:500],
-                ]
-            )
+        from core.export_services import build_csv_text, csv_response
+
+        headers = ["Time", "Action", "Success", "User", "Resource", "IP", "Detail"]
+        body = [
+            [
+                row.created_at.isoformat(),
+                row.action,
+                row.success,
+                row.user.email if row.user_id else row.actor_label,
+                f"{row.resource_type}:{row.resource_id}",
+                row.ip_address or "",
+                (row.detail or "")[:500],
+            ]
+            for row in qs
+        ]
         write_audit(
             action="security.audit_export",
             request=request,
@@ -147,9 +147,7 @@ class AdminAuditLogExportView(APIView):
             success=True,
             detail="admin exported audit log csv",
         )
-        response = Response(buffer.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = 'attachment; filename="security-audit-log.csv"'
-        return response
+        return csv_response(build_csv_text(headers, body), filename="security-audit-log.csv")
 
 
 class AdminIpBlockListCreateView(APIView):

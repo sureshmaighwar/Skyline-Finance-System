@@ -52,6 +52,7 @@ def run_trial_balance(params: BaseReportParams) -> dict[str, Any]:
             {
                 "account_code": account.code,
                 "account_name": account.name,
+                "account_id": account.id,
                 "debit": str(_quantize(debit)),
                 "credit": str(_quantize(credit)),
             }

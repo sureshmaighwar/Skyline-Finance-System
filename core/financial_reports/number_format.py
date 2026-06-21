@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 TWO = Decimal("0.01")
 THOUSAND = Decimal("1000")
+
+DEFAULT_REPORT_NUMBER_FORMAT: dict[str, Any] = {"use_grouping": True, "decimal_places": 2}
+
 MONEY_COLUMN_IDS = frozenset(
     {
         "balance",
@@ -17,31 +20,72 @@ MONEY_COLUMN_IDS = frozenset(
         "income",
         "costs",
         "profit",
+        "starting_balance",
+        "register_delta",
+        "total_balance",
+        "profit_margin_pct",
+        "current",
+        "1_30",
+        "31_60",
+        "61_90",
+        "91_and_over",
+    }
+)
+
+TOTAL_MONEY_KEYS = frozenset(
+    {
+        "total_debit",
+        "total_credit",
+        "total_balance",
+        "total_income",
+        "total_costs",
+        "total_profit",
     }
 )
 
 
 def normalize_number_format(opts: dict[str, Any] | None) -> dict[str, Any]:
     """Map UI/plan keys (divide_by_1000, round_whole) to formatting options."""
+    base = dict(DEFAULT_REPORT_NUMBER_FORMAT)
     if not opts:
-        return {}
+        return base
     normalized = dict(opts)
     if normalized.pop("divide_by_1000", False):
         normalized["_divide_by_1000"] = True
     if normalized.pop("round_whole", False):
         normalized["decimal_places"] = 0
-    # negative_red is applied client-side only in ReportTable styling.
     normalized.pop("negative_red", None)
     if normalized.get("negative_parentheses") is None and opts.get("negative_red"):
         normalized["negative_parentheses"] = True
-    return normalized
+    base.update({k: v for k, v in normalized.items() if v is not None})
+    return base
+
+
+def parse_decimal_value(value: Decimal | str | int | float | None) -> Decimal | None:
+    """Parse raw or display-formatted money strings (commas, accounting parentheses)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, Decimal):
+        return value
+    text = str(value).strip()
+    if not text or text == "—":
+        return None
+    if text.startswith("(") and text.endswith(")"):
+        text = f"-{text[1:-1]}"
+    text = text.replace(",", "")
+    try:
+        return Decimal(text)
+    except InvalidOperation:
+        return None
 
 
 def format_decimal(value: Decimal | str | None, opts: dict[str, Any] | None) -> str:
     """Format a decimal according to report number_format options."""
     if value is None or value == "":
         return ""
-    amount = Decimal(str(value))
+    amount = parse_decimal_value(value)
+    if amount is None:
+        return str(value)
     opts = normalize_number_format(opts)
     if opts.get("_divide_by_1000"):
         amount = (amount / THOUSAND).quantize(TWO, rounding=ROUND_HALF_UP)
@@ -62,17 +106,32 @@ def apply_number_format_to_rows(
     columns: list[dict[str, str]],
     number_format: dict[str, Any] | None,
 ) -> list[dict[str, Any]]:
-    """Apply formatting to money columns in row dicts when number_format is set."""
-    if not number_format:
-        return rows
+    """Apply formatting to money columns in row dicts."""
     money_ids = {col["id"] for col in columns if col["id"] in MONEY_COLUMN_IDS}
     if not money_ids:
         return rows
+    fmt = normalize_number_format(number_format)
     formatted: list[dict[str, Any]] = []
     for row in rows:
         copy = dict(row)
         for col_id in money_ids:
-            if col_id in copy:
-                copy[col_id] = format_decimal(copy[col_id], number_format)
+            if col_id in copy and copy[col_id] not in (None, ""):
+                copy[col_id] = format_decimal(copy[col_id], fmt)
         formatted.append(copy)
     return formatted
+
+
+def apply_number_format_to_totals(
+    totals: dict[str, Any] | None,
+    number_format: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Format numeric total fields for display/export."""
+    if not totals:
+        return {}
+    fmt = normalize_number_format(number_format)
+    out = dict(totals)
+    for key, value in totals.items():
+        if key in TOTAL_MONEY_KEYS or key in MONEY_COLUMN_IDS:
+            if value not in (None, ""):
+                out[key] = format_decimal(value, fmt)
+    return out

@@ -983,35 +983,16 @@ def build_daily_pdf(
     include_settled_only: bool,
     columns: list[str],
 ) -> bytes:
+    from core.export_services import build_tabular_pdf_bytes
+
     rows_data = list(transactions_for_report_day(target, include_settled_only=include_settled_only))
-    styles = getSampleStyleSheet()
-    story: list[Any] = []
-    story.append(Paragraph(f"Daily transactions — {target.isoformat()}", styles["Title"]))
-    story.append(Spacer(1, 12))
-
     headers = [c.replace("_", " ").title() for c in columns]
-    table_rows: list[list[str]] = [headers]
-    for txn in rows_data:
-        table_rows.append([_txn_cell(txn, c) for c in columns])
-
-    t = Table(table_rows, repeatRows=1)
-    t.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
-                ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-            ]
-        )
+    rows = [[_txn_cell(txn, c) for c in columns] for txn in rows_data]
+    return build_tabular_pdf_bytes(
+        title=f"Daily transactions — {target.isoformat()}",
+        headers=headers,
+        rows=rows,
     )
-    story.append(t)
-
-    from io import BytesIO
-
-    buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4)
-    doc.build(story)
-    return buf.getvalue()
 
 
 def _txn_cell(txn: TransactionsLog, col: str) -> str:

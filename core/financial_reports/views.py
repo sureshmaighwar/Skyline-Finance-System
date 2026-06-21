@@ -151,6 +151,7 @@ def _handle_report_export(request: Request, data: dict[str, Any]) -> HttpRespons
         result,
         export_format,
         collapsed_row_keys=collapsed_row_keys,
+        number_format=params.number_format,
     )
     audit_financial_export(request, f"financial-report-{params.report_id}.{export_format}")
     return response

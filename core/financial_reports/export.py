@@ -5,14 +5,21 @@ from __future__ import annotations
 import io
 import re
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from django.conf import settings
 from django.http import HttpResponse
 
-from core.export_services import build_tabular_pdf_bytes, csv_response, pdf_response, xlsx_response
-from core.pdf_fonts import pdf_cell_paragraph, pdf_title_paragraph, register_pdf_fonts
+from core.export_services import csv_response, pdf_response, xlsx_response
+from core.financial_reports.number_format import (
+    DEFAULT_REPORT_NUMBER_FORMAT,
+    apply_number_format_to_rows,
+    apply_number_format_to_totals,
+    parse_decimal_value,
+)
+from core.report_pdf_builder import build_hierarchy_report_pdf_bytes as build_hierarchy_pdf
+from core.report_pdf_builder import build_tabular_report_pdf_bytes as build_tabular_pdf
 
 MONEY_COLUMN_IDS = frozenset(
     {
@@ -128,12 +135,18 @@ def prepare_report_for_export(
     report: dict[str, Any],
     *,
     collapsed_row_keys: list[str] | None = None,
+    number_format: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return a copy of the report with optional collapsed-row filtering applied."""
-    if not collapsed_row_keys:
-        return report
+    """Return a copy of the report with formatting and optional collapsed-row filtering."""
+    fmt = number_format if number_format is not None else DEFAULT_REPORT_NUMBER_FORMAT
     prepared = dict(report)
-    prepared["rows"] = filter_rows_by_collapsed_keys(report.get("rows") or [], collapsed_row_keys)
+    rows = report.get("rows") or []
+    if collapsed_row_keys:
+        rows = filter_rows_by_collapsed_keys(rows, collapsed_row_keys)
+    columns = prepared.get("columns") or []
+    prepared["rows"] = apply_number_format_to_rows(rows, columns, fmt)
+    if prepared.get("totals"):
+        prepared["totals"] = apply_number_format_to_totals(prepared["totals"], fmt)
     return prepared
 
 
@@ -171,17 +184,7 @@ def _column_alignment(col: dict[str, Any]) -> str:
 
 
 def _parse_decimal(value: object) -> Decimal | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, Decimal):
-        return value
-    text = str(value).strip().replace(",", "")
-    if not text or text == "—":
-        return None
-    try:
-        return Decimal(text)
-    except InvalidOperation:
-        return None
+    return parse_decimal_value(value)
 
 
 def _tabular_rows(report: dict[str, Any]) -> tuple[list[str], list[list[Any]], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -326,97 +329,29 @@ def build_report_xlsx_bytes(report: dict[str, Any]) -> bytes:
 
 def build_hierarchy_report_pdf_bytes(report: dict[str, Any]) -> bytes:
     """QuickBooks-style hierarchy PDF matching the on-screen preview layout."""
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
-
-    register_pdf_fonts()
     meta = report.get("meta") or {}
     columns = report.get("columns") or []
     source_rows = report.get("rows") or []
-
-    company = meta.get("company_name") or ""
-    title = meta.get("title") or "Report"
-    period = _period_label(meta)
-
-    page_width = A4[0] - 72
-    money_cols = [idx for idx, col in enumerate(columns) if _column_alignment(col) == "right"]
-    if money_cols:
-        money_width = page_width * 0.28
-        label_width = page_width - money_width * len(money_cols)
-        col_widths = [label_width if idx not in money_cols else money_width for idx in range(len(columns))]
-    else:
-        col_widths = [page_width / max(len(columns), 1)] * max(len(columns), 1)
-
-    header_cells = [
-        pdf_cell_paragraph(col["label"], bold=True, align=_column_alignment(col), font_size=7)
-        for col in columns
-    ]
-    table_data: list[list[Any]] = [header_cells]
-    row_types: list[str] = ["header"]
-
-    for row in source_rows:
-        row_type = str(row.get("row_type") or "detail")
-        is_bold = row_type in ("section_header", "group_header", "section_total", "grand_total")
-        cells = []
-        for col in columns:
-            col_id = col["id"]
-            raw = _format_cell(row, col_id, hierarchy=True)
-            align = _column_alignment(col)
-            cells.append(pdf_cell_paragraph(raw, bold=is_bold, align=align, font_size=8))
-        table_data.append(cells)
-        row_types.append(row_type)
-
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        leftMargin=36,
-        rightMargin=36,
-        topMargin=48,
-        bottomMargin=36,
+    return build_hierarchy_pdf(
+        company=meta.get("company_name") or "",
+        title=meta.get("title") or "Report",
+        period=_period_label(meta),
+        columns=columns,
+        source_rows=source_rows,
+        format_cell=lambda row, col_id: _format_cell(row, col_id, hierarchy=True),
     )
-    story: list[Any] = []
-    if company:
-        story.append(pdf_title_paragraph(company, bold=True, font_size=10))
-    story.append(pdf_title_paragraph(title, font_size=14))
-    if period:
-        story.append(pdf_title_paragraph(period, font_size=8, text_color="#64748b"))
-    story.append(Spacer(1, 8))
 
-    table = Table(table_data, colWidths=col_widths, repeatRows=1)
-    style_commands: list[tuple[Any, ...]] = [
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(f"#{HEADER_FILL}")),
-        ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
-        ("TOPPADDING", (0, 0), (-1, 0), 6),
-        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#e2e8f0")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 1), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 1), (-1, -1), 3),
-    ]
 
-    for row_idx, row_type in enumerate(row_types[1:], start=1):
-        source_row = source_rows[row_idx - 1]
-        indent = int(source_row.get("indent_level") or 0)
-        if indent:
-            style_commands.append(("LEFTPADDING", (0, row_idx), (0, row_idx), 4 + indent * 12))
-
-        if row_type in ("section_header", "group_header"):
-            style_commands.append(("BACKGROUND", (0, row_idx), (-1, row_idx), colors.HexColor(f"#{SECTION_FILL}")))
-        elif row_type in ("section_total", "grand_total"):
-            style_commands.extend(
-                [
-                    ("BACKGROUND", (0, row_idx), (-1, row_idx), colors.HexColor(f"#{TOTAL_FILL}")),
-                    ("LINEABOVE", (0, row_idx), (-1, row_idx), 0.5, colors.HexColor("#cbd5e1")),
-                ]
-            )
-
-    table.setStyle(TableStyle(style_commands))
-    story.append(table)
-    doc.build(story)
-    return buffer.getvalue()
+def _totals_pdf_lines(report: dict[str, Any]) -> list[str]:
+    totals = report.get("totals") or {}
+    lines: list[str] = []
+    if totals.get("total_debit") is not None and totals.get("total_credit") is not None:
+        lines.append(f"Total Debit: {totals['total_debit']}    Total Credit: {totals['total_credit']}")
+    elif totals.get("total_debit"):
+        lines.append(f"Total Debit: {totals['total_debit']}")
+    elif totals.get("total_credit"):
+        lines.append(f"Total Credit: {totals['total_credit']}")
+    return lines
 
 
 def build_report_pdf_bytes(report: dict[str, Any]) -> bytes:
@@ -425,12 +360,14 @@ def build_report_pdf_bytes(report: dict[str, Any]) -> bytes:
 
     headers, rows, columns, _ = _tabular_rows(report)
     meta = report.get("meta") or {}
-    return build_tabular_pdf_bytes(
-        meta=meta,
-        period_label=_period_label(meta),
+    return build_tabular_pdf(
+        company=meta.get("company_name") or "",
+        title=meta.get("title") or "Report",
+        period=_period_label(meta),
         headers=headers,
         rows=rows,
         columns=columns,
+        totals_lines=_totals_pdf_lines(report),
     )
 
 
@@ -439,9 +376,15 @@ def export_report_response(
     export_format: str,
     *,
     collapsed_row_keys: list[str] | None = None,
+    number_format: dict[str, Any] | None = None,
 ) -> HttpResponse:
     """Return an HttpResponse attachment for csv, xlsx, or pdf."""
-    prepared = prepare_report_for_export(report, collapsed_row_keys=collapsed_row_keys)
+    fmt = number_format if number_format is not None else (report.get("meta") or {}).get("number_format")
+    prepared = prepare_report_for_export(
+        report,
+        collapsed_row_keys=collapsed_row_keys,
+        number_format=fmt,
+    )
     fmt = (export_format or "csv").lower()
     filename = build_export_filename(prepared, fmt)
 
