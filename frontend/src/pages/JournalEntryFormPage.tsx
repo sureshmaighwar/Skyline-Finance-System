@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Upload } from "lucide-react";
+import { Printer, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import api from "../api";
 import { apiData } from "../envelope";
 import { fetchBankAccounts } from "../lib/bankAccounts";
+import { downloadJournalPdf } from "../lib/documentPdf";
 import { QbCurrencyRateBar } from "../components/accounting/qb/QbCurrencyRateBar";
 import { QbDocumentFooter } from "../components/accounting/qb/QbDocumentFooter";
 import { QbDocumentTaxSummary } from "../components/accounting/qb/QbDocumentTaxSummary";
@@ -288,7 +289,15 @@ export default function JournalEntryFormPage() {
                 setLines([emptyJournalLine(), emptyJournalLine()]);
                 setMemo("");
               }}
-              onPrint={() => window.print()}
+              onPrint={() => {
+                if (isNew || !id) {
+                  toast.error("Save the journal entry before printing.");
+                  return;
+                }
+                void downloadJournalPdf(Number(id), journalNo || id).catch(() => {
+                  toast.error("Could not generate journal entry PDF.");
+                });
+              }}
               onSave={() => {
                 if (validate()) saveMutation.mutate();
               }}
@@ -300,7 +309,33 @@ export default function JournalEntryFormPage() {
               }}
               saving={saveMutation.isPending}
             />
-          ) : null}
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-[var(--qb-border)] pt-4">
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard/accounting-team/journal-entries")}
+                className="rounded border border-[var(--qb-border)] px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Back to list
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isNew || !id) {
+                    toast.error("Save the journal entry before printing.");
+                    return;
+                  }
+                  void downloadJournalPdf(Number(id), journalNo || id).catch(() => {
+                    toast.error("Could not generate journal entry PDF.");
+                  });
+                }}
+                className="inline-flex items-center gap-2 rounded bg-[var(--qb-green,#2ca01c)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+              >
+                <Printer className="h-4 w-4" />
+                Print / Download PDF
+              </button>
+            </div>
+          )}
         </QbCard>
       </QbPageShell>
     </DashboardLayout>

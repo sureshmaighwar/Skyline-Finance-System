@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 
 import api from "../api";
 import { apiData } from "../envelope";
 import { getApiErrorMessage } from "../lib/apiErrors";
+import { downloadBillPdf } from "../lib/documentPdf";
 import { BillCategoryLineGrid } from "../components/accounting/qb/BillCategoryLineGrid";
 import { BillItemLineGrid } from "../components/accounting/qb/BillItemLineGrid";
 import { QbCurrencyRateBar } from "../components/accounting/qb/QbCurrencyRateBar";
@@ -27,7 +29,7 @@ import {
   type BillCategoryLine,
   type BillItemLine,
 } from "../lib/accountingDocs";
-import { deskTodayIso } from "../lib/expenses";
+import { deskTodayIso, formatExpenseMoney } from "../lib/expenses";
 import { buildTaxRatesById, computeBillLiveTotals } from "../lib/taxTotals";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -60,6 +62,7 @@ export default function BillFormPage() {
   const [categoryLines, setCategoryLines] = useState<BillCategoryLine[]>([emptyBillCategoryLine()]);
   const [itemLines, setItemLines] = useState<BillItemLine[]>([emptyBillItemLine()]);
   const [supplierDrawerOpen, setSupplierDrawerOpen] = useState(false);
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["bill", id],
@@ -238,11 +241,20 @@ export default function BillFormPage() {
     <DashboardLayout role="accounting_team" contentWidth="wide" title={isNew ? "New Bill" : `Bill ${billNo || id}`} subtitle="Accounts payable bill entry.">
       <QbBackButton fallbackPath="/dashboard/accounting-team/bills" />
       <QbPageShell title={isNew ? "New Bill" : `Bill ${billNo || id}`} className="qb-page-compact qb-bill-form">
-        <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
-          <QbCard className="space-y-6 p-4 sm:p-6">
+        <div className="qb-bill-layout">
+          <QbCard className="qb-bill-main-card space-y-6 p-4 sm:p-6">
+            <div className="qb-bill-hero">
+              <h2 className="qb-bill-hero-title">Bill</h2>
+              <div className="qb-bill-balance xl:hidden">
+                <p className="qb-bill-balance-label">Total ({currencyCode})</p>
+                <p className="qb-bill-balance-value">{formatExpenseMoney(liveTotals.total, currencyCode)}</p>
+              </div>
+            </div>
+
+            {!headerCollapsed ? (
             <div className="qb-bill-fields gap-4">
               <QbSupplierSelect value={supplierId} onChange={setSupplierId} onAddNew={() => setSupplierDrawerOpen(true)} />
-              <div className="md:col-span-2">
+              <div className="md:col-span-2 min-w-0">
                 <label className="mb-1 block text-xs font-medium text-slate-600">Mailing address</label>
                 {showFullAddress ? (
                   <>
@@ -274,12 +286,13 @@ export default function BillFormPage() {
               <QbSearchableSelect label="Terms" value={termId} options={termOptions} onChange={setTermId} />
               <QbDatePicker label="Bill date" value={billDate} onChange={setBillDate} />
               <QbDatePicker label="Due date" value={dueDate} onChange={setDueDate} />
-              <div>
+              <div className="min-w-0">
                 <label className="mb-1 block text-xs font-medium text-slate-600">Bill no.</label>
-                <input value={billNo} onChange={(e) => setBillNo(e.target.value)} className="qb-input w-full rounded border px-3 py-2 text-sm" />
+                <input value={billNo} onChange={(e) => setBillNo(e.target.value)} className="qb-input w-full min-w-0 rounded border px-3 py-2 text-sm" />
               </div>
-              <div className="md:col-span-2">
+              <div className="md:col-span-2 min-w-0">
                 <QbCurrencyRateBar
+                  className="qb-currency-rate-bar"
                   currencyId={currencyId}
                   onCurrencyChange={(nextId) => {
                     setCurrencyId(nextId);
@@ -290,7 +303,23 @@ export default function BillFormPage() {
                 />
               </div>
             </div>
-            <div className="qb-bill-line-grid">
+            ) : null}
+
+            <button type="button" className="qb-bill-collapse-toggle" onClick={() => setHeaderCollapsed((v) => !v)}>
+              {headerCollapsed ? (
+                <>
+                  <ChevronDown className="h-4 w-4" />
+                  Show bill details
+                </>
+              ) : (
+                <>
+                  <ChevronUp className="h-4 w-4" />
+                  Hide bill details
+                </>
+              )}
+            </button>
+
+            <div className="qb-bill-line-scroll">
               <BillCategoryLineGrid
                 lines={categoryLines}
                 currencyCode={currencyCode}
@@ -302,7 +331,7 @@ export default function BillFormPage() {
                 onRemoveLine={(i) => setCategoryLines((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== i)))}
               />
             </div>
-            <div className="qb-bill-line-grid">
+            <div className="qb-bill-line-scroll">
               <BillItemLineGrid
                 lines={itemLines}
                 currencyCode={currencyCode}
@@ -319,16 +348,27 @@ export default function BillFormPage() {
             {!isNew ? (
               <QbAttachmentZone attachments={detailQuery.data?.attachments ?? []} onUpload={() => toast.message("Upload when bill is saved.")} onDelete={() => undefined} />
             ) : null}
+            <div className="xl:hidden">
+              <QbDocumentTaxSummary {...liveTotals} currencyCode={currencyCode} />
+            </div>
             <QbDocumentFooter
               onCancel={() => navigate("/dashboard/accounting-team/bills")}
-              onPrint={() => window.print()}
+              onPrint={() => {
+                if (isNew || !id) {
+                  toast.error("Save the bill before printing.");
+                  return;
+                }
+                void downloadBillPdf(Number(id), billNo || id).catch(() => {
+                  toast.error("Could not generate bill PDF.");
+                });
+              }}
               onSave={() => validate() && saveMutation.mutate()}
               onSaveAndNew={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/bills/new") })}
               onSaveAndClose={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/bills") })}
               saving={saveMutation.isPending}
             />
           </QbCard>
-          <QbCard className="qb-bill-totals-card h-fit p-4">
+          <QbCard className="qb-bill-totals-card hidden h-fit min-w-0 p-4 xl:block">
             <QbDocumentTaxSummary {...liveTotals} currencyCode={currencyCode} variant="sidebar" />
           </QbCard>
         </div>

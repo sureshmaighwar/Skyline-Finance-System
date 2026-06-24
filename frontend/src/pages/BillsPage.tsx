@@ -12,13 +12,22 @@ import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { ExportMenuButton } from "../components/export/ExportMenuButton";
-import { deleteBill, exportBills, fetchBills, type BillListRow } from "../lib/accountingDocs";
+import { deleteBill, exportBills, fetchBills, voidRegisterBillPayments, type BillListRow } from "../lib/accountingDocs";
 import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { getApiErrorMessage } from "../lib/apiErrors";
+import { formatExpenseMoney } from "../lib/expenses";
 import { last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
+
+function isRegisterManualBill(row: BillListRow): boolean {
+  return row.supplier_name === "Register Manual" || (row.bill_no || "").startsWith("RM-");
+}
+
+function canVoidBill(row: BillListRow): boolean {
+  return (row.status === "paid" || row.status === "partial") && isRegisterManualBill(row);
+}
 
 function canDeleteBill(row: BillListRow): boolean {
   if (row.status === "paid") return false;
@@ -45,6 +54,7 @@ export default function BillsPage() {
   const [ordering, setOrdering] = useState("-bill_date");
   const [statusFilter, setStatusFilter] = useState<"" | "unpaid" | "paid">("");
   const [deleteTarget, setDeleteTarget] = useState<BillListRow | null>(null);
+  const [voidTarget, setVoidTarget] = useState<BillListRow | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
 
@@ -63,6 +73,19 @@ export default function BillsPage() {
         status: statusFilter || undefined,
       }),
     placeholderData: keepPreviousData,
+  });
+
+  const voidMutation = useMutation({
+    mutationFn: voidRegisterBillPayments,
+    onSuccess: () => {
+      toast.success("Bill payments voided.");
+      setVoidTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["bills"] });
+      void queryClient.invalidateQueries({ queryKey: ["pay-bills"] });
+      void queryClient.invalidateQueries({ queryKey: ["suppliers-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["bank-register"] });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Void failed.")),
   });
 
   const deleteMutation = useMutation({
@@ -185,6 +208,7 @@ export default function BillsPage() {
               <>
                 {rows.map((row) => {
                   const deletable = canDeleteBill(row);
+                  const voidable = canVoidBill(row);
                   return (
                   <tr key={row.id} className="cursor-pointer border-b hover:bg-sky-50/60" onClick={() => navigate(`/dashboard/accounting-team/bills/${row.id}`)}>
                     <td className="px-4 py-3 font-medium">{row.bill_no || row.id}</td>
@@ -192,22 +216,33 @@ export default function BillsPage() {
                     <td className="px-4 py-3">{row.bill_date}</td>
                     <td className="px-4 py-3">{row.due_date ?? "—"}</td>
                     <td className="px-4 py-3 capitalize">{row.status}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{row.total}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{row.balance_due}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{formatExpenseMoney(row.total, row.currency_code ?? undefined)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{formatExpenseMoney(row.balance_due, row.currency_code ?? undefined)}</td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      {deletable ? (
-                        <button
-                          type="button"
-                          className="text-rose-600 text-xs font-semibold"
-                          onClick={() => setDeleteTarget(row)}
-                        >
-                          Delete
-                        </button>
-                      ) : (
-                        <span className="cursor-not-allowed text-xs text-slate-400" title={deleteBlockedReason(row)}>
-                          Delete
-                        </span>
-                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {voidable ? (
+                          <button
+                            type="button"
+                            className="text-amber-700 text-xs font-semibold"
+                            onClick={() => setVoidTarget(row)}
+                          >
+                            Void
+                          </button>
+                        ) : null}
+                        {deletable ? (
+                          <button
+                            type="button"
+                            className="text-rose-600 text-xs font-semibold"
+                            onClick={() => setDeleteTarget(row)}
+                          >
+                            Delete
+                          </button>
+                        ) : (
+                          <span className="cursor-not-allowed text-xs text-slate-400" title={deleteBlockedReason(row)}>
+                            Delete
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                   );
@@ -217,6 +252,15 @@ export default function BillsPage() {
           />
         </QbCard>
       </QbPageShell>
+      <ConfirmDialog
+        open={voidTarget !== null}
+        title={voidTarget ? `Void payments on bill ${voidTarget.bill_no || voidTarget.id}?` : "Void bill payments?"}
+        description="Removes linked bill payments and register rows. The bill will reopen."
+        confirmLabel="Void"
+        loading={voidMutation.isPending}
+        onClose={() => setVoidTarget(null)}
+        onConfirm={() => voidTarget && voidMutation.mutate(voidTarget.id)}
+      />
       <ConfirmDialog
         open={deleteTarget !== null}
         title={deleteTarget ? `Delete bill ${deleteTarget.bill_no || deleteTarget.id}?` : "Delete bill?"}

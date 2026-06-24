@@ -127,10 +127,12 @@ export type SupplierTransactionRow = {
   amount: string;
   balance: string;
   running_balance?: string;
+  running_balance_currency_code?: string;
   status: string;
   source_id: number;
   edit_path: string;
   currency_code: string;
+  currency_mismatch?: boolean;
 };
 
 export type SupplierTransactionsResponse = {
@@ -151,6 +153,7 @@ export type SupplierTransactionsResponse = {
     qb_total: number;
   };
   import_hint?: string;
+  currency_mismatch_count?: number;
   count: number;
   page: number;
   limit: number;
@@ -501,6 +504,14 @@ export async function updateBill(id: number, payload: Record<string, unknown>) {
 
 export async function deleteBill(id: number) {
   return apiData(await api.delete(`/api/bills/${id}/`));
+}
+
+export async function voidRegisterBillPayments(id: number) {
+  return apiData(await api.post(`/api/bills/${id}/void-payments/`));
+}
+
+export async function voidBillPayment(paymentId: number) {
+  return apiData(await api.post(`/api/pay-bills/${paymentId}/void/`));
 }
 
 export async function fetchPayBills(params: Record<string, string | number | undefined>) {

@@ -18,10 +18,167 @@ type BillItemLineGridProps = {
   onRemoveLine: (index: number) => void;
 };
 
+function BillItemLineFields({
+  line,
+  index,
+  currencyCode,
+  productOptions,
+  taxDisabled,
+  onUpdateLine,
+  onCopyLine,
+  onRemoveLine,
+  layout,
+}: {
+  line: BillItemLine;
+  index: number;
+  currencyCode: string;
+  productOptions: { value: string; label: string }[];
+  taxDisabled: boolean;
+  onUpdateLine: (index: number, patch: Partial<BillItemLine>) => void;
+  onCopyLine: (index: number) => void;
+  onRemoveLine: (index: number) => void;
+  layout: "table" | "card";
+}) {
+  const inputClass = "qb-input w-full min-w-0 rounded border border-[var(--qb-border)] px-2 py-1.5";
+
+  const productField = (
+    <QbSearchableSelect
+      value={line.product_service_id ? String(line.product_service_id) : ""}
+      options={productOptions}
+      placeholder="Select a product"
+      onChange={(v) => onUpdateLine(index, { product_service_id: v ? Number(v) : null })}
+    />
+  );
+
+  const descriptionField = (
+    <input
+      value={line.description}
+      onChange={(e) => onUpdateLine(index, { description: e.target.value })}
+      dir="auto"
+      className={inputClass}
+    />
+  );
+
+  const qtyField = (
+    <input
+      type="number"
+      step="0.01"
+      value={line.qty}
+      onChange={(e) => {
+        const qty = e.target.value;
+        const rate = Number.parseFloat(line.rate) || 0;
+        onUpdateLine(index, { qty, amount: ((Number.parseFloat(qty) || 0) * rate).toFixed(2) });
+      }}
+      className={`${inputClass} text-right`}
+    />
+  );
+
+  const rateField = (
+    <QbAmountInput
+      value={line.rate}
+      currencyCode={currencyCode}
+      onChange={(v) => {
+        const rate = v;
+        const qty = Number.parseFloat(line.qty) || 0;
+        onUpdateLine(index, { rate, amount: (qty * (Number.parseFloat(rate) || 0)).toFixed(2) });
+      }}
+    />
+  );
+
+  const amountField = (
+    <QbAmountInput value={line.amount} currencyCode={currencyCode} onChange={(v) => onUpdateLine(index, { amount: v })} />
+  );
+
+  const taxField = (
+    <QbTaxSelect
+      label={layout === "card" ? "Tax" : ""}
+      value={line.tax_rate_id ? String(line.tax_rate_id) : ""}
+      onChange={(v) => onUpdateLine(index, { tax_rate_id: v ? Number(v) : null })}
+      disabled={taxDisabled}
+    />
+  );
+
+  const billableField = (
+    <label className="flex items-center gap-2 text-sm text-slate-600">
+      <input type="checkbox" checked={line.billable} onChange={(e) => onUpdateLine(index, { billable: e.target.checked })} />
+      {layout === "card" ? <span>Billable</span> : null}
+    </label>
+  );
+
+  const nameField = (
+    <QbNameSelect
+      value={formatNameSelection(line.customer_id, line.project_id)}
+      onChange={(v) => {
+        const parsed = parseNameSelection(v);
+        onUpdateLine(index, {
+          customer_id: parsed.customer_id,
+          project_id: parsed.project_id,
+        });
+      }}
+    />
+  );
+
+  if (layout === "table") {
+    return (
+      <>
+        <td className="min-w-[200px] px-2 py-2">{productField}</td>
+        <td className="px-2 py-2">{descriptionField}</td>
+        <td className="px-2 py-2">{qtyField}</td>
+        <td className="px-2 py-2">{rateField}</td>
+        <td className="px-2 py-2">{amountField}</td>
+        <td className="px-2 py-2">{taxField}</td>
+        <td className="px-2 py-2 pt-3 text-center">{billableField}</td>
+        <td className="px-2 py-2">{nameField}</td>
+        <td className="px-2 py-2 pt-2">
+          <QbLineActions onCopy={() => onCopyLine(index)} onDelete={() => onRemoveLine(index)} />
+        </td>
+      </>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label className="mb-1 block text-xs font-medium text-slate-600">Product/service</label>
+        {productField}
+      </div>
+      <div>
+        <label className="mb-1 block text-xs font-medium text-slate-600">Description</label>
+        {descriptionField}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-600">Qty</label>
+          {qtyField}
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-600">Rate ({currencyCode})</label>
+          {rateField}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-600">Amount ({currencyCode})</label>
+          {amountField}
+        </div>
+        {taxField}
+      </div>
+      <div>
+        <label className="mb-1 block text-xs font-medium text-slate-600">Customer/Project</label>
+        {nameField}
+      </div>
+      <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+        {billableField}
+        <QbLineActions onCopy={() => onCopyLine(index)} onDelete={() => onRemoveLine(index)} />
+      </div>
+    </div>
+  );
+}
+
 export function BillItemLineGrid({
   lines,
   currencyCode,
-  taxDisabled,
+  taxDisabled = false,
   onUpdateLine,
   onAddLine,
   onCopyLine,
@@ -35,84 +192,59 @@ export function BillItemLineGrid({
   const productOptions = (productsQuery.data ?? []).map((p) => ({ value: String(p.id), label: p.name }));
 
   return (
-    <QbEditableLineTable
-      title="Item details"
-      columns={["Product/Service", "Description", "Qty", "Rate", "Amount", "Tax", "Billable", "Customer/Project"]}
-      onAddLine={onAddLine}
-    >
-      {lines.map((line, index) => (
-        <tr key={index} className="border-b border-slate-100 align-top">
-          <td className="px-2 py-2 pt-3">{index + 1}</td>
-          <td className="px-2 py-2">
-            <QbSearchableSelect
-              value={line.product_service_id ? String(line.product_service_id) : ""}
-              options={productOptions}
-              onChange={(v) => onUpdateLine(index, { product_service_id: v ? Number(v) : null })}
-            />
-          </td>
-          <td className="px-2 py-2">
-            <input
-              value={line.description}
-              onChange={(e) => onUpdateLine(index, { description: e.target.value })}
-              dir="auto"
-              className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5"
-            />
-          </td>
-          <td className="px-2 py-2">
-            <input
-              type="number"
-              step="0.01"
-              value={line.qty}
-              onChange={(e) => {
-                const qty = e.target.value;
-                const rate = Number.parseFloat(line.rate) || 0;
-                const amount = (Number.parseFloat(qty) || 0) * rate;
-                onUpdateLine(index, { qty, amount: amount.toFixed(2) });
-              }}
-              className="qb-input w-full rounded border border-[var(--qb-border)] px-2 py-1.5 text-right"
-            />
-          </td>
-          <td className="px-2 py-2">
-            <QbAmountInput
-              value={line.rate}
+    <div className="min-w-0">
+      <h3 className="qb-bill-section-title">Item details</h3>
+
+      <div className="qb-line-grid-desktop">
+        <QbEditableLineTable
+          title=""
+          columns={["Product/Service", "Description", "Qty", "Rate", "Amount", "Tax", "Billable", "Customer/Project"]}
+          onAddLine={onAddLine}
+        >
+          {lines.map((line, index) => (
+            <tr key={index} className="border-b border-slate-100 align-top">
+              <td className="px-2 py-2 pt-3">{index + 1}</td>
+              <BillItemLineFields
+                line={line}
+                index={index}
+                currencyCode={currencyCode}
+                productOptions={productOptions}
+                taxDisabled={taxDisabled}
+                onUpdateLine={onUpdateLine}
+                onCopyLine={onCopyLine}
+                onRemoveLine={onRemoveLine}
+                layout="table"
+              />
+            </tr>
+          ))}
+        </QbEditableLineTable>
+      </div>
+
+      <div className="qb-line-grid-mobile space-y-3">
+        {lines.map((line, index) => (
+          <div key={index} className="qb-line-card">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Item {index + 1}</p>
+            <BillItemLineFields
+              line={line}
+              index={index}
               currencyCode={currencyCode}
-              onChange={(v) => {
-                const rate = v;
-                const qty = Number.parseFloat(line.qty) || 0;
-                onUpdateLine(index, { rate, amount: (qty * (Number.parseFloat(rate) || 0)).toFixed(2) });
-              }}
+              productOptions={productOptions}
+              taxDisabled={taxDisabled}
+              onUpdateLine={onUpdateLine}
+              onCopyLine={onCopyLine}
+              onRemoveLine={onRemoveLine}
+              layout="card"
             />
-          </td>
-          <td className="px-2 py-2">
-            <QbAmountInput value={line.amount} currencyCode={currencyCode} onChange={(v) => onUpdateLine(index, { amount: v })} />
-          </td>
-          <td className="px-2 py-2">
-            <QbTaxSelect
-              value={line.tax_rate_id ? String(line.tax_rate_id) : ""}
-              onChange={(v) => onUpdateLine(index, { tax_rate_id: v ? Number(v) : null })}
-              disabled={taxDisabled}
-            />
-          </td>
-          <td className="px-2 py-2 pt-3 text-center">
-            <input type="checkbox" checked={line.billable} onChange={(e) => onUpdateLine(index, { billable: e.target.checked })} />
-          </td>
-          <td className="px-2 py-2">
-            <QbNameSelect
-              value={formatNameSelection(line.customer_id, line.project_id)}
-              onChange={(v) => {
-                const parsed = parseNameSelection(v);
-                onUpdateLine(index, {
-                  customer_id: parsed.customer_id,
-                  project_id: parsed.project_id,
-                });
-              }}
-            />
-          </td>
-          <td className="px-2 py-2 pt-2">
-            <QbLineActions onCopy={() => onCopyLine(index)} onDelete={() => onRemoveLine(index)} />
-          </td>
-        </tr>
-      ))}
-    </QbEditableLineTable>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={onAddLine}
+          className="w-full rounded border border-[var(--qb-border)] px-3 py-2 text-sm hover:bg-slate-50 sm:w-auto"
+        >
+          Add item
+        </button>
+      </div>
+    </div>
   );
 }
