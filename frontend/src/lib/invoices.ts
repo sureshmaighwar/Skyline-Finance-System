@@ -174,9 +174,39 @@ export async function deleteInvoice(id: number) {
   return apiData(await api.delete(`/api/invoices/${id}/`));
 }
 
+export async function deleteInvoicePayment(paymentId: number) {
+  return apiData(await api.delete(`/api/receive-payments/${paymentId}/`));
+}
+
+export type ReceivePaymentListRow = {
+  id: number;
+  payment_date: string;
+  reference_no: string;
+  customer_label: string;
+  deposit_account_label: string;
+  amount_received: string;
+  currency_code: string | null;
+  memo: string;
+};
+
+export async function fetchReceivePayments(params: Record<string, string | number | undefined>) {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== "") search.set(k, String(v));
+  });
+  const q = search.toString();
+  return apiData<Paginated<ReceivePaymentListRow>>(await api.get(`/api/receive-payments/${q ? `?${q}` : ""}`));
+}
+
 export async function exportInvoices(format: "csv" | "xlsx" | "pdf", params: Record<string, string | undefined>) {
-  const { downloadListExport } = await import("./exports");
-  await downloadListExport("invoices", format, params);
+  const search = new URLSearchParams();
+  search.set("format", format);
+  Object.entries(params).forEach(([k, v]) => {
+    if (v) search.set(k, v);
+  });
+  const today = deskTodayIso();
+  const res = await api.get(`/api/invoices/export?${search.toString()}`, { responseType: "blob" });
+  downloadBlob(res.data as Blob, `invoices-${today}.${format}`);
 }
 
 export async function exportInvoicesCsv(params: Record<string, string | undefined>) {
@@ -221,9 +251,14 @@ export async function fetchCustomerBalance(customerRoomId: number | null, custom
 }
 
 export async function findInvoiceByNo(params: Record<string, string | number | undefined>) {
-  return apiData<{ id: number; invoice_no: string; open_balance: string }>(
-    await api.get(`/api/receive-payments/find-invoice/${qs(params)}`),
-  );
+  return apiData<{
+    id: number;
+    invoice_no: string;
+    open_balance: string;
+    customer_room_id: number | null;
+    customer_unit_label: string;
+    currency_id: number | null;
+  }>(await api.get(`/api/receive-payments/find-invoice/${qs(params)}`));
 }
 
 export async function createReceivePayment(payload: Record<string, unknown>) {

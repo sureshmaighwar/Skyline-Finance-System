@@ -1,0 +1,12 @@
+section,field,value
+summary,account_code,51101
+summary,import_run_id,1
+summary,strict_sheet_code,True
+summary,workbook_row_count,126
+summary,register_gl_row_count,126
+summary,non_gl_register_row_count,20
+summary,workbook_signed_sum,8883233.48
+summary,register_gl_signed_sum,8883233.48
+summary,delta_register_vs_workbook,0.00
+summary,extra_in_register_count,0
+summary,extra_register_ids,[]

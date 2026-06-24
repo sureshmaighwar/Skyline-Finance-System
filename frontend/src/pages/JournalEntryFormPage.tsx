@@ -15,8 +15,10 @@ import { JournalEntryLineGrid } from "../components/accounting/qb/JournalEntryLi
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbDatePicker, QbPageShell } from "../components/expenses/qb/QbShell";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import {
   createJournalEntry,
+  deleteJournalEntry,
   emptyJournalLine,
   fetchJournalEntry,
   fetchNextJournalNo,
@@ -27,6 +29,7 @@ import {
 } from "../lib/accountingDocs";
 import { deskTodayIso, type ExpenseDetail } from "../lib/expenses";
 import { buildTaxRatesById, computeJournalTaxSummary } from "../lib/taxTotals";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
 
@@ -45,6 +48,7 @@ export default function JournalEntryFormPage() {
   const [memo, setMemo] = useState("");
   const [taxMode, setTaxMode] = useState<ExpenseDetail["tax_mode"]>("exclusive");
   const [lines, setLines] = useState<JournalEntryLine[]>([emptyJournalLine(), emptyJournalLine()]);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["journal-entry", id],
@@ -117,7 +121,17 @@ export default function JournalEntryFormPage() {
     if (isNew && searchParams.get("import") === "1") fileRef.current?.click();
   }, [isNew, searchParams]);
 
-  const readOnly = Boolean(detailQuery.data?.is_posted);
+  const readOnly = Boolean(detailQuery.data?.is_voided);
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteJournalEntry(Number(id)),
+    onSuccess: () => {
+      toast.success("Journal entry deleted.");
+      void queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
+      navigate("/dashboard/accounting-team/journal-entries");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Delete failed.")),
+  });
 
   const validate = (): boolean => {
     if (!journalDate) {
@@ -318,6 +332,15 @@ export default function JournalEntryFormPage() {
               >
                 Back to list
               </button>
+              {!isNew ? (
+                <button
+                  type="button"
+                  onClick={() => setDeleteOpen(true)}
+                  className="rounded border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                >
+                  Delete
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -338,6 +361,14 @@ export default function JournalEntryFormPage() {
           )}
         </QbCard>
       </QbPageShell>
+      <ConfirmDialog
+        open={deleteOpen}
+        title={`Delete journal #${journalNo || id}?`}
+        description="This permanently removes the journal entry and all related register rows, including void reversals."
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => deleteMutation.mutate()}
+      />
     </DashboardLayout>
   );
 }

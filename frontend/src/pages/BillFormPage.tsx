@@ -18,8 +18,10 @@ import { SupplierFormDrawer } from "../components/accounting/SupplierFormDrawer"
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbAttachmentZone, QbCard, QbDatePicker, QbPageShell, QbSearchableSelect } from "../components/expenses/qb/QbShell";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import {
   createBill,
+  deleteBill,
   emptyBillCategoryLine,
   emptyBillItemLine,
   fetchBill,
@@ -63,6 +65,7 @@ export default function BillFormPage() {
   const [itemLines, setItemLines] = useState<BillItemLine[]>([emptyBillItemLine()]);
   const [supplierDrawerOpen, setSupplierDrawerOpen] = useState(false);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["bill", id],
@@ -133,7 +136,7 @@ export default function BillFormPage() {
 
   useEffect(() => {
     if (!isNew) return;
-    const prefillSupplier = searchParams.get("supplier_id");
+    const prefillSupplier = searchParams.get("supplier") || searchParams.get("supplier_id");
     if (prefillSupplier && !supplierId) setSupplierId(prefillSupplier);
   }, [isNew, searchParams, supplierId]);
 
@@ -235,6 +238,16 @@ export default function BillFormPage() {
       navigate(`/dashboard/accounting-team/bills/${data.id}`);
     },
     onError: (err) => toast.error(getApiErrorMessage(err, "Save failed.")),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteBill(Number(id)),
+    onSuccess: () => {
+      toast.success("Bill deleted.");
+      void queryClient.invalidateQueries({ queryKey: ["bills"] });
+      navigate("/dashboard/accounting-team/bills");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Delete failed.")),
   });
 
   return (
@@ -351,6 +364,13 @@ export default function BillFormPage() {
             <div className="xl:hidden">
               <QbDocumentTaxSummary {...liveTotals} currencyCode={currencyCode} />
             </div>
+            {!isNew ? (
+              <div className="mt-2">
+                <button type="button" className="text-sm text-red-600 hover:underline" onClick={() => setDeleteOpen(true)}>
+                  Delete bill
+                </button>
+              </div>
+            ) : null}
             <QbDocumentFooter
               onCancel={() => navigate("/dashboard/accounting-team/bills")}
               onPrint={() => {
@@ -374,6 +394,18 @@ export default function BillFormPage() {
         </div>
       </QbPageShell>
       <SupplierFormDrawer open={supplierDrawerOpen} onClose={() => setSupplierDrawerOpen(false)} onSaved={(sid) => setSupplierId(String(sid))} />
+      <ConfirmDialog
+        open={deleteOpen}
+        title={`Delete bill ${billNo || id}?`}
+        description={
+          detailQuery.data?.status === "paid" || detailQuery.data?.status === "partial"
+            ? "Deletes linked bill payments and register rows first."
+            : undefined
+        }
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => deleteMutation.mutate()}
+      />
     </DashboardLayout>
   );
 }

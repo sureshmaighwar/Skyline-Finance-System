@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 
 import api from "../../../api";
 import { apiData } from "../../../envelope";
-import { mergeRegisterUnitOptions } from "../../../lib/rentalUnits";
+import {
+  buildProjectOptions,
+  buildRoomOptions,
+  fetchProjectsDropdown,
+} from "../../../lib/customerProjects";
 import { QbGroupedUnitSelect } from "./QbGroupedUnitSelect";
 
 type QbInvoiceCustomerSelectProps = {
@@ -22,6 +25,12 @@ export function QbInvoiceCustomerSelect({
 }: QbInvoiceCustomerSelectProps) {
   const [search, setSearch] = useState("");
 
+  const projectsQuery = useQuery({
+    queryKey: ["projects-dropdown", search],
+    queryFn: () => fetchProjectsDropdown(search),
+    staleTime: 30_000,
+  });
+
   const roomsQuery = useQuery({
     queryKey: ["rooms-dropdown", search],
     queryFn: async () =>
@@ -31,26 +40,25 @@ export function QbInvoiceCustomerSelect({
     staleTime: 30_000,
   });
 
-  const options = useMemo(
-    () => mergeRegisterUnitOptions(roomsQuery.data ?? []),
-    [roomsQuery.data],
+  const groups = useMemo(
+    () => [
+      { title: "Projects", options: buildProjectOptions(projectsQuery.data ?? []) },
+      { title: "Rooms", options: buildRoomOptions(roomsQuery.data ?? []) },
+    ],
+    [projectsQuery.data, roomsQuery.data],
   );
 
   return (
-    <div>
-      <QbGroupedUnitSelect
-        label={label}
-        value={value}
-        options={options}
-        placeholder={placeholder}
-        onChange={onChange}
-        onSearchChange={setSearch}
-        isLoading={roomsQuery.isLoading}
-        isError={roomsQuery.isError}
-      />
-      <Link to="/dashboard/accounting-team/dropdown-setup" className="qb-link mt-1 inline-block text-xs">
-        + Add new
-      </Link>
-    </div>
+    <QbGroupedUnitSelect
+      label={label}
+      value={value}
+      groups={groups}
+      placeholder={placeholder}
+      searchPlaceholder="Search projects or rooms…"
+      onChange={onChange}
+      onSearchChange={setSearch}
+      isLoading={projectsQuery.isLoading || roomsQuery.isLoading}
+      isError={projectsQuery.isError || roomsQuery.isError}
+    />
   );
 }

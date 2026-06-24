@@ -35,6 +35,11 @@ export function parseUnitSelection(value: string): { unit_room_id?: number | nul
 
 export const ROOM_LIST_CAP = 40;
 
+/** Lowercase and strip all whitespace so "unit5" matches "Unit 5". */
+export function normalizeSearchText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, "");
+}
+
 export function mergeRegisterUnitOptions(rooms: { id: number; label: string }[]): QbSelectOption[] {
   const roomOpts = rooms.map((r) => ({ value: String(r.id), label: r.label, subLabel: "Room" }));
   const rentalOpts = RENTAL_UNITS.map((u) => ({
@@ -50,7 +55,7 @@ export function filterGroupedUnitOptions(
   options: QbSelectOption[],
   search: string,
 ): { rooms: QbSelectOption[]; rentalUnits: QbSelectOption[] } {
-  const q = search.trim().toLowerCase();
+  const q = normalizeSearchText(search.trim());
   const rooms = options.filter((o) => !isRentalUnitValue(o.value));
   const rentalUnits = options.filter((o) => isRentalUnitValue(o.value));
 
@@ -59,7 +64,7 @@ export function filterGroupedUnitOptions(
   }
 
   const match = (o: QbSelectOption) =>
-    o.label.toLowerCase().includes(q) || (o.subLabel?.toLowerCase().includes(q) ?? false);
+    normalizeSearchText(o.label).includes(q) || normalizeSearchText(o.subLabel ?? "").includes(q);
 
   return { rooms: rooms.filter(match), rentalUnits: rentalUnits.filter(match) };
 }

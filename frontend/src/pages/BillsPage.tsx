@@ -29,17 +29,15 @@ function canVoidBill(row: BillListRow): boolean {
   return (row.status === "paid" || row.status === "partial") && isRegisterManualBill(row);
 }
 
-function canDeleteBill(row: BillListRow): boolean {
-  if (row.status === "paid") return false;
-  if (row.status === "partial") return false;
-  if (row.status === "open") return true;
-  return Number.parseFloat(row.balance_due) < 0;
+function canDeleteBill(_row: BillListRow): boolean {
+  return true;
 }
 
 function deleteBlockedReason(row: BillListRow): string {
-  if (row.status === "paid") return "Paid bills cannot be deleted.";
-  if (row.status === "partial") return "Pay bills or void workflow required for partial bills.";
-  return "This bill cannot be deleted.";
+  if (row.status === "paid" || row.status === "partial") {
+    return "Deletes linked bill payments and register rows first.";
+  }
+  return "This bill will be permanently deleted.";
 }
 
 export default function BillsPage() {
@@ -207,7 +205,6 @@ export default function BillsPage() {
             rows={
               <>
                 {rows.map((row) => {
-                  const deletable = canDeleteBill(row);
                   const voidable = canVoidBill(row);
                   return (
                   <tr key={row.id} className="cursor-pointer border-b hover:bg-sky-50/60" onClick={() => navigate(`/dashboard/accounting-team/bills/${row.id}`)}>
@@ -229,19 +226,14 @@ export default function BillsPage() {
                             Void
                           </button>
                         ) : null}
-                        {deletable ? (
-                          <button
-                            type="button"
-                            className="text-rose-600 text-xs font-semibold"
-                            onClick={() => setDeleteTarget(row)}
-                          >
-                            Delete
-                          </button>
-                        ) : (
-                          <span className="cursor-not-allowed text-xs text-slate-400" title={deleteBlockedReason(row)}>
-                            Delete
-                          </span>
-                        )}
+                        <button
+                          type="button"
+                          className="text-rose-600 text-xs font-semibold"
+                          onClick={() => setDeleteTarget(row)}
+                          title={deleteBlockedReason(row)}
+                        >
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -264,6 +256,7 @@ export default function BillsPage() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title={deleteTarget ? `Delete bill ${deleteTarget.bill_no || deleteTarget.id}?` : "Delete bill?"}
+        description={deleteTarget ? deleteBlockedReason(deleteTarget) : undefined}
         loading={deleteMutation.isPending}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}

@@ -533,6 +533,51 @@ class ProjectGlIndexMergeTests(TestCase):
         sources = {row["source"] for row in result["results"]}
         self.assertIn("gl", sources)
 
+    def test_list_includes_live_invoice_when_gl_cache_exists(self) -> None:
+        """New app invoices must appear even when a GL JSON cache is present."""
+        from core.project_gl_index_services import save_project_gl_cache
+
+        save_project_gl_cache(
+            self.project,
+            [
+                {
+                    "id": "gl-108-hist",
+                    "date": "2025-01-01",
+                    "type": "Invoice",
+                    "number": "OLD-1",
+                    "name": "Unit 108",
+                    "memo": "Historical GL",
+                    "amount": "500.00",
+                    "currency_code": "EGP",
+                    "status": "Posted",
+                    "source": "gl",
+                    "source_id": None,
+                },
+            ],
+        )
+        invoice = Invoice.objects.create(
+            invoice_no="INV-8953",
+            customer_unit_label="Unit 108",
+            invoice_date=date(2026, 6, 1),
+            currency=self.currency,
+            total=Decimal("1200.00"),
+            subtotal=Decimal("1200.00"),
+            balance_due=Decimal("1200.00"),
+            status=Invoice.STATUS_OPEN,
+        )
+        InvoiceLine.objects.create(
+            invoice=invoice,
+            description="Rental",
+            qty=Decimal("1"),
+            rate=Decimal("1200.00"),
+            amount=Decimal("1200.00"),
+        )
+        result = list_project_transactions(self.project.id)
+        invoice_rows = [row for row in result["results"] if row.get("source") == "invoice"]
+        self.assertEqual(len(invoice_rows), 1)
+        self.assertEqual(invoice_rows[0]["number"], "INV-8953")
+        self.assertEqual(result["count"], 2)
+
     def test_unit108_scale_gl_index_dedupes_ledger_legs(self) -> None:
         """Simulate double GL legs (bank + AR) collapsing to one economic event."""
         from core.project_gl_index_services import gl_economic_event_key, save_project_gl_cache

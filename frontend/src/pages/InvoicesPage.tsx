@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Plus, Settings2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
 import { QbListFooterMeta, sortHintFromOrdering } from "../components/accounting/qb/QbListFooterMeta";
@@ -10,14 +11,18 @@ import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbDrawer, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { ExportMenuButton } from "../components/export/ExportMenuButton";
 import {
+  deleteInvoice,
   exportInvoices,
   fetchInvoices,
   INVOICE_COLUMNS,
   parseCustomerSelection,
   type InvoiceColumnId,
+  type InvoiceListRow,
 } from "../lib/invoices";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import { formatExpenseMoney, last12MonthsRange } from "../lib/expenses";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -25,6 +30,17 @@ import "../styles/quickbooks-bank.css";
 import "../styles/quickbooks-invoices.css";
 
 const COLUMN_STORAGE_KEY = "skyline_invoices_columns";
+
+function canDeleteInvoice(_row: InvoiceListRow): boolean {
+  return true;
+}
+
+function deleteBlockedReason(row: InvoiceListRow): string {
+  if (row.status === "paid" || row.status === "partial") {
+    return "Deletes linked receive payments and register rows first.";
+  }
+  return "This invoice will be permanently deleted.";
+}
 
 function readColumns(): InvoiceColumnId[] {
   try {
@@ -38,6 +54,7 @@ function readColumns(): InvoiceColumnId[] {
 
 export default function InvoicesPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const defaultRange = last12MonthsRange();
 
   const [search, setSearch] = useState("");
@@ -49,6 +66,7 @@ export default function InvoicesPage() {
   const [ordering, setOrdering] = useState("-invoice_date");
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState<InvoiceColumnId[]>(readColumns);
+  const [deleteTarget, setDeleteTarget] = useState<InvoiceListRow | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 350);
   const { customer_room_id, customer_unit_label } = parseCustomerSelection(customerValue);
@@ -74,6 +92,16 @@ export default function InvoicesPage() {
         ordering,
       }),
     placeholderData: keepPreviousData,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteInvoice,
+    onSuccess: () => {
+      toast.success("Invoice deleted.");
+      setDeleteTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Delete failed.")),
   });
 
   const rows = listQuery.data?.results ?? [];
@@ -218,20 +246,26 @@ export default function InvoicesPage() {
                     {show("currency_code") ? <td className="px-4 py-3">{row.currency_code}</td> : null}
                     {show("actions") ? (
                       <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        {row.status !== "paid" ? (
-                          <button
-                            type="button"
-                            className="qb-link text-sm"
-                            onClick={() => {
-                              const params = new URLSearchParams();
-                              if (row.customer_room_id) params.set("room", String(row.customer_room_id));
-                              if (row.customer_unit_label) params.set("unit", row.customer_unit_label);
-                              navigate(`/dashboard/accounting-team/receive-payments?${params.toString()}`);
-                            }}
-                          >
-                            Receive payment
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {row.status !== "paid" ? (
+                            <button
+                              type="button"
+                              className="qb-link text-sm"
+                              onClick={() => {
+                                const params = new URLSearchParams();
+                                if (row.customer_room_id) params.set("room", String(row.customer_room_id));
+                                if (row.customer_unit_label) params.set("unit", row.customer_unit_label);
+                                params.set("invoice", String(row.id));
+                                navigate(`/dashboard/accounting-team/receive-payments?${params.toString()}`);
+                              }}
+                            >
+                              Receive payment
+                            </button>
+                          ) : null}
+                          <button type="button" className="text-sm text-red-600 hover:underline" onClick={() => setDeleteTarget(row)} title={deleteBlockedReason(row)}>
+                            Delete
                           </button>
-                        ) : null}
+                        </div>
                       </td>
                     ) : null}
                   </tr>
@@ -260,6 +294,19 @@ export default function InvoicesPage() {
           ))}
         </div>
       </QbDrawer>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={deleteTarget ? `Delete invoice ${deleteTarget.invoice_no || deleteTarget.id}?` : "Delete invoice?"}
+        description={
+          deleteTarget && (deleteTarget.status === "paid" || deleteTarget.status === "partial")
+            ? deleteBlockedReason(deleteTarget)
+            : undefined
+        }
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
     </DashboardLayout>
   );
 }

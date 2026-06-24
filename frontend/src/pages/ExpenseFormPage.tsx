@@ -16,6 +16,7 @@ import {
   stripAmountCommas,
 } from "../lib/expenses";
 import { buildTaxRatesById } from "../lib/taxTotals";
+import { fetchSupplier } from "../lib/accountingDocs";
 import { QbDocumentTaxSummary } from "../components/accounting/qb/QbDocumentTaxSummary";
 import { QbSupplierSelect } from "../components/accounting/qb/QbSupplierSelect";
 import { QbChartAccountSelect } from "../components/bank/QbChartAccountSelect";
@@ -30,6 +31,8 @@ import {
   QbSearchableSelect,
   QbStickyFooter,
 } from "../components/expenses/qb/QbShell";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import "../styles/quickbooks-expenses.css";
 
 type RoomOption = { id: number; label: string };
@@ -58,6 +61,7 @@ export default function ExpenseFormPage() {
   const [roomSearch, setRoomSearch] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{ paymentAccount?: boolean; categoryLines?: number[] }>({});
   const [hydratedFrom, setHydratedFrom] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["expense", id],
@@ -137,7 +141,7 @@ export default function ExpenseFormPage() {
 
   useEffect(() => {
     if (!isNew) return;
-    const prefillSupplier = searchParams.get("supplier_id");
+    const prefillSupplier = searchParams.get("supplier") || searchParams.get("supplier_id");
     if (prefillSupplier && !supplierId) setSupplierId(prefillSupplier);
   }, [isNew, searchParams, supplierId]);
 
@@ -148,6 +152,13 @@ export default function ExpenseFormPage() {
       setCurrencyId(String(preferred.currency_id));
     }
   }, [isNew, paymentAccounts.rows, paymentAccountId, duplicateFromId]);
+
+  useEffect(() => {
+    if (!supplierId) return;
+    void fetchSupplier(Number(supplierId)).then((s) => {
+      if (s.currency_id) setCurrencyId(String(s.currency_id));
+    });
+  }, [supplierId]);
 
   const roomOptions = useMemo(
     () => (roomsQuery.data ?? []).map((r) => ({ value: String(r.id), label: r.label, subLabel: "Room" })),
@@ -276,6 +287,16 @@ export default function ExpenseFormPage() {
       navigate("/dashboard/accounting-team/expenses/new");
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Save failed."),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => apiData(await api.delete(`/api/expenses/${id}/`)),
+    onSuccess: () => {
+      toast.success("Expense deleted.");
+      void queryClient.invalidateQueries({ queryKey: ["expenses"] });
+      navigate("/dashboard/accounting-team/expenses");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Delete failed.")),
   });
 
   const uploadMutation = useMutation({
@@ -441,6 +462,14 @@ export default function ExpenseFormPage() {
         </QbCard>
       </QbPageShell>
 
+      {!isNew ? (
+        <div className="mx-auto max-w-6xl px-4 pb-2">
+          <button type="button" className="text-sm text-red-600 hover:underline" onClick={() => setDeleteOpen(true)}>
+            Delete expense
+          </button>
+        </div>
+      ) : null}
+
       <QbStickyFooter
         saving={saveMutation.isPending || saveAndNewMutation.isPending}
         onCancel={() => navigate("/dashboard/accounting-team/expenses")}
@@ -456,6 +485,13 @@ export default function ExpenseFormPage() {
         }}
         onSave={handleSave}
         onSaveAndNew={handleSaveAndNew}
+      />
+      <ConfirmDialog
+        open={deleteOpen}
+        title={`Delete expense ${refNo || id}?`}
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => deleteMutation.mutate()}
       />
     </DashboardLayout>
   );

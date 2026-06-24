@@ -13,19 +13,20 @@ function parseAmount(raw: string | number): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/**
+ * Amount received is derived from the per-invoice payments on the selected
+ * outstanding invoices (received === applied, no overpayment/credit path).
+ */
 export function computeReceivePaymentTotals(
-  amountReceived: string | number,
   linePayments: Record<number, string>,
   selectedIds: Set<number>,
 ): ReceivePaymentTotals {
-  const received = quantizeMoney(parseAmount(amountReceived));
   let applied = 0;
   for (const id of selectedIds) {
     applied += parseAmount(linePayments[id] ?? "0");
   }
   applied = quantizeMoney(applied);
-  const amountCredit = quantizeMoney(Math.max(received - applied, 0));
-  return { amountReceived: received, amountApplied: applied, amountCredit };
+  return { amountReceived: applied, amountApplied: applied, amountCredit: 0 };
 }
 
 export function autoApplyPayments(

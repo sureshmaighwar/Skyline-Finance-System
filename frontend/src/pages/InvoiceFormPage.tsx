@@ -16,9 +16,11 @@ import { QbInvoiceCustomerSelect } from "../components/accounting/qb/QbInvoiceCu
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbAttachmentZone, QbCard, QbDatePicker, QbPageShell, QbSearchableSelect } from "../components/expenses/qb/QbShell";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import {
   createInvoice,
   customerSelectionValue,
+  deleteInvoice,
   deleteInvoiceAttachment,
   downloadInvoicePdf,
   emptyInvoiceLine,
@@ -30,6 +32,7 @@ import {
   type InvoiceLine,
 } from "../lib/invoices";
 import { fetchBillPaymentTerms } from "../lib/accountingDocs";
+import { getApiErrorMessage } from "../lib/apiErrors";
 import { deskTodayIso, formatExpenseMoney, type ExpenseTaxMode } from "../lib/expenses";
 import { computeInvoiceLiveTotals } from "../lib/invoiceTotals";
 import { buildTaxRatesById } from "../lib/taxTotals";
@@ -41,6 +44,11 @@ function addDaysIso(iso: string, days: number): string {
   const d = new Date(`${iso}T12:00:00`);
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function invoiceDeleteWarning(status?: string): string | undefined {
+  if (status === "paid" || status === "partial") return "Deletes linked receive payments and register rows first.";
+  return undefined;
 }
 
 export default function InvoiceFormPage() {
@@ -70,6 +78,7 @@ export default function InvoiceFormPage() {
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [formSettings, setFormSettings] = useState<InvoiceFormSettings>(DEFAULT_INVOICE_FORM_SETTINGS);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["invoice", id],
@@ -208,11 +217,23 @@ export default function InvoiceFormPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : "Save failed."),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteInvoice(Number(id)),
+    onSuccess: () => {
+      toast.success("Invoice deleted.");
+      setDeleteOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      navigate("/dashboard/accounting-team/invoices");
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Delete failed.")),
+  });
+
   const receivePaymentHref = () => {
     const { customer_room_id, customer_unit_label } = parseCustomerSelection(customerValue);
     const params = new URLSearchParams();
     if (customer_room_id) params.set("room", String(customer_room_id));
     if (customer_unit_label) params.set("unit", customer_unit_label);
+    if (detailQuery.data?.id) params.set("invoice", String(detailQuery.data.id));
     navigate(`/dashboard/accounting-team/receive-payments?${params.toString()}`);
   };
 
@@ -359,6 +380,7 @@ export default function InvoiceFormPage() {
               onSaveAndNew={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/invoices/new") })}
               onSaveAndClose={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/invoices") })}
               onReceivePayment={!isNew && detailQuery.data?.status !== "paid" ? receivePaymentHref : undefined}
+              onDelete={!isNew ? () => setDeleteOpen(true) : undefined}
               saving={saveMutation.isPending}
             />
           </QbCard>
@@ -383,6 +405,15 @@ export default function InvoiceFormPage() {
         settings={formSettings}
         onChange={(patch) => setFormSettings((prev) => ({ ...prev, ...patch }))}
         invoiceNo={invoiceNo}
+      />
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title={`Delete invoice ${invoiceNo || id}?`}
+        description={invoiceDeleteWarning(detailQuery.data?.status)}
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => deleteMutation.mutate()}
       />
     </DashboardLayout>
   );

@@ -42,6 +42,9 @@ from core.financial_reports.schemas import (
 from core.financial_reports.transaction_detail_by_account import run_transaction_detail_by_account
 from core.financial_reports.transaction_list import run_transaction_list_by_date
 from core.financial_reports.transaction_list_by_customer import run_transaction_list_by_customer
+from core.financial_reports.transaction_list_by_customer_units_files import (
+    run_transaction_list_by_customer_units_files,
+)
 from core.financial_reports.transaction_list_by_supplier import run_transaction_list_by_supplier
 from core.financial_reports.trial_balance import run_trial_balance
 from core.financial_reports.unpaid_bills import run_unpaid_bills
@@ -77,6 +80,7 @@ REPORT_RUNNERS: dict[str, ReportRunner] = {
     "expenses_by_supplier_detail": run_expenses_by_supplier_detail,
     "vendor_balances": run_vendor_balances,
     "project_profitability": run_project_profitability,
+    "transaction_list_by_customer_units_files": run_transaction_list_by_customer_units_files,
 }
 
 DATE_PRESET_OPTIONS = [preset.value for preset in ReportDatePreset]
@@ -95,6 +99,14 @@ COMMON_FILTERS: list[dict[str, Any]] = [
     {"id": "hide_zero_balances", "label": "Hide zero balances", "type": "boolean"},
     {"id": "search", "label": "Search", "type": "text"},
 ]
+
+# Report-specific filters that prepend to the common set in the catalog.
+REPORT_EXTRA_FILTERS: dict[str, list[dict[str, Any]]] = {
+    "transaction_list_by_customer_units_files": [
+        {"id": "include_units", "label": "Units", "type": "boolean", "default": True},
+        {"id": "include_files", "label": "Files", "type": "boolean", "default": True},
+    ],
+}
 
 TABULAR_PAGINATED = frozenset(
     {
@@ -168,6 +180,8 @@ FILTERED_REPORTS = frozenset(
 def _catalog_entry(report_id: str, *, available: bool = True) -> dict[str, Any]:
     columns = REPORT_COLUMN_DEFS.get(report_id, [])
     category = REPORT_CATEGORIES.get(report_id, "business_overview")
+    base_filters = COMMON_FILTERS if report_id in FILTERED_REPORTS else []
+    report_filters = [*REPORT_EXTRA_FILTERS.get(report_id, []), *base_filters]
     return {
         "id": report_id,
         "title": REPORT_TITLES.get(report_id, report_id.replace("_", " ").title()),
@@ -181,7 +195,7 @@ def _catalog_entry(report_id: str, *, available: bool = True) -> dict[str, Any]:
         "columns": columns,
         "default_columns": default_column_ids(report_id),
         "date_presets": DATE_PRESET_OPTIONS,
-        "filters": COMMON_FILTERS if report_id in FILTERED_REPORTS else [],
+        "filters": report_filters,
         "supports_account_filter": report_id in {"general_ledger", "transaction_detail_by_account"},
         "supports_pagination": report_id in TABULAR_PAGINATED,
         "supports_sort": report_id in SORTABLE_REPORTS,

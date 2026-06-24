@@ -1,0 +1,72 @@
+code,name,currency,account_class,summary_expected,register_gl_delta,bank_balance,quickbooks_balance,delta_register_vs_summary,delta_bank_vs_summary,delta_qb_vs_bank,extra_register_count,extra_register_ids,non_gl_row_count,checks_failed
+11101,Cash on hand EGP,EGP,egp,102497.44,102497.44,102497.44,102497.44,0.00,0.00,0.00,0,[],0,
+11106,NDC حساب ناساس,EGP,egp,187084.00,187084.00,187084.00,187084.00,0.00,0.00,0.00,0,[],0,
+11107,Units Rental Revenues,EGP,egp,7502765.56,7502765.56,7502765.56,7506365.56,0.00,0.00,3600.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+11109,the custody,EGP,egp,15000.00,15000.00,15000.00,15000.00,0.00,0.00,0.00,0,[],0,
+11201,NBE EGP,EGP,egp,-46224869.40,-46224869.40,-46224869.40,-46224869.40,0.00,0.00,0.00,0,[],0,
+11205,QNB EGP,EGP,egp,-1470000.00,-1470000.00,-1470000.00,-1470000.00,0.00,0.00,0.00,0,[],0,
+13100,Accounts Receivable  EGP,EGP,egp,-0.00,0.00,0.00,0.00,0.00,0.00,0.00,0,[],0,
+14504,Saeed Youssef,EGP,egp,10820.00,10820.00,10820.00,10820.00,0.00,0.00,0.00,0,[],0,
+14505,Magdy saad,EGP,egp,5000.00,5000.00,5000.00,5000.00,0.00,0.00,0.00,0,[],0,
+14700,Floating Deposit,EGP,egp,25000.00,25000.00,25000.00,25000.00,0.00,0.00,0.00,0,[],0,
+18000,Fixed assets,EGP,egp,2850.00,2850.00,2850.00,3030865.00,0.00,0.00,3028015.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+18100,Equipment,EGP,egp,1545315.00,1545315.00,1545315.00,1545315.00,0.00,0.00,0.00,0,[],0,
+18101,Ceramic & Finishing,EGP,egp,74800.00,74800.00,74800.00,74800.00,0.00,0.00,0.00,0,[],0,
+18200,Furniture,EGP,egp,1407900.00,1407900.00,1407900.00,1407900.00,0.00,0.00,0.00,0,[],0,
+18700,Tourism luxury,EGP,egp,39792.00,39792.00,39792.00,0.00,0.00,0.00,-39792.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+21100,Accounts Payable (A/P),EGP,egp,-12073643.00,-12073643.00,-12073643.00,12073643.00,0.00,0.00,24147286.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+21201,Yaser Ahmed nagib,EGP,egp,-8142531.53,-8142531.53,-8142531.53,8142531.53,0.00,0.00,16285063.06,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+23100,Withholding Tax,EGP,egp,-245547.00,-245547.00,-245547.00,245547.00,0.00,0.00,491094.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+23500,Employee Gain Tax,EGP,egp,-684115.00,-684115.00,-684115.00,684115.00,0.00,0.00,1368230.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+23600,VAT Payable,EGP,egp,-366.40,-366.40,-366.40,366.40,0.00,0.00,732.80,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+30000,Opening Balance Equity,EGP,egp,30389.60,30389.60,30389.60,-30389.60,0.00,0.00,-60779.20,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+41000,Cash Customers Revenues,EGP,egp,14866839.26,14866839.26,14866839.26,0.00,0.00,0.00,-14866839.26,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+43000,Travel Agent Revenue,EGP,egp,-21600.00,-21600.00,-21600.00,0.00,0.00,0.00,21600.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+44000,Others Revenue,EGP,egp,426350.00,426350.00,426350.00,0.00,0.00,0.00,-426350.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+44800,flight ticket incentive revenue,EGP,egp,296140.00,296140.00,296140.00,0.00,0.00,0.00,-296140.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+44900,Hajj and Umrah revenues,EGP,egp,355500.00,355500.00,355500.00,0.00,0.00,0.00,-355500.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51100,Travel Cost تكاليف ملفات,EGP,egp,5730044.17,5730044.17,5730044.17,0.00,0.00,0.00,-5730044.17,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51101,Travel Accomdation Exp,EGP,egp,8883233.48,8883233.48,8883233.48,0.00,0.00,0.00,-8883233.48,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51102,Travel Transportion EXP,EGP,egp,583843.10,583843.10,583843.10,0.00,0.00,0.00,-583843.10,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51103,Travel Resturant,EGP,egp,104160.00,104160.00,104160.00,0.00,0.00,0.00,-104160.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51104,Travel Flight ticket,EGP,egp,3478462.00,3478462.00,3478462.00,0.00,0.00,0.00,-3478462.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51105,Travel other,EGP,egp,116098.40,116098.40,116098.40,0.00,0.00,0.00,-116098.40,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51106,visa,EGP,egp,2500.00,2500.00,2500.00,0.00,0.00,0.00,-2500.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51107,TRAVEL SIGHT SEEING,EGP,egp,11236.00,11236.00,11236.00,0.00,0.00,0.00,-11236.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51108,tourist attraction,EGP,egp,22300.00,22300.00,22300.00,0.00,0.00,0.00,-22300.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+51110,Tour guide's diary,EGP,egp,5700.00,5700.00,5700.00,0.00,0.00,0.00,-5700.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61000,General & Admin Exp,EGP,egp,6948374.96,6948374.96,6948374.96,0.00,0.00,0.00,-6948374.96,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61001,Payroll Expenses,EGP,egp,2354769.00,2358669.00,2358669.00,0.00,3900.00,3900.00,-2358669.00,238,"[138191, 138192, 138193, 138426, 138194, 138195, 138196, 138197, 138198, 138199, 138200, 138201, 138202, 138203, 138204, 138205, 138206, 138207, 138208, 138209, 138210, 138211, 138212, 138213, 138214, 138215, 138216, 138217, 138218, 138219, 138220, 138221, 138222, 138223, 138224, 138225, 138226, 138227, 138228, 138229, 138230, 138231, 138232, 138233, 138234, 138235, 138427, 138428, 138236, 138237]",0,"register_vs_summary,bank_vs_summary,quickbooks_vs_bank,quickbooks_vs_summary"
+61002,Social Insurance,EGP,egp,211742.64,211742.64,211742.64,0.00,0.00,0.00,-211742.64,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61003,Telephone & Fax,EGP,egp,87279.00,87279.00,87279.00,0.00,0.00,0.00,-87279.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61004,Utility,EGP,egp,380655.00,380655.00,380655.00,0.00,0.00,0.00,-380655.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61005,Post & Stamps,EGP,egp,87862.40,87862.40,87862.40,0.00,0.00,0.00,-87862.40,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61007,Papers & Ink,EGP,egp,13795.30,13795.30,13795.30,0.00,0.00,0.00,-13795.30,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61008,Printing Materials,EGP,egp,52450.00,52450.00,52450.00,0.00,0.00,0.00,-52450.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61009,Adverising,EGP,egp,43000.00,43000.00,43000.00,0.00,0.00,0.00,-43000.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61010,Bank Fees,EGP,egp,6690.00,6690.00,6690.00,0.00,0.00,0.00,-6690.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61011,Gifts & Tipping,EGP,egp,1440977.06,1440977.06,1440977.06,0.00,0.00,0.00,-1440977.06,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61012,Moves & Allownces,EGP,egp,131781.00,131781.00,131781.00,0.00,0.00,0.00,-131781.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61014,Rent,EGP,egp,4603298.00,4603298.00,4603298.00,0.00,0.00,0.00,-4603298.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61015,Maintainence,EGP,egp,1785232.00,1785232.00,1785232.00,0.00,0.00,0.00,-1785232.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61016,Lawyer Fees,EGP,egp,1050.00,1050.00,1050.00,0.00,0.00,0.00,-1050.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61017,Professional,EGP,egp,25000.00,25000.00,25000.00,0.00,0.00,0.00,-25000.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61019,Buffet,EGP,egp,198391.44,198391.44,198391.44,0.00,0.00,0.00,-198391.44,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61020,Cleaning,EGP,egp,232275.00,232275.00,232275.00,0.00,0.00,0.00,-232275.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61021,Subscribtions Fees,EGP,egp,17663.00,17663.00,17663.00,0.00,0.00,0.00,-17663.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61022,Computer,EGP,egp,50.00,50.00,50.00,0.00,0.00,0.00,-50.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61023,Marketing,EGP,egp,404450.00,404450.00,404450.00,0.00,0.00,0.00,-404450.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61025,Decoration,EGP,egp,1038180.00,1038180.00,1038180.00,0.00,0.00,0.00,-1038180.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61026,Internet subscription,EGP,egp,60145.00,60145.00,60145.00,0.00,0.00,0.00,-60145.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61027,Symbiotic contribution,EGP,egp,154970.00,154970.00,154970.00,0.00,0.00,0.00,-154970.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61031,parking,EGP,egp,1000.00,1000.00,1000.00,0.00,0.00,0.00,-1000.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61032,union owners,EGP,egp,55400.00,55400.00,55400.00,0.00,0.00,0.00,-55400.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61033,OVER TIME,EGP,egp,3970.00,3970.00,3970.00,0.00,0.00,0.00,-3970.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61034,over time payroll,EGP,egp,2800.00,2800.00,2800.00,0.00,0.00,0.00,-2800.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61035,travel commission,EGP,egp,459856.00,459856.00,459856.00,0.00,0.00,0.00,-459856.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61036,accounting consulting,EGP,egp,10000.00,10000.00,10000.00,0.00,0.00,0.00,-10000.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61037,soap company,EGP,egp,278000.00,278000.00,278000.00,0.00,0.00,0.00,-278000.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61038,Custody,EGP,egp,1209700.00,1209700.00,1209700.00,0.00,0.00,0.00,-1209700.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61039,hospitality expense,EGP,egp,20850.00,20850.00,20850.00,0.00,0.00,0.00,-20850.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+61200,cash short / over,EGP,egp,300.00,300.00,300.00,0.00,0.00,0.00,-300.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"
+71200,Exchange Gain or Loss,EGP,egp,-5130.00,-5130.00,-5130.00,0.00,0.00,0.00,5130.00,0,[],0,"quickbooks_vs_bank,quickbooks_vs_summary"

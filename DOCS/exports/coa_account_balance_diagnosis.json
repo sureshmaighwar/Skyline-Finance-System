@@ -1,0 +1,28 @@
+{
+  "code": "11107",
+  "name": "Units Rental Revenues",
+  "account_id": 2690,
+  "currency": "EGP",
+  "import_run_id": 1,
+  "csv_reference_balance": "7506365.56",
+  "db_reference_balance": "7506365.56",
+  "starting_balance": "3600.00",
+  "live_bank_balance": "7506365.56",
+  "delta_vs_csv": "0.00",
+  "delta_vs_db_reference": "0.00",
+  "recommendation": "",
+  "gl_workbook_signed_amount_sum": "7502765.56",
+  "supplemental_signed_amount_sum": "",
+  "row_counts_by_source_type": {
+    "manual": 9037
+  },
+  "register_delta_all": "7502765.56",
+  "register_delta_gl": "7502765.56",
+  "register_delta_non_gl": "0.00",
+  "all_debit_sum": "22590055.54",
+  "all_credit_sum": "15087289.98",
+  "all_net_debit_minus_credit": "7502765.56",
+  "gl_debit_sum": "22590055.54",
+  "gl_credit_sum": "15087289.98",
+  "gl_net_debit_minus_credit": "7502765.56"
+}

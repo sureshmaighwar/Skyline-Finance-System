@@ -726,6 +726,57 @@ def serialize_bill_payment(payment: BillPayment) -> dict[str, Any]:
     }
 
 
+def list_bill_payments(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, Any]:
+    from django.db.models import Q
+
+    qs = (
+        BillPayment.objects.select_related("payment_account", "payment_account__currency", "currency")
+        .prefetch_related("lines__bill__supplier")
+        .order_by("-payment_date", "-id")
+    )
+    search = (filters.get("search") or "").strip()
+    if search:
+        qs = qs.filter(
+            Q(memo__icontains=search)
+            | Q(payment_account__name__icontains=search)
+            | Q(payment_account__code__icontains=search)
+            | Q(lines__bill__supplier__display_name__icontains=search)
+        ).distinct()
+    if filters.get("supplier_id"):
+        qs = qs.filter(lines__bill__supplier_id=filters["supplier_id"]).distinct()
+    if filters.get("date_from"):
+        qs = qs.filter(payment_date__gte=filters["date_from"])
+    if filters.get("date_to"):
+        qs = qs.filter(payment_date__lte=filters["date_to"])
+    total = qs.count()
+    start = (page - 1) * limit
+    rows = []
+    for payment in qs[start : start + limit]:
+        supplier_names = sorted(
+            {
+                ln.bill.supplier.display_name
+                for ln in payment.lines.all()
+                if ln.bill_id and ln.bill.supplier_id
+            }
+        )
+        rows.append(
+            {
+                "id": payment.id,
+                "payment_date": payment.payment_date.isoformat(),
+                "payment_account_label": (
+                    f"{payment.payment_account.code} {payment.payment_account.name}"
+                    if payment.payment_account_id
+                    else ""
+                ),
+                "supplier_label": ", ".join(supplier_names),
+                "total_amount": str(payment.total_amount),
+                "currency_code": payment.currency.code if payment.currency_id else None,
+                "memo": payment.memo,
+            }
+        )
+    return {"count": total, "page": page, "limit": limit, "total_pages": max((total + limit - 1) // limit, 1), "results": rows}
+
+
 @transaction.atomic
 def post_journal_entry(je: JournalEntry, user, *, post_to_register: bool = True) -> None:
     """Post journal entry and create bank register rows per line."""
@@ -840,9 +891,15 @@ def create_journal_entry(
 def update_journal_entry(je_id: int, payload: dict[str, Any], user) -> dict[str, Any]:
     je = JournalEntry.objects.get(pk=je_id)
     if je.voided_at:
-        raise ValueError("Voided journal entries cannot be edited.")
-    if je.is_posted:
-        raise ValueError("Posted journal entries cannot be edited.")
+        raise ValueError("Voided journal entries cannot be edited. Unvoid or delete first.")
+    was_posted = je.is_posted
+    if was_posted:
+        BankRegisterEntry.objects.filter(
+            source_type=BankRegisterEntry.SOURCE_JOURNAL,
+            source_id=je.id,
+        ).delete()
+        je.is_posted = False
+        je.save(update_fields=["is_posted", "updated_at"])
     if payload.get("journal_no") is not None:
         je.journal_no = payload["journal_no"]
     je.journal_date = payload.get("journal_date", je.journal_date)
@@ -857,17 +914,20 @@ def update_journal_entry(je_id: int, payload: dict[str, Any], user) -> dict[str,
     if "lines" in payload:
         _sync_journal_lines(je, payload["lines"])
         validate_je_balanced(je.lines.all())
-    if payload.get("post", False):
+    if payload.get("post", False) or was_posted:
         post_journal_entry(je, user)
     return serialize_journal_entry(
         JournalEntry.objects.select_related("currency").prefetch_related("lines__bank_account").get(pk=je.id)
     )
 
 
-def delete_journal_entry(je_id: int) -> None:
+@transaction.atomic
+def delete_journal_entry(je_id: int, user=None) -> None:
     je = JournalEntry.objects.get(pk=je_id)
-    if je.is_posted or je.voided_at:
-        raise ValueError("Posted or voided journal entries cannot be deleted.")
+    BankRegisterEntry.objects.filter(
+        source_type=BankRegisterEntry.SOURCE_JOURNAL,
+        source_id=je.id,
+    ).delete()
     je.delete()
 
 
@@ -1000,8 +1060,25 @@ def create_transfer(payload: dict[str, Any], user, *, post_to_register: bool = T
         created_by=user,
     )
     if post_to_register:
+        from core.register_posting_services import _currency_id_by_code, transfer_register_fx_fields
+
         tx_type = _transaction_type(TX_TRANSFER)
         memo = transfer.memo or f"Transfer to {to_account.name}"
+        currency_by_code = _currency_id_by_code()
+        from_fx_cur, from_fx_rate = transfer_register_fx_fields(
+            leg_account=from_account,
+            counter_account=to_account,
+            transfer_currency_code=currency.code,
+            exchange_rate=exchange_rate,
+            currency_by_code=currency_by_code,
+        )
+        to_fx_cur, to_fx_rate = transfer_register_fx_fields(
+            leg_account=to_account,
+            counter_account=from_account,
+            transfer_currency_code=currency.code,
+            exchange_rate=exchange_rate,
+            currency_by_code=currency_by_code,
+        )
         BankRegisterEntry.objects.create(
             bank_account=from_account,
             entry_date=transfer.transfer_date,
@@ -1010,6 +1087,8 @@ def create_transfer(payload: dict[str, Any], user, *, post_to_register: bool = T
             entry_name=f"Transfer to {to_account.code}",
             side=SIDE_CREDIT,
             amount=from_amount,
+            entry_currency_id=from_fx_cur,
+            exchange_rate=from_fx_rate,
             source_type=BankRegisterEntry.SOURCE_TRANSFER,
             source_id=transfer.id,
             created_by=user,
@@ -1022,6 +1101,8 @@ def create_transfer(payload: dict[str, Any], user, *, post_to_register: bool = T
             entry_name=f"Transfer from {from_account.code}",
             side=SIDE_DEBIT,
             amount=to_amount,
+            entry_currency_id=to_fx_cur,
+            exchange_rate=to_fx_rate,
             source_type=BankRegisterEntry.SOURCE_TRANSFER,
             source_id=transfer.id,
             created_by=user,
@@ -1078,6 +1159,107 @@ def delete_transfer(transfer_id: int) -> None:
     deleted, _ = BankTransfer.objects.filter(pk=transfer_id).delete()
     if not deleted:
         raise ValueError("Transfer not found.")
+
+
+@transaction.atomic
+def update_transfer(transfer_id: int, payload: dict[str, Any], user) -> dict[str, Any]:
+    from core.fx_services import convert_amount, document_rate_to_egp
+    from core.register_posting_services import _currency_id_by_code, transfer_register_fx_fields
+
+    transfer = BankTransfer.objects.select_related(
+        "from_account",
+        "from_account__currency",
+        "to_account",
+        "to_account__currency",
+        "currency",
+    ).get(pk=transfer_id)
+    BankRegisterEntry.objects.filter(
+        source_type=BankRegisterEntry.SOURCE_TRANSFER,
+        source_id=transfer_id,
+    ).delete()
+
+    amount = _quantize(Decimal(str(payload.get("amount", transfer.amount))))
+    if amount <= 0:
+        raise ValueError("Transfer amount must be greater than zero.")
+    from_account = BankAccount.objects.select_related("currency").get(
+        pk=payload.get("from_account_id", transfer.from_account_id)
+    )
+    to_account = BankAccount.objects.select_related("currency").get(
+        pk=payload.get("to_account_id", transfer.to_account_id)
+    )
+    currency = Currency.objects.get(pk=payload.get("currency_id", transfer.currency_id))
+    if from_account.currency_id != currency.id and to_account.currency_id != currency.id:
+        raise ValueError("At least one transfer account must use the transfer currency.")
+    exchange_rate = (
+        Decimal(str(payload["exchange_rate"]))
+        if payload.get("exchange_rate") is not None
+        else (Decimal(str(transfer.exchange_rate)) if transfer.exchange_rate else None)
+    )
+    doc_rate = document_rate_to_egp(currency.code, exchange_rate)
+    from_code = from_account.currency.code if from_account.currency_id else "EGP"
+    to_code = to_account.currency.code if to_account.currency_id else "EGP"
+    from_amount = convert_amount(amount, currency.code, from_code, doc_rate)
+    to_amount = convert_amount(amount, currency.code, to_code, doc_rate)
+
+    transfer.from_account = from_account
+    transfer.to_account = to_account
+    transfer.amount = amount
+    transfer.currency = currency
+    transfer.exchange_rate = exchange_rate
+    transfer.transfer_date = payload.get("transfer_date", transfer.transfer_date)
+    transfer.memo = (payload.get("memo") or transfer.memo or "")[:5000]
+    transfer.save()
+
+    tx_type = _transaction_type(TX_TRANSFER)
+    memo = transfer.memo or f"Transfer to {to_account.name}"
+    currency_by_code = _currency_id_by_code()
+    from_fx_cur, from_fx_rate = transfer_register_fx_fields(
+        leg_account=from_account,
+        counter_account=to_account,
+        transfer_currency_code=currency.code,
+        exchange_rate=exchange_rate,
+        currency_by_code=currency_by_code,
+    )
+    to_fx_cur, to_fx_rate = transfer_register_fx_fields(
+        leg_account=to_account,
+        counter_account=from_account,
+        transfer_currency_code=currency.code,
+        exchange_rate=exchange_rate,
+        currency_by_code=currency_by_code,
+    )
+    BankRegisterEntry.objects.create(
+        bank_account=from_account,
+        entry_date=transfer.transfer_date,
+        transaction_type=tx_type,
+        memo=memo,
+        entry_name=f"Transfer to {to_account.code}",
+        side=SIDE_CREDIT,
+        amount=from_amount,
+        entry_currency_id=from_fx_cur,
+        exchange_rate=from_fx_rate,
+        source_type=BankRegisterEntry.SOURCE_TRANSFER,
+        source_id=transfer.id,
+        created_by=user,
+    )
+    BankRegisterEntry.objects.create(
+        bank_account=to_account,
+        entry_date=transfer.transfer_date,
+        transaction_type=tx_type,
+        memo=memo,
+        entry_name=f"Transfer from {from_account.code}",
+        side=SIDE_DEBIT,
+        amount=to_amount,
+        entry_currency_id=to_fx_cur,
+        exchange_rate=to_fx_rate,
+        source_type=BankRegisterEntry.SOURCE_TRANSFER,
+        source_id=transfer.id,
+        created_by=user,
+    )
+    return serialize_transfer(
+        BankTransfer.objects.select_related("from_account", "to_account", "currency", "created_by").get(
+            pk=transfer.id
+        )
+    )
 
 
 def _compute_due_date(bill_date: date, term_id: int | None) -> date | None:
@@ -1255,8 +1437,6 @@ def create_bill(
 @transaction.atomic
 def update_bill(bill_id: int, payload: dict[str, Any], user) -> dict[str, Any]:
     bill = Bill.objects.select_related("supplier").get(pk=bill_id)
-    if bill.status == Bill.STATUS_PAID:
-        raise ValueError("Paid bills cannot be edited.")
     paid = bill.total - bill.balance_due
     amounts_are = payload.get("amounts_are", bill.amounts_are)
     cat_lines = payload.get("category_lines")
@@ -1380,16 +1560,20 @@ def get_bill_payment(payment_id: int) -> dict[str, Any]:
     return serialize_bill_payment(payment)
 
 
+@transaction.atomic
 def delete_bill(bill_id: int) -> None:
-    bill = Bill.objects.get(pk=bill_id)
-    if bill.status not in (Bill.STATUS_OPEN, Bill.STATUS_PARTIAL):
-        raise ValueError("Only open bills can be deleted.")
-    if bill.payment_lines.exists():
-        raise ValueError("Bills with payments cannot be deleted.")
-    if bill.status == Bill.STATUS_PARTIAL and bill.balance_due > 0:
-        raise ValueError("Partially paid bills cannot be deleted. Use Pay Bills to adjust.")
+    from core.gl_backfill_repair_services import _delete_bill_payment_and_register
+    from core.models import BillPayment, BillPaymentLine
     from core.register_posting_services import delete_source_register_entries
 
+    bill = Bill.objects.get(pk=bill_id)
+    payment_ids = set(
+        BillPaymentLine.objects.filter(bill_id=bill_id).values_list("bill_payment_id", flat=True)
+    )
+    for payment_id in payment_ids:
+        payment = BillPayment.objects.filter(pk=payment_id).first()
+        if payment:
+            _delete_bill_payment_and_register(payment)
     delete_source_register_entries(BankRegisterEntry.SOURCE_BILL, bill.id)
     bill.delete()
 

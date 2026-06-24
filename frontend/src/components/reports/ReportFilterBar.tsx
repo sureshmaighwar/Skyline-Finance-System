@@ -5,6 +5,11 @@ type AccountOption = {
   label: string;
 };
 
+type BooleanFilterDef = {
+  id: string;
+  label: string;
+};
+
 type Props = {
   preset: ReportDatePreset;
   fromDate: string;
@@ -18,6 +23,9 @@ type Props = {
   accountId?: number | "";
   accountOptions?: AccountOption[];
   accountRequired?: boolean;
+  booleanFilters?: BooleanFilterDef[];
+  booleanFilterValues?: Record<string, boolean>;
+  onBooleanFilterChange?: (id: string, value: boolean) => void;
   onPresetChange: (preset: ReportDatePreset) => void;
   onFromDateChange: (value: string) => void;
   onToDateChange: (value: string) => void;
@@ -40,6 +48,9 @@ export function ReportFilterBar({
   accountId = "",
   accountOptions = [],
   accountRequired = false,
+  booleanFilters = [],
+  booleanFilterValues = {},
+  onBooleanFilterChange,
   onPresetChange,
   onFromDateChange,
   onToDateChange,
@@ -120,6 +131,20 @@ export function ReportFilterBar({
           <input type="checkbox" checked={hideZero} onChange={(e) => onHideZeroChange(e.target.checked)} />
           Hide zero balances
         </label>
+      ) : null}
+      {booleanFilters.length > 0 && onBooleanFilterChange ? (
+        <div className="flex flex-wrap items-center gap-4 pb-2">
+          {booleanFilters.map((filter) => (
+            <label key={filter.id} className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={booleanFilterValues[filter.id] ?? true}
+                onChange={(e) => onBooleanFilterChange(filter.id, e.target.checked)}
+              />
+              {filter.label}
+            </label>
+          ))}
+        </div>
       ) : null}
       <div className="ml-auto pb-0.5">
         <button type="button" className="qb-btn-primary rounded px-4 py-2 text-sm font-medium" onClick={onCustomize}>

@@ -1,0 +1,53 @@
+supplier_id,supplier_name,supplier_currency,workbook_rows,db_documents,missing_workbook_rows,currency_mismatch_count,sample_amount_drift
+1191,Al Moudira Hotel,USD,4,2,3,2,bill 3724: db=43160.00 expected=830.00
+1192,Azal Lagoons USD,USD,8,4,6,4,bill 3685: db=23040.00 expected=480.00
+1193,Benben Aswan Hotel,USD,5,2,3,2,bill 3701: db=241110.00 expected=5130.00
+1195,Cataract Aswan Usd,USD,4,2,3,2,bill 3723: db=126880.00 expected=2440.00
+1196,Ciela Nile Cruise,USD,4,2,3,2,bill 3718: db=76800.00 expected=1600.00
+1198,CRYSTAL CRUISE USD,USD,4,2,3,2,bill 3639: db=99000.00 expected=1980.00
+1199,Dahabiya Nile cruise,USD,0,0,0,0,
+1201,Fairmont Nile,USD,34,16,25,16,bill 3670: db=76800.00 expected=1600.00
+1260,‪Forever Hotel‬ usd,USD,4,2,3,2,bill 3704: db=21120.00 expected=440.00
+1202,FOUR SEASOIN USD,USD,28,15,18,0,bill 3640: db=540.00 expected=540.00
+1203,four seasoin usd 2,USD,4,2,3,2,bill 3644: db=39179.40 expected=780.00
+1204,GRAND 2 NILE,USD,5,2,3,2,bill 3654: db=49600.63 expected=1000.00
+1205,GRAND NILE USD,USD,54,25,33,25,bill 3638: db=26000.00 expected=520.00
+1206,Grand Pyramids USD,USD,0,0,0,0,
+1207,HAYAH REJENCE USD,USD,2,0,2,0,
+1209,Hilton Luxor usd,USD,4,2,3,2,bill 3708: db=60480.00 expected=1260.00
+1210,Hilton Plaza USD,USD,4,2,3,2,bill 3711: db=90048.00 expected=1876.00
+1211,HISTORIA,USD,8,4,6,4,bill 3658: db=198000.00 expected=3960.00
+1212,hotel sonista usd,USD,5,3,2,3,bill 3636: db=288521.12 expected=5744.00
+1214,Hyatt Regency USD,USD,24,12,18,12,bill 3679: db=102912.00 expected=2144.00
+1215,inter continental USD,USD,2,0,2,0,
+1216,InterContinental Hotels,USD,6,3,4,3,bill 3703: db=62400.00 expected=1300.00
+1219,Le Méridien USD,USD,12,6,9,6,bill 3667: db=9744.00 expected=203.00
+1220,LOMERDIAN HOTEL,USD,7,4,3,4,bill 3650: db=12475.00 expected=250.00
+1221,Mayfair Cruise USD,USD,4,2,3,2,bill 3706: db=268800.00 expected=5600.00
+1222,Mövenpick Aswan,USD,16,8,11,8,bill 3671: db=33120.00 expected=690.00
+1223,Mövenpick Royal Lotus Nile Cruise USD,USD,4,2,3,2,bill 3709: db=43200.00 expected=900.00
+1225,Nile cruise Lili USD,USD,8,4,5,4,bill 3715: db=80640.00 expected=1680.00
+1226,Nile Dolphin,USD,26,14,19,0,bill 3692: db=840.00 expected=840.00
+1227,Oberi Hurghada USD,USD,8,4,6,4,bill 3653: db=47096.57 expected=948.00
+1228,Oberi sahl hashesh,USD,2,1,1,1,
+1229,Prince omar cruise,USD,0,0,0,0,
+1230,Pyramid Front Hotel USD,USD,4,2,3,2,bill 3717: db=37152.00 expected=774.00
+1231,Ramses Hilton Hotel USD,USD,4,2,3,2,bill 3722: db=56832.00 expected=1184.00
+1232,ROYAL ELITE ..,USD,17,9,9,9,bill 3648: db=8901.12 expected=180.00
+1233,royal elite USD,USD,9,5,5,5,bill 3637: db=294146.88 expected=5856.00
+1234,Royal French Cruise usd,USD,4,2,3,2,bill 3726: db=31200.00 expected=600.00
+1235,Royal Liberty USD,USD,4,2,3,2,bill 3721: db=61920.00 expected=1290.00
+1236,Royal lotus cruise Usd,USD,4,2,3,2,bill 3674: db=31680.00 expected=660.00
+1237,ROYAL SIGNATURE USD,USD,24,12,15,12,bill 3641: db=33453.18 expected=666.00
+1238,SAN JORG USD,USD,2,0,2,0,
+1239,Sofitel Aswan USD,USD,5,2,3,2,bill 3702: db=315135.00 expected=6705.00
+1240,Sonesta Cairo Hotel USD,USD,5,2,3,2,bill 3700: db=80370.00 expected=1710.00
+1241,sonista elnoba usd,USD,2,0,2,0,
+1242,sonista usd $,USD,37,19,21,19,bill 3642: db=11552.90 expected=230.00
+1243,sopreem,USD,5,3,2,3,bill 3635: db=502300.00 expected=10000.00
+1244,Sovotel usd,USD,2,0,2,0,
+1245,Steigenberger Nile Palace usd,USD,4,2,3,2,bill 3686: db=18912.00 expected=394.00
+1246,TIA Boutique Nile Cruise usd,USD,4,2,3,2,bill 3714: db=21168.00 expected=441.00
+1247,TiYi Nile Cruise USD,USD,4,2,3,2,bill 3707: db=20160.00 expected=420.00
+1249,TNC Cruise,USD,4,2,3,2,bill 3673: db=72960.00 expected=1520.00
+1251,usd sonista,USD,6,2,5,2,bill 3645: db=3516.10 expected=70.00

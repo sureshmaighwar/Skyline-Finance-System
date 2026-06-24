@@ -95,6 +95,30 @@ class InvoiceExportPdfView(APIView):
         return pdf_response(pdf_bytes, filename=f"invoices-{date.today().isoformat()}.pdf")
 
 
+class InvoiceExportView(APIView):
+    """Ad-blocker-safe invoice list export: ?format=csv|xlsx|pdf (avoids .pdf in URL path)."""
+
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        export_format = (request.query_params.get("format") or "csv").lower()
+        if export_format not in ("csv", "xlsx", "pdf"):
+            return fail("validation_error", "format must be csv, xlsx, or pdf.", status=400)
+        filters = _parse_invoice_filters(request)
+        if export_format == "xlsx":
+            xlsx_bytes = invoices.export_invoices_xlsx(filters=filters)
+            audit_financial_export(request, "invoices.xlsx")
+            return xlsx_response(xlsx_bytes, filename=f"invoices-{date.today().isoformat()}.xlsx")
+        if export_format == "pdf":
+            pdf_bytes = invoices.export_invoices_pdf(filters=filters)
+            audit_financial_export(request, "invoices.pdf")
+            return pdf_response(pdf_bytes, filename=f"invoices-{date.today().isoformat()}.pdf")
+        csv_text = invoices.export_invoices_csv(filters=filters)
+        audit_financial_export(request, "invoices.csv")
+        return csv_response(csv_text, filename="invoices.csv")
+
+
 class InvoiceDetailView(FinancialWriteMixin, APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
@@ -230,6 +254,24 @@ class ReceivePaymentListCreateView(FinancialWriteMixin, APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
+    def get(self, request: Request) -> Response:
+        page, limit = _page_limit(request)
+        params = request.query_params
+        customer_room_id = params.get("customer_room_id")
+        return ok(
+            invoices.list_invoice_payments(
+                filters={
+                    "search": params.get("search") or "",
+                    "date_from": params.get("date_from") or None,
+                    "date_to": params.get("date_to") or None,
+                    "customer_room_id": int(customer_room_id) if customer_room_id else None,
+                    "customer_unit_label": params.get("customer_unit_label") or None,
+                },
+                page=page,
+                limit=limit,
+            )
+        )
+
     def post(self, request: Request) -> Response:
         ser = InvoicePaymentWriteSerializer(data=request.data)
         if not ser.is_valid():
@@ -249,6 +291,13 @@ class ReceivePaymentDetailView(APIView):
             return ok(invoices.get_invoice_payment(payment_id))
         except Exception:
             return fail("not_found", "Payment not found.", status=404)
+
+    def delete(self, request: Request, payment_id: int) -> Response:
+        try:
+            invoices.delete_invoice_payment(payment_id, user=request.user)
+        except Exception as exc:
+            return fail("delete_failed", str(exc), status=400)
+        return ok(None, message="Payment deleted.")
 
 
 class ReceivePaymentAttachmentView(FinancialWriteMixin, APIView):

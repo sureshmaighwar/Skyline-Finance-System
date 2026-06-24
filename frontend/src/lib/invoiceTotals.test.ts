@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { computeInvoiceLiveTotals } from "./invoiceTotals";
-import { autoApplyPayments, computeReceivePaymentTotals } from "./receivePaymentTotals";
+import { computeReceivePaymentTotals } from "./receivePaymentTotals";
 
 describe("computeInvoiceLiveTotals", () => {
   it("applies 20% discount on 8999", () => {
@@ -19,21 +19,16 @@ describe("computeInvoiceLiveTotals", () => {
 });
 
 describe("computeReceivePaymentTotals", () => {
-  it("creates unapplied credit", () => {
-    const totals = computeReceivePaymentTotals("10000", {}, new Set());
-    expect(totals.amountCredit).toBe(10000);
+  it("derives received from applied line payments (no credit)", () => {
+    const totals = computeReceivePaymentTotals({ 1: "3000", 2: "2000" }, new Set([1, 2]));
+    expect(totals.amountApplied).toBe(5000);
+    expect(totals.amountReceived).toBe(5000);
+    expect(totals.amountCredit).toBe(0);
   });
 
-  it("auto-applies to selected rows", () => {
-    const payments = autoApplyPayments(
-      "5000",
-      [
-        { id: 1, open_balance: "3000" },
-        { id: 2, open_balance: "4000" },
-      ],
-      new Set([1, 2]),
-    );
-    expect(payments[1]).toBe("3000.00");
-    expect(payments[2]).toBe("2000.00");
+  it("only counts selected rows", () => {
+    const totals = computeReceivePaymentTotals({ 1: "3000", 2: "2000" }, new Set([1]));
+    expect(totals.amountApplied).toBe(3000);
+    expect(totals.amountReceived).toBe(3000);
   });
 });

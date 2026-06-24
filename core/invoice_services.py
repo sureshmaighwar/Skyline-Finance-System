@@ -423,8 +423,6 @@ def create_invoice(payload: dict[str, Any], user, *, post_to_register: bool = Tr
 @transaction.atomic
 def update_invoice(invoice_id: int, payload: dict[str, Any], user) -> dict[str, Any]:
     invoice = Invoice.objects.select_related("currency").get(pk=invoice_id)
-    if invoice.status == Invoice.STATUS_PAID:
-        raise ValueError("Paid invoices cannot be edited.")
     paid = invoice.total - invoice.balance_due
     amounts_are = payload.get("amounts_are", invoice.amounts_are)
     discount_type = payload.get("discount_type", invoice.discount_type)
@@ -579,6 +577,55 @@ def list_invoices(*, filters: dict[str, Any], page: int, limit: int) -> dict[str
     return {"count": total, "page": page, "limit": limit, "total_pages": max((total + limit - 1) // limit, 1), "results": results}
 
 
+def list_invoice_payments(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, Any]:
+    from django.db.models import Q
+
+    qs = (
+        InvoicePayment.objects.select_related("currency", "deposit_account", "payment_method", "customer_room")
+        .prefetch_related("lines__invoice")
+        .order_by("-payment_date", "-id")
+    )
+    search = (filters.get("search") or "").strip()
+    if search:
+        qs = qs.filter(
+            Q(memo__icontains=search)
+            | Q(reference_no__icontains=search)
+            | Q(customer_email__icontains=search)
+            | Q(customer_unit_label__icontains=search)
+            | Q(deposit_account__name__icontains=search)
+            | Q(deposit_account__code__icontains=search)
+        )
+    if filters.get("customer_room_id"):
+        qs = qs.filter(customer_room_id=filters["customer_room_id"])
+    if filters.get("customer_unit_label"):
+        qs = qs.filter(customer_unit_label=filters["customer_unit_label"])
+    if filters.get("date_from"):
+        qs = qs.filter(payment_date__gte=filters["date_from"])
+    if filters.get("date_to"):
+        qs = qs.filter(payment_date__lte=filters["date_to"])
+    total = qs.count()
+    start = (page - 1) * limit
+    rows = []
+    for payment in qs[start : start + limit]:
+        rows.append(
+            {
+                "id": payment.id,
+                "payment_date": payment.payment_date.isoformat(),
+                "reference_no": payment.reference_no,
+                "customer_label": _customer_label(payment.customer_room_id, payment.customer_unit_label),
+                "deposit_account_label": (
+                    f"{payment.deposit_account.code} {payment.deposit_account.name}"
+                    if payment.deposit_account_id
+                    else ""
+                ),
+                "amount_received": str(payment.amount_received),
+                "currency_code": payment.currency.code if payment.currency_id else None,
+                "memo": payment.memo,
+            }
+        )
+    return {"count": total, "page": page, "limit": limit, "total_pages": max((total + limit - 1) // limit, 1), "results": rows}
+
+
 def get_invoice(invoice_id: int) -> dict[str, Any]:
     invoice = (
         Invoice.objects.select_related("currency", "term", "customer_room")
@@ -588,14 +635,17 @@ def get_invoice(invoice_id: int) -> dict[str, Any]:
     return serialize_invoice(invoice)
 
 
+@transaction.atomic
 def delete_invoice(invoice_id: int, user=None) -> None:
-    invoice = Invoice.objects.get(pk=invoice_id)
-    if invoice.status != Invoice.STATUS_OPEN:
-        raise ValueError("Only open invoices with no payments can be deleted.")
-    if invoice.payment_lines.exists():
-        raise ValueError("Invoices with payments cannot be deleted.")
+    from core.models import InvoicePayment, InvoicePaymentLine
     from core.register_posting_services import delete_source_register_entries
 
+    invoice = Invoice.objects.get(pk=invoice_id)
+    payment_ids = set(
+        InvoicePaymentLine.objects.filter(invoice_id=invoice_id).values_list("invoice_payment_id", flat=True)
+    )
+    for payment_id in payment_ids:
+        delete_invoice_payment(payment_id, user=user)
     delete_source_register_entries(BankRegisterEntry.SOURCE_INVOICE, invoice.id)
     invoice_no = invoice.invoice_no
     invoice.delete()
@@ -735,6 +785,9 @@ def find_invoice_by_no(*, invoice_no: str, customer_room_id: int | None = None, 
         "status": row.status,
         "balance_due": str(row.balance_due),
         "open_balance": str(row.balance_due),
+        "customer_room_id": row.customer_room_id,
+        "customer_unit_label": row.customer_unit_label or "",
+        "currency_id": row.currency_id,
     }
 
 
@@ -808,6 +861,51 @@ def get_invoice_payment(payment_id: int) -> dict[str, Any]:
         .get(pk=payment_id)
     )
     return serialize_invoice_payment(payment)
+
+
+@transaction.atomic
+def delete_invoice_payment(payment_id: int, user=None) -> None:
+    """Hard-delete a receive payment, restore invoice balances, and remove register entries."""
+    payment = (
+        InvoicePayment.objects.select_for_update()
+        .prefetch_related("lines__invoice", "attachments")
+        .filter(pk=payment_id)
+        .first()
+    )
+    if not payment:
+        raise ValueError("Payment not found.")
+
+    from core.register_posting_services import delete_source_register_entries
+
+    delete_source_register_entries(BankRegisterEntry.SOURCE_INVOICE_PAYMENT, payment.id)
+
+    for line in list(payment.lines.all()):
+        invoice = Invoice.objects.select_for_update().get(pk=line.invoice_id)
+        invoice.balance_due = _quantize(invoice.balance_due + line.payment_amount)
+        if invoice.balance_due >= invoice.total:
+            invoice.status = Invoice.STATUS_OPEN
+        elif invoice.balance_due <= 0:
+            invoice.status = Invoice.STATUS_PAID
+        else:
+            invoice.status = Invoice.STATUS_PARTIAL
+        invoice.save(update_fields=["balance_due", "status", "updated_at"])
+
+    for att in list(payment.attachments.all()):
+        if att.file:
+            att.file.delete(save=False)
+        att.delete()
+
+    payment_ref = payment.reference_no or str(payment.id)
+    payment.delete()
+
+    write_audit(
+        action=SecurityAuditLog.ACTION_FINANCIAL,
+        user=user,
+        resource_type="invoice_payment",
+        resource_id=str(payment_id),
+        success=True,
+        detail=f"deleted receive payment {payment_ref}",
+    )
 
 
 def _validate_attachment(upload) -> None:

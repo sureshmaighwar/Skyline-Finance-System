@@ -184,6 +184,30 @@ class ExpenseExportPdfView(APIView):
         return pdf_response(pdf_bytes, filename=f"expenses-{date.today().isoformat()}.pdf")
 
 
+class ExpenseExportView(APIView):
+    """Ad-blocker-safe expense list export: ?format=csv|xlsx|pdf."""
+
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        export_format = (request.query_params.get("format") or "csv").lower()
+        if export_format not in ("csv", "xlsx", "pdf"):
+            return fail("validation_error", "format must be csv, xlsx, or pdf.", status=400)
+        filters = _parse_filters(request)
+        if export_format == "xlsx":
+            xlsx_bytes = expense_services.export_expenses_xlsx(filters=filters)
+            audit_financial_export(request, "expenses.xlsx")
+            return xlsx_response(xlsx_bytes, filename=f"expenses-{date.today().isoformat()}.xlsx")
+        if export_format == "pdf":
+            pdf_bytes = expense_services.export_expenses_pdf(filters=filters)
+            audit_financial_export(request, "expenses.pdf")
+            return pdf_response(pdf_bytes, filename=f"expenses-{date.today().isoformat()}.pdf")
+        csv_text = expense_services.export_expenses_csv(filters=filters)
+        audit_financial_export(request, "expenses.csv")
+        return csv_response(csv_text, filename=f"expenses-{date.today().isoformat()}.csv")
+
+
 class ExpenseVoucherPdfView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     throttle_classes = [ExportThrottle]

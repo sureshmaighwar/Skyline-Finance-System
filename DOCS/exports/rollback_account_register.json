@@ -1,0 +1,22 @@
+{
+  "account_code": "61014",
+  "account_id": 2833,
+  "keep_import_run_id": 1,
+  "rows_total": 226,
+  "rows_keep": 225,
+  "rows_delete": 1,
+  "balance_before": "4635434.00",
+  "dry_run": false,
+  "delete_sample": [
+    {
+      "id": 138490,
+      "entry_date": "2026-02-02",
+      "side": "debit",
+      "amount": "32136.00",
+      "import_run_id": null,
+      "memo": "InterContinental Hotels [FX: 618.00 USD @ 52.00]"
+    }
+  ],
+  "rows_deleted": 1,
+  "balance_after": "4603298.00"
+}

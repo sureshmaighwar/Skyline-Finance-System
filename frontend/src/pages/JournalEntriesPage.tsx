@@ -93,14 +93,6 @@ export default function JournalEntriesPage() {
   };
 
   const handleDelete = (row: JournalEntryListRow) => {
-    if (row.is_voided) {
-      toast.error("Voided journal entries cannot be deleted.");
-      return;
-    }
-    if (row.is_posted) {
-      toast.error("Posted journal entries cannot be deleted. Use Void instead.");
-      return;
-    }
     setDeleteTarget(row);
   };
 
@@ -226,11 +218,9 @@ export default function JournalEntriesPage() {
                         <button type="button" className="text-sky-600 text-xs font-semibold" onClick={() => navigate(`/dashboard/accounting-team/journal-entries/${row.id}`)}>
                           {row.is_posted || row.is_voided ? "View" : "Edit"}
                         </button>
-                        {!row.is_posted && !row.is_voided ? (
-                          <button type="button" className="text-rose-600 text-xs font-semibold" onClick={() => handleDelete(row)}>
-                            Delete
-                          </button>
-                        ) : null}
+                        <button type="button" className="text-rose-600 text-xs font-semibold" onClick={() => handleDelete(row)}>
+                          Delete
+                        </button>
                         {row.is_posted && !row.is_voided ? (
                           <button type="button" className="text-amber-700 text-xs font-semibold" onClick={() => setVoidTarget(row)}>
                             Void
@@ -260,6 +250,7 @@ export default function JournalEntriesPage() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title={deleteTarget ? `Delete journal #${deleteTarget.journal_no}?` : "Delete journal?"}
+        description="This permanently removes the journal entry and all related register rows, including void reversals."
         loading={deleteMutation.isPending}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}

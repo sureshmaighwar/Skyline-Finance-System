@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from unittest.mock import Mock
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from core.bank_constants import SIDE_DEBIT
@@ -13,9 +14,11 @@ from core.invoice_services import (
     _filter_invoices_by_customer,
     compute_invoice_totals,
     compute_receive_payment_totals,
+    create_invoice_payment,
+    delete_invoice_payment,
 )
-from core.invoice_views import InvoiceListCreateView, ReceivePaymentListCreateView
-from core.models import BankRegisterEntry, Invoice
+from core.invoice_views import InvoiceExportView, InvoiceListCreateView, ReceivePaymentDetailView, ReceivePaymentListCreateView
+from core.models import BankAccount, BankRegisterEntry, Currency, Invoice, InvoiceLine, InvoicePayment
 from core.permissions import IsAccountingTeamOrAbove
 
 
@@ -144,3 +147,93 @@ class InvoiceRegisterSourceTests(SimpleTestCase):
     def test_receive_payment_posts_debit_to_register(self):
         """Receive payment uses SIDE_DEBIT (cash in); bill payment uses credit."""
         self.assertEqual(SIDE_DEBIT, "debit")
+
+
+class DeleteInvoicePaymentTests(TestCase):
+    def setUp(self) -> None:
+        self.currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        self.deposit = BankAccount.objects.create(
+            code="99111",
+            name="Cash",
+            account_type="cash_and_equivalents",
+            currency=self.currency,
+            starting_balance=Decimal("0"),
+        )
+        self.invoice = Invoice.objects.create(
+            invoice_no="INV-DEL",
+            customer_unit_label="Unit 1",
+            invoice_date=date(2026, 6, 1),
+            currency=self.currency,
+            total=Decimal("500.00"),
+            subtotal=Decimal("500.00"),
+            balance_due=Decimal("500.00"),
+            status=Invoice.STATUS_OPEN,
+        )
+        InvoiceLine.objects.create(
+            invoice=self.invoice,
+            description="Rental",
+            qty=Decimal("1"),
+            rate=Decimal("500.00"),
+            amount=Decimal("500.00"),
+        )
+
+    def test_delete_restores_open_invoice_balance(self) -> None:
+        payment = create_invoice_payment(
+            {
+                "customer_unit_label": "Unit 1",
+                "payment_date": date(2026, 6, 2),
+                "deposit_account_id": self.deposit.id,
+                "currency_id": self.currency.id,
+                "amount_received": "500.00",
+                "lines": [{"invoice_id": self.invoice.id, "payment_amount": "500.00"}],
+            },
+            user=None,
+            post_to_register=False,
+        )
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.STATUS_PAID)
+        delete_invoice_payment(payment["id"])
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.STATUS_OPEN)
+        self.assertEqual(self.invoice.balance_due, Decimal("500.00"))
+        self.assertFalse(InvoicePayment.objects.filter(pk=payment["id"]).exists())
+
+
+class InvoiceExportViewTests(TestCase):
+    def setUp(self) -> None:
+        self.currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        Invoice.objects.create(
+            invoice_no="INV-EXP",
+            customer_unit_label="Unit 9",
+            invoice_date=date(2026, 6, 1),
+            currency=self.currency,
+            total=Decimal("100.00"),
+            subtotal=Decimal("100.00"),
+            balance_due=Decimal("100.00"),
+            status=Invoice.STATUS_OPEN,
+        )
+
+    def test_neutral_export_url_pdf(self) -> None:
+        factory = APIRequestFactory()
+        user = Mock(is_authenticated=True, effective_role="accounting_team")
+        request = factory.get("/api/invoices/export?format=pdf")
+        force_authenticate(request, user=user)
+        response = InvoiceExportView.as_view()(request)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("application/pdf", response["Content-Type"])
+
+
+class ReceivePaymentDeleteViewTests(SimpleTestCase):
+    def test_delete_requires_accounting_team(self) -> None:
+        factory = APIRequestFactory()
+        user = Mock(is_authenticated=True, effective_role="receptionist")
+        request = factory.delete("/api/receive-payments/1/")
+        force_authenticate(request, user=user)
+        response = ReceivePaymentDetailView.as_view()(request, payment_id=1)
+        self.assertEqual(response.status_code, 403)

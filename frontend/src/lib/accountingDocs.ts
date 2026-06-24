@@ -514,6 +514,24 @@ export async function voidBillPayment(paymentId: number) {
   return apiData(await api.post(`/api/pay-bills/${paymentId}/void/`));
 }
 
+export async function deleteBillPayment(paymentId: number) {
+  return apiData(await api.delete(`/api/pay-bills/${paymentId}/void/`));
+}
+
+export type BillPaymentListRow = {
+  id: number;
+  payment_date: string;
+  payment_account_label: string;
+  supplier_label: string;
+  total_amount: string;
+  currency_code: string | null;
+  memo: string;
+};
+
+export async function fetchBillPayments(params: Record<string, string | number | undefined>) {
+  return apiData<Paginated<BillPaymentListRow>>(await api.get(`/api/bill-payments/${qs(params)}`));
+}
+
 export async function fetchPayBills(params: Record<string, string | number | undefined>) {
   return apiData<Paginated<PayBillRow>>(await api.get(`/api/pay-bills/${qs(params)}`));
 }

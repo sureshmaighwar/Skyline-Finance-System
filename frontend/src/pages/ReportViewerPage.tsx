@@ -71,6 +71,7 @@ export default function ReportViewerPage() {
   const [search, setSearch] = useState("");
   const [hideZero, setHideZero] = useState(false);
   const [accountId, setAccountId] = useState<number | "">("");
+  const [booleanFilters, setBooleanFilters] = useState<Record<string, boolean>>({});
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<string | undefined>();
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -100,6 +101,7 @@ export default function ReportViewerPage() {
     if (!catalogItem) {
       setSelectedColumns([]);
       setNumberFormat({});
+      setBooleanFilters({});
       return;
     }
 
@@ -108,7 +110,20 @@ export default function ReportViewerPage() {
     setSelectedColumns(mergeColumnPrefs(reportId, defaults, catalogIds));
     const saved = loadReportPrefs(reportId);
     setNumberFormat(saved?.numberFormat ?? {});
+
+    const boolDefaults: Record<string, boolean> = {};
+    for (const filter of catalogItem.filters ?? []) {
+      if (filter.type === "boolean" && filter.id !== "hide_zero_balances") {
+        boolDefaults[filter.id] = filter.default ?? true;
+      }
+    }
+    setBooleanFilters(boolDefaults);
   }, [reportId, catalogItem?.id]);
+
+  const extraBooleanFilters = useMemo(
+    () => (catalogItem?.filters ?? []).filter((filter) => filter.type === "boolean" && filter.id !== "hide_zero_balances"),
+    [catalogItem?.filters],
+  );
 
   const effectiveColumns = useMemo(
     () => resolveEffectiveColumns(catalogItem, selectedColumns),
@@ -137,6 +152,7 @@ export default function ReportViewerPage() {
       filters: {
         ...(search.trim() ? { search: search.trim() } : {}),
         ...(hideZero ? { hide_zero_balances: true } : {}),
+        ...booleanFilters,
       },
       number_format: numberFormat,
       page,
@@ -145,7 +161,7 @@ export default function ReportViewerPage() {
       sort_dir: sortDir,
       ...(accountId ? { account_id: Number(accountId) } : {}),
     }),
-    [reportId, preset, fromDate, toDate, effectiveColumns, numberFormat, search, hideZero, page, sortBy, sortDir, accountId],
+    [reportId, preset, fromDate, toDate, effectiveColumns, numberFormat, search, hideZero, booleanFilters, page, sortBy, sortDir, accountId],
   );
 
   const canRun =
@@ -318,6 +334,12 @@ export default function ReportViewerPage() {
             label: `${account.code} ${account.name}`.trim(),
           }))}
           accountRequired={requiresAccount}
+          booleanFilters={extraBooleanFilters}
+          booleanFilterValues={booleanFilters}
+          onBooleanFilterChange={(id, value) => {
+            setBooleanFilters((prev) => ({ ...prev, [id]: value }));
+            setPage(1);
+          }}
           onPresetChange={handlePresetChange}
           onFromDateChange={(value) => {
             setFromDate(value);

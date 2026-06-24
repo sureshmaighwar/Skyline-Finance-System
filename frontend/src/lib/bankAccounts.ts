@@ -238,14 +238,15 @@ export async function exportBankAccountsCsv(params: Record<string, string | unde
 }
 
 export async function exportRegister(accountId: number, format: ExportFormat, params: Record<string, string | undefined>) {
-  const qs = new URLSearchParams();
-  qs.set("format", format);
+  const searchParams = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
-    if (v) qs.set(k, v);
+    if (v) searchParams.set(k, v);
   });
   const ext = format === "xlsx" ? "xlsx" : format === "pdf" ? "pdf" : "csv";
+  const query = searchParams.toString();
+  const path = `/api/bank-accounts/${accountId}/register/export${query ? `?${query}&format=${ext}` : `?format=${ext}`}`;
   try {
-    const res = await api.get(`/api/bank-accounts/${accountId}/register/export?${qs.toString()}`, {
+    const res = await api.get(path, {
       responseType: "blob",
       validateStatus: (status) => status < 500,
     });

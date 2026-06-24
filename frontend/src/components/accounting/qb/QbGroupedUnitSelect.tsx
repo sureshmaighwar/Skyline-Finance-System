@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
-import { filterGroupedUnitOptions } from "../../../lib/rentalUnits";
+import { filterGroupedUnitOptions, normalizeSearchText } from "../../../lib/rentalUnits";
 import { cn } from "../../../lib/utils";
 import { cnQb } from "../../../lib/expenses";
 import { QbDropdownPortal } from "../../expenses/qb/QbDropdownPortal";
@@ -9,17 +9,22 @@ import { useQbOverlayControl } from "../../expenses/qb/QbOverlayProvider";
 import { useCloseOnOutsideClick } from "../../expenses/qb/useCloseOnOutsideClick";
 import type { QbSelectOption } from "../../expenses/qb/QbShell";
 
+type QbSelectGroup = { title: string; options: QbSelectOption[] };
+
 type QbGroupedUnitSelectProps = {
   label?: string;
   placeholder?: string;
   value: string;
-  options: QbSelectOption[];
+  options?: QbSelectOption[];
+  /** Optional ordered groups; when provided, replaces the default Rooms/Rental-units split. */
+  groups?: QbSelectGroup[];
   onChange: (value: string) => void;
   disabled?: boolean;
   error?: boolean;
   isLoading?: boolean;
   isError?: boolean;
   emptyMessage?: string;
+  searchPlaceholder?: string;
   onSearchChange?: (query: string) => void;
 };
 
@@ -59,12 +64,14 @@ export function QbGroupedUnitSelect({
   placeholder,
   value,
   options,
+  groups,
   onChange,
   disabled,
   error,
   isLoading,
   isError,
   emptyMessage,
+  searchPlaceholder,
   onSearchChange,
 }: QbGroupedUnitSelectProps) {
   const { open, setOpen } = useQbOverlayControl();
@@ -72,7 +79,11 @@ export function QbGroupedUnitSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const selected = options.find((o) => o.value === value);
+  const flatOptions = useMemo(
+    () => (groups ? groups.flatMap((g) => g.options) : options ?? []),
+    [groups, options],
+  );
+  const selected = flatOptions.find((o) => o.value === value);
 
   useCloseOnOutsideClick(open, () => setOpen(false), [triggerRef, panelRef]);
 
@@ -89,8 +100,29 @@ export function QbGroupedUnitSelect({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, setOpen]);
 
-  const grouped = useMemo(() => filterGroupedUnitOptions(options, search), [options, search]);
-  const hasResults = grouped.rooms.length > 0 || grouped.rentalUnits.length > 0;
+  const renderGroups = useMemo<QbSelectGroup[]>(() => {
+    if (groups) {
+      const q = normalizeSearchText(search.trim());
+      return groups
+        .map((g) => ({
+          title: g.title,
+          options: q
+            ? g.options.filter(
+                (o) =>
+                  normalizeSearchText(o.label).includes(q) ||
+                  normalizeSearchText(o.subLabel ?? "").includes(q),
+              )
+            : g.options,
+        }))
+        .filter((g) => g.options.length > 0);
+    }
+    const split = filterGroupedUnitOptions(options ?? [], search);
+    const out: QbSelectGroup[] = [];
+    if (split.rooms.length > 0) out.push({ title: "Rooms", options: split.rooms });
+    if (split.rentalUnits.length > 0) out.push({ title: "Rental units", options: split.rentalUnits });
+    return out;
+  }, [groups, options, search]);
+  const hasResults = renderGroups.length > 0;
 
   const pick = (next: string) => {
     onChange(next);
@@ -143,7 +175,7 @@ export function QbGroupedUnitSelect({
                 onSearchChange?.(e.target.value);
               }}
               className="qb-input w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
-              placeholder="Search rooms or units…"
+              placeholder={searchPlaceholder ?? "Search rooms or units…"}
             />
           </div>
           {isLoading ? (
@@ -154,22 +186,14 @@ export function QbGroupedUnitSelect({
             <p className="px-3 py-2 text-sm text-slate-400">{emptyMessage ?? "No matches"}</p>
           ) : (
             <>
-              {grouped.rooms.length > 0 ? (
-                <>
-                  <GroupHeader title="Rooms" />
-                  {grouped.rooms.map((opt) => (
+              {renderGroups.map((group) => (
+                <div key={group.title}>
+                  <GroupHeader title={group.title} />
+                  {group.options.map((opt) => (
                     <OptionButton key={opt.value} opt={opt} onPick={pick} />
                   ))}
-                </>
-              ) : null}
-              {grouped.rentalUnits.length > 0 ? (
-                <>
-                  <GroupHeader title="Rental units" />
-                  {grouped.rentalUnits.map((opt) => (
-                    <OptionButton key={opt.value} opt={opt} onPick={pick} />
-                  ))}
-                </>
-              ) : null}
+                </div>
+              ))}
             </>
           )}
         </div>

@@ -30,6 +30,7 @@ export type ReportFilterDef = {
   id: string;
   label: string;
   type: "boolean" | "text";
+  default?: boolean;
 };
 
 export type ReportCatalogItem = {

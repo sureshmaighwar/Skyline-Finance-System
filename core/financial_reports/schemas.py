@@ -255,6 +255,16 @@ EXPENSES_DETAIL_COLUMNS: list[ColumnDef] = [
     {"id": "amount", "label": "Amount", "default_visible": True, "sortable": True, "align": "right"},
 ]
 
+TRANSACTION_LIST_BY_CUSTOMER_UNITS_FILES_COLUMNS: list[ColumnDef] = [
+    {"id": "label", "label": "Date", "default_visible": True, "align": "left"},
+    {"id": "type", "label": "Transaction type", "default_visible": True, "align": "left"},
+    {"id": "number", "label": "Num", "default_visible": True, "align": "left"},
+    {"id": "posting", "label": "Posting", "default_visible": True, "align": "left"},
+    {"id": "memo", "label": "Memo", "default_visible": True, "align": "left"},
+    {"id": "account_full_name", "label": "Account full name", "default_visible": True, "align": "left"},
+    {"id": "amount", "label": "Amount", "default_visible": True, "align": "right"},
+]
+
 REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     "balance_sheet": BALANCE_SHEET_COLUMNS,
     "balance_sheet_summary": BS_SUMMARY_COLUMNS,
@@ -285,6 +295,7 @@ REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     "expenses_by_supplier_detail": EXPENSES_DETAIL_COLUMNS,
     "vendor_balances": VENDOR_BALANCES_COLUMNS,
     "project_profitability": PROJECT_PROFITABILITY_COLUMNS,
+    "transaction_list_by_customer_units_files": TRANSACTION_LIST_BY_CUSTOMER_UNITS_FILES_COLUMNS,
     "profit_loss_by_customer": PROFIT_LOSS_COLUMNS,
     "profit_loss_by_month": PROFIT_LOSS_COLUMNS,
     "statement_of_cash_flows": BS_SUMMARY_COLUMNS,
@@ -327,6 +338,7 @@ REPORT_TITLES: dict[str, str] = {
     "vendor_balances": "Vendor Balances",
     "project_profitability": "Project Profitability",
     "project_profitability_detail": "Project Profitability Detail",
+    "transaction_list_by_customer_units_files": "Transaction List by Customer (Units / Files)",
 }
 
 REPORT_DESCRIPTIONS: dict[str, str] = {
@@ -363,6 +375,7 @@ REPORT_DESCRIPTIONS: dict[str, str] = {
     "vendor_balances": "Open supplier balances.",
     "project_profitability": "Project income, costs, and margin.",
     "project_profitability_detail": "Detailed project profitability (coming soon).",
+    "transaction_list_by_customer_units_files": "Project transactions grouped into Units and Files.",
 }
 
 REPORT_CATEGORIES: dict[str, str] = {
@@ -397,6 +410,7 @@ REPORT_CATEGORIES: dict[str, str] = {
     "vendor_balances": "payables",
     "project_profitability": "projects",
     "project_profitability_detail": "projects",
+    "transaction_list_by_customer_units_files": "projects",
 }
 
 FEATURED_REPORT_IDS = frozenset(
@@ -450,6 +464,7 @@ RENDER_MODES: dict[str, str] = {
     "expenses_by_supplier_detail": "table",
     "vendor_balances": "table",
     "project_profitability": "table",
+    "transaction_list_by_customer_units_files": "hierarchy",
 }
 
 USES_AS_OF_DATE: dict[str, bool] = {

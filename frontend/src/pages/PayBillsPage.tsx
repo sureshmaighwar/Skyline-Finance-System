@@ -141,12 +141,21 @@ export default function PayBillsPage() {
         title="Pay Bills"
         className="qb-page-compact"
         actions={
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-right shadow-sm">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total payment amount</p>
-            <p className="text-2xl font-semibold tabular-nums text-slate-900">
-              {formatAccountingMoney(String(totalPayment.toFixed(2)), currencyCode)}
-            </p>
-            <p className="text-xs text-slate-500">{selected.size} bill(s) selected</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="rounded border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"
+              onClick={() => navigate("/dashboard/accounting-team/bill-payments/history")}
+            >
+              Payment history
+            </button>
+            <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-right shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total payment amount</p>
+              <p className="text-2xl font-semibold tabular-nums text-slate-900">
+                {formatAccountingMoney(String(totalPayment.toFixed(2)), currencyCode)}
+              </p>
+              <p className="text-xs text-slate-500">{selected.size} bill(s) selected</p>
+            </div>
           </div>
         }
       >

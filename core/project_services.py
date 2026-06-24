@@ -49,6 +49,24 @@ def resolve_project_ref_token(project: CustomerProject) -> str:
     return str(project.id)
 
 
+def classify_project_kind(project: CustomerProject) -> str:
+    """Classify a project as ``unit`` or ``file`` from its name/external_ref.
+
+    There is no DB flag for this; the distinction is name-based. A project is a
+    ``unit`` when its name or ref contains the word ``unit``; a ``file`` when it
+    contains ``file``/``فايل`` (including ``*FILE``/``#FILE`` suffixes). Anything
+    that matches neither defaults to ``file``.
+    """
+    import re
+
+    haystack = f"{(project.name or '').strip()} {(project.external_ref or '').strip()}"
+    if re.search(r"\bunit\b", haystack, re.I):
+        return "unit"
+    if re.search(r"file|فايل", haystack, re.I):
+        return "file"
+    return "file"
+
+
 def _reported_project_summary(row: CustomerProject) -> dict[str, Any] | None:
     """QuickBooks snapshot from Projects xlsx import (when any reported field is set)."""
     if row.reported_income is None and row.reported_costs is None and row.reported_profit is None:
@@ -231,6 +249,35 @@ def list_projects(
     }
 
 
+def list_projects_dropdown(*, q: str = "", limit: int = 300) -> list[dict[str, Any]]:
+    """Lightweight project list for customer dropdowns (no expensive live summary)."""
+    qs = (
+        CustomerProject.objects.filter(is_active=True)
+        .select_related("customer")
+        .order_by("name")
+    )
+    term = (q or "").strip()
+    if term:
+        qs = qs.filter(
+            Q(name__icontains=term)
+            | Q(external_ref__icontains=term)
+            | Q(customer__name__icontains=term)
+        )
+    rows: list[dict[str, Any]] = []
+    for row in qs[:limit]:
+        customer = row.customer
+        rows.append(
+            {
+                "id": row.id,
+                "name": row.name,
+                "customer_name": (customer.display_name or customer.name) if customer else "",
+                "ref_token": resolve_project_ref_token(row),
+                "is_unit": classify_project_kind(row) == "unit",
+            }
+        )
+    return rows
+
+
 def get_project(project_id: int) -> dict[str, Any]:
     row = CustomerProject.objects.select_related("customer", "customer__currency").get(pk=project_id)
     return serialize_project(row, include_summary=True)
@@ -321,6 +368,23 @@ def _project_transaction_dedup_key(row: dict[str, Any]) -> tuple[str, str, str]:
     )
 
 
+def _posting_flag(status: str) -> str:
+    """Map a row status to QuickBooks-style Posting (Yes/No)."""
+    normalized = (status or "").strip().lower()
+    if normalized in {"draft", "unposted", "void", "voided", "cancelled", "canceled"}:
+        return "No"
+    return "Yes"
+
+
+def _account_full_name(account: Any) -> str:
+    """Render ``<code> <name>`` for an account, or blank when missing."""
+    if not account:
+        return ""
+    code = (getattr(account, "code", "") or "").strip()
+    name = (getattr(account, "name", "") or "").strip()
+    return f"{code} {name}".strip()
+
+
 def _collect_document_line_transactions(project_id: int) -> list[dict[str, Any]]:
     """Source A — expense/bill/journal lines with explicit project_id."""
     rows: list[dict[str, Any]] = []
@@ -343,13 +407,15 @@ def _collect_document_line_transactions(project_id: int) -> list[dict[str, Any]]
                 "amount": str(_quantize(amount)),
                 "currency_code": je.currency.code if je.currency_id else "EGP",
                 "status": "Posted" if je.is_posted else "Draft",
+                "posting": _posting_flag("Posted" if je.is_posted else "Draft"),
+                "account_full_name": _account_full_name(ln.bank_account),
                 "source": "journal",
                 "source_id": je.id,
             }
         )
 
     for ln in ExpenseLine.objects.filter(**project_filter).select_related(
-        "expense", "expense__currency", "expense__supplier"
+        "expense", "expense__currency", "expense__supplier", "chart_account"
     ):
         expense = ln.expense
         rows.append(
@@ -367,13 +433,15 @@ def _collect_document_line_transactions(project_id: int) -> list[dict[str, Any]]
                 "amount": str(_quantize(ln.amount)),
                 "currency_code": expense.currency.code if expense.currency_id else "EGP",
                 "status": "Posted",
+                "posting": "Yes",
+                "account_full_name": _account_full_name(ln.chart_account),
                 "source": "expense",
                 "source_id": expense.id,
             }
         )
 
     for ln in BillCategoryLine.objects.filter(**project_filter).select_related(
-        "bill", "bill__currency", "bill__supplier"
+        "bill", "bill__currency", "bill__supplier", "chart_account"
     ):
         bill = ln.bill
         rows.append(
@@ -387,6 +455,8 @@ def _collect_document_line_transactions(project_id: int) -> list[dict[str, Any]]
                 "amount": str(_quantize(ln.amount)),
                 "currency_code": bill.currency.code if bill.currency_id else "EGP",
                 "status": bill.status,
+                "posting": _posting_flag(bill.status),
+                "account_full_name": _account_full_name(ln.chart_account),
                 "source": "bill",
                 "source_id": bill.id,
             }
@@ -407,6 +477,8 @@ def _collect_document_line_transactions(project_id: int) -> list[dict[str, Any]]
                 "amount": str(_quantize(ln.amount)),
                 "currency_code": bill.currency.code if bill.currency_id else "EGP",
                 "status": bill.status,
+                "posting": _posting_flag(bill.status),
+                "account_full_name": _account_full_name(getattr(ln, "chart_account", None)),
                 "source": "bill",
                 "source_id": bill.id,
             }
@@ -419,6 +491,18 @@ def _collect_invoice_transactions(project: CustomerProject) -> list[dict[str, An
     label_filters = _project_invoice_label_filters(project)
     if not label_filters:
         return []
+    ar_name_cache: dict[int | None, str] = {}
+
+    def _ar_full_name(currency_id: int | None) -> str:
+        if currency_id not in ar_name_cache:
+            try:
+                from core.register_posting_services import resolve_ar_account
+
+                ar_name_cache[currency_id] = _account_full_name(resolve_ar_account(currency_id))
+            except Exception:
+                ar_name_cache[currency_id] = ""
+        return ar_name_cache[currency_id]
+
     rows: list[dict[str, Any]] = []
     for invoice in Invoice.objects.filter(label_filters).select_related("currency").prefetch_related("lines"):
         line_total = sum(_quantize(ln.amount) for ln in invoice.lines.all())
@@ -434,6 +518,8 @@ def _collect_invoice_transactions(project: CustomerProject) -> list[dict[str, An
                 "amount": str(amount),
                 "currency_code": invoice.currency.code if invoice.currency_id else "EGP",
                 "status": invoice.status,
+                "posting": _posting_flag(invoice.status),
+                "account_full_name": _ar_full_name(invoice.currency_id),
                 "source": "invoice",
                 "source_id": invoice.id,
             }
@@ -471,6 +557,8 @@ def _collect_invoice_payment_transactions(project: CustomerProject) -> list[dict
                 "amount": str(amount),
                 "currency_code": payment.currency.code if payment.currency_id else "EGP",
                 "status": "Posted",
+                "posting": "Yes",
+                "account_full_name": _account_full_name(payment.deposit_account),
                 "source": "invoice_payment",
                 "source_id": payment.id,
             }
@@ -558,6 +646,8 @@ def _collect_register_project_transactions(project: CustomerProject) -> list[dic
                 "amount": str(_quantize(register.amount)),
                 "currency_code": register.bank_account.currency.code if register.bank_account_id else "EGP",
                 "status": "Posted",
+                "posting": "Yes",
+                "account_full_name": _account_full_name(register.bank_account),
                 "source": register.source_type or "register",
                 "source_id": register.source_id or register.id,
                 "source_edit_path": actions.get("source_edit_path"),
@@ -584,7 +674,7 @@ def list_project_transactions(
     page: int = 1,
     limit: int = 100,
 ) -> dict[str, Any]:
-    """Unified transaction list — document lines plus one canonical revenue source (GL cache or invoices)."""
+    """Unified transaction list — document lines, live invoices/payments, then supplemental GL cache."""
     from core.project_gl_index_services import load_project_gl_cache
 
     project = CustomerProject.objects.filter(pk=project_id).first()
@@ -594,28 +684,27 @@ def list_project_transactions(
     rows = _collect_document_line_transactions(project_id)
     seen_keys = {_project_transaction_dedup_key(row) for row in rows}
 
-    gl_cache = load_project_gl_cache(project_id)
-    if gl_cache:
-        for gl_row in gl_cache:
-            key = _project_transaction_dedup_key(gl_row)
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            rows.append(gl_row)
-    else:
-        for invoice_row in _collect_invoice_transactions(project):
-            key = _project_transaction_dedup_key(invoice_row)
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            rows.append(invoice_row)
+    for invoice_row in _collect_invoice_transactions(project):
+        key = _project_transaction_dedup_key(invoice_row)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        rows.append(invoice_row)
 
-        for payment_row in _collect_invoice_payment_transactions(project):
-            key = _project_transaction_dedup_key(payment_row)
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            rows.append(payment_row)
+    for payment_row in _collect_invoice_payment_transactions(project):
+        key = _project_transaction_dedup_key(payment_row)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        rows.append(payment_row)
+
+    gl_cache = load_project_gl_cache(project_id)
+    for gl_row in gl_cache:
+        key = _project_transaction_dedup_key(gl_row)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        rows.append(gl_row)
 
     if date_from:
         rows = [row for row in rows if row["date"] >= date_from[:10]]

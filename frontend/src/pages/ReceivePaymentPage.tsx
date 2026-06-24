@@ -25,6 +25,7 @@ import { QbCurrencyRateBar } from "../components/accounting/qb/QbCurrencyRateBar
 import { Pagination } from "../components/ui";
 import {
   createReceivePayment,
+  customerSelectionValue,
   fetchCustomerBalance,
   fetchOpenInvoices,
   findInvoiceByNo,
@@ -34,7 +35,7 @@ import {
 } from "../lib/invoices";
 import { deskTodayIso, last12MonthsRange } from "../lib/expenses";
 import { downloadReceivePaymentPdf } from "../lib/documentPdf";
-import { autoApplyPayments, computeReceivePaymentTotals } from "../lib/receivePaymentTotals";
+import { computeReceivePaymentTotals } from "../lib/receivePaymentTotals";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -63,7 +64,6 @@ function resetReceivePaymentForm(
     setPaymentMethodId: (v: string) => void;
     setReferenceNo: (v: string) => void;
     setDepositAccountId: (v: string) => void;
-    setAmountReceived: (v: string) => void;
     setMemo: (v: string) => void;
     setInvoiceSearch: (v: string) => void;
     setSelected: (v: Set<number>) => void;
@@ -84,7 +84,6 @@ function resetReceivePaymentForm(
   setters.setPaymentMethodId("");
   setters.setReferenceNo("");
   setters.setDepositAccountId("");
-  setters.setAmountReceived("0");
   setters.setMemo("");
   setters.setInvoiceSearch("");
   setters.setSelected(new Set());
@@ -110,7 +109,6 @@ export default function ReceivePaymentPage() {
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [referenceNo, setReferenceNo] = useState("");
   const [depositAccountId, setDepositAccountId] = useState("");
-  const [amountReceived, setAmountReceived] = useState("0");
   const [currencyId, setCurrencyId] = useState("");
   const [exchangeRate, setExchangeRate] = useState("");
   const [memo, setMemo] = useState("");
@@ -123,6 +121,7 @@ export default function ReceivePaymentPage() {
   const [appliedFilters, setAppliedFilters] = useState<ReceivePaymentFilters>(emptyFilters);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [payments, setPayments] = useState<Record<number, string>>({});
+  const [pendingInvoiceId, setPendingInvoiceId] = useState<number | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState<ReceivePaymentColumnId[]>(readReceivePaymentColumns);
   const [pendingFiles, setPendingFiles] = useState<{ tempId: number; file: File }[]>([]);
@@ -141,8 +140,13 @@ export default function ReceivePaymentPage() {
   useEffect(() => {
     const room = searchParams.get("room");
     const unit = searchParams.get("unit");
+    const invoice = searchParams.get("invoice");
     if (unit) setCustomerValue(`unit:${unit}`);
     else if (room) setCustomerValue(room);
+    if (invoice) {
+      const invoiceId = Number(invoice);
+      if (Number.isFinite(invoiceId)) setPendingInvoiceId(invoiceId);
+    }
   }, [searchParams]);
 
   useEffect(() => {
@@ -221,9 +225,23 @@ export default function ReceivePaymentPage() {
   const rows = openQuery.data?.results ?? [];
 
   const totals = useMemo(
-    () => computeReceivePaymentTotals(amountReceived, payments, selected),
-    [amountReceived, payments, selected],
+    () => computeReceivePaymentTotals(payments, selected),
+    [payments, selected],
   );
+
+  useEffect(() => {
+    if (pendingInvoiceId == null || !openQuery.data) return;
+    const row = rows.find((r) => r.id === pendingInvoiceId);
+    if (row) {
+      setSelected((prev) => new Set(prev).add(row.id));
+      setPayments((p) => ({ ...p, [row.id]: p[row.id] ?? row.open_balance }));
+      if (row.currency_id != null) setCurrencyId(String(row.currency_id));
+      window.setTimeout(() => {
+        document.getElementById(`open-invoice-${row.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 0);
+    }
+    setPendingInvoiceId(null);
+  }, [pendingInvoiceId, openQuery.data, rows]);
 
   const uploadPendingFiles = async (paymentId: number) => {
     if (!pendingFiles.length) return;
@@ -252,7 +270,7 @@ export default function ReceivePaymentPage() {
         payment_method_id: paymentMethodId ? Number(paymentMethodId) : null,
         reference_no: referenceNo,
         deposit_account_id: Number(depositAccountId),
-        amount_received: amountReceived,
+        amount_received: totals.amountApplied.toFixed(2),
         currency_id: Number(currencyId),
         exchange_rate: exchangeRate || "1",
         memo,
@@ -286,7 +304,6 @@ export default function ReceivePaymentPage() {
           setPaymentMethodId,
           setReferenceNo,
           setDepositAccountId,
-          setAmountReceived,
           setMemo,
           setInvoiceSearch,
           setSelected,
@@ -314,12 +331,8 @@ export default function ReceivePaymentPage() {
       toast.error("Currency is required.");
       return false;
     }
-    if (Number.parseFloat(amountReceived) <= 0) {
-      toast.error("Amount received must be greater than zero.");
-      return false;
-    }
-    if (totals.amountApplied > totals.amountReceived) {
-      toast.error("Applied amount cannot exceed amount received.");
+    if (totals.amountApplied <= 0) {
+      toast.error("Select at least one invoice to apply payment.");
       return false;
     }
     return true;
@@ -359,20 +372,33 @@ export default function ReceivePaymentPage() {
         customer_room_id: customer_room_id ?? undefined,
         customer_unit_label: customer_unit_label || undefined,
       });
-      setSelected((prev) => new Set(prev).add(hit.id));
-      setPayments((p) => ({ ...p, [hit.id]: p[hit.id] ?? hit.open_balance }));
-      document.getElementById(`open-invoice-${hit.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const nextCustomer = customerSelectionValue(hit.customer_room_id, hit.customer_unit_label);
+      if (nextCustomer && nextCustomer !== customerValue) setCustomerValue(nextCustomer);
+      if (hit.currency_id != null) setCurrencyId(String(hit.currency_id));
+      setPendingInvoiceId(hit.id);
     } catch {
       toast.error("Invoice not found.");
     }
   };
 
-  const showCreditBanner = hasCustomer && rows.length === 0 && Number.parseFloat(amountReceived) > 0;
+  const showNoOpenInvoices = hasCustomer && !openQuery.isLoading && rows.length === 0;
 
   return (
     <DashboardLayout role="accounting_team" contentWidth="wide" title="Receive Payment" subtitle="Apply customer payments to open invoices.">
       <QbBackButton fallbackPath="/dashboard/accounting-team/invoices" />
-      <QbPageShell title="Receive Payment" className="qb-page-compact qb-receive-payment">
+      <QbPageShell
+        title="Receive Payment"
+        className="qb-page-compact qb-receive-payment"
+        actions={
+          <button
+            type="button"
+            className="rounded border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"
+            onClick={() => navigate("/dashboard/accounting-team/receive-payments/history")}
+          >
+            Payment history
+          </button>
+        }
+      >
         <QbCard className="space-y-6 p-4 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-2">
@@ -454,24 +480,11 @@ export default function ReceivePaymentPage() {
                 onExchangeRateChange={setExchangeRate}
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Amount received</label>
-              <input
-                value={amountReceived}
-                onChange={(e) => {
-                  setAmountReceived(e.target.value);
-                  if (selected.size > 0) {
-                    setPayments(autoApplyPayments(e.target.value, rows, selected));
-                  }
-                }}
-                className="qb-input w-full rounded border px-3 py-2 text-right text-sm font-semibold"
-              />
-            </div>
           </div>
 
-          {showCreditBanner ? (
+          {showNoOpenInvoices ? (
             <div className="rounded border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              This customer does not have any open invoices. The payment will be saved as a credit. You can also{" "}
+              This customer does not have any open invoices. You can{" "}
               <button type="button" className="qb-link" onClick={() => navigate("/dashboard/accounting-team/invoices/new")}>
                 create an invoice
               </button>
@@ -573,7 +586,6 @@ export default function ReceivePaymentPage() {
               onClearPayment={() => {
                 setPayments({});
                 setSelected(new Set());
-                setAmountReceived("0");
               }}
             />
           </div>
@@ -591,7 +603,6 @@ export default function ReceivePaymentPage() {
                 setPaymentMethodId,
                 setReferenceNo,
                 setDepositAccountId,
-                setAmountReceived,
                 setMemo,
                 setInvoiceSearch,
                 setSelected,

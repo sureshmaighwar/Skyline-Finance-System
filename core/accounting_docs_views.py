@@ -142,6 +142,30 @@ class JournalEntryExportPdfView(APIView):
         return pdf_response(pdf_bytes, filename=f"journal-entries-{date.today().isoformat()}.pdf")
 
 
+class JournalEntryExportView(APIView):
+    """Ad-blocker-safe journal list export: ?format=csv|xlsx|pdf."""
+
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        export_format = (request.query_params.get("format") or "csv").lower()
+        if export_format not in ("csv", "xlsx", "pdf"):
+            return fail("validation_error", "format must be csv, xlsx, or pdf.", status=400)
+        filters = _parse_doc_filters(request)
+        if export_format == "xlsx":
+            xlsx_bytes = docs.export_journal_entries_xlsx(filters=filters)
+            audit_financial_export(request, "journal-entries.xlsx")
+            return xlsx_response(xlsx_bytes, filename=f"journal-entries-{date.today().isoformat()}.xlsx")
+        if export_format == "pdf":
+            pdf_bytes = docs.export_journal_entries_pdf(filters=filters)
+            audit_financial_export(request, "journal-entries.pdf")
+            return pdf_response(pdf_bytes, filename=f"journal-entries-{date.today().isoformat()}.pdf")
+        csv_text = docs.export_journal_entries_csv(filters=filters)
+        audit_financial_export(request, "journal-entries.csv")
+        return csv_response(csv_text, filename="journal-entries.csv")
+
+
 class JournalEntryDetailView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     throttle_classes = [FinancialWritesThrottle]
@@ -233,6 +257,16 @@ class BankTransferDetailView(APIView):
             return fail("delete_failed", str(exc), status=400)
         return ok(None, message="Transfer deleted.")
 
+    def put(self, request: Request, transfer_id: int) -> Response:
+        try:
+            row = docs.update_transfer(transfer_id, request.data, request.user)
+        except Exception as exc:
+            return fail("update_failed", str(exc), status=400)
+        return ok(row, message="Transfer updated.")
+
+    def patch(self, request: Request, transfer_id: int) -> Response:
+        return self.put(request, transfer_id)
+
 
 class SupplierListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
@@ -296,6 +330,30 @@ class SupplierExportPdfView(APIView):
         pdf_bytes = docs.export_suppliers_pdf(filters=_parse_doc_filters(request))
         audit_financial_export(request, "suppliers.pdf")
         return pdf_response(pdf_bytes, filename=f"suppliers-{date.today().isoformat()}.pdf")
+
+
+class SupplierExportView(APIView):
+    """Ad-blocker-safe supplier list export: ?format=csv|xlsx|pdf."""
+
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        export_format = (request.query_params.get("format") or "csv").lower()
+        if export_format not in ("csv", "xlsx", "pdf"):
+            return fail("validation_error", "format must be csv, xlsx, or pdf.", status=400)
+        filters = _parse_doc_filters(request)
+        if export_format == "xlsx":
+            xlsx_bytes = docs.export_suppliers_xlsx(filters=filters)
+            audit_financial_export(request, "suppliers.xlsx")
+            return xlsx_response(xlsx_bytes, filename=f"suppliers-{date.today().isoformat()}.xlsx")
+        if export_format == "pdf":
+            pdf_bytes = docs.export_suppliers_pdf(filters=filters)
+            audit_financial_export(request, "suppliers.pdf")
+            return pdf_response(pdf_bytes, filename=f"suppliers-{date.today().isoformat()}.pdf")
+        csv_text = docs.export_suppliers_csv(filters=filters)
+        audit_financial_export(request, "suppliers.csv")
+        return csv_response(csv_text, filename=f"suppliers-{date.today().isoformat()}.csv")
 
 
 class SupplierTransactionsView(SearchReadMixin, APIView):
@@ -564,6 +622,30 @@ class BillExportPdfView(APIView):
         return pdf_response(pdf_bytes, filename=f"bills-{date.today().isoformat()}.pdf")
 
 
+class BillExportView(APIView):
+    """Ad-blocker-safe bill list export: ?format=csv|xlsx|pdf."""
+
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request) -> HttpResponse:
+        export_format = (request.query_params.get("format") or "csv").lower()
+        if export_format not in ("csv", "xlsx", "pdf"):
+            return fail("validation_error", "format must be csv, xlsx, or pdf.", status=400)
+        filters = _parse_doc_filters(request)
+        if export_format == "xlsx":
+            xlsx_bytes = docs.export_bills_xlsx(filters=filters)
+            audit_financial_export(request, "bills.xlsx")
+            return xlsx_response(xlsx_bytes, filename=f"bills-{date.today().isoformat()}.xlsx")
+        if export_format == "pdf":
+            pdf_bytes = docs.export_bills_pdf(filters=filters)
+            audit_financial_export(request, "bills.pdf")
+            return pdf_response(pdf_bytes, filename=f"bills-{date.today().isoformat()}.pdf")
+        csv_text = docs.export_bills_csv(filters=filters)
+        audit_financial_export(request, "bills.csv")
+        return csv_response(csv_text, filename=f"bills-{date.today().isoformat()}.csv")
+
+
 class BillDetailView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     throttle_classes = [FinancialWritesThrottle]
@@ -617,6 +699,29 @@ class PayBillPaymentVoidView(APIView):
         except Exception as exc:
             return fail("void_failed", str(exc), status=400)
         return ok(row, message="Bill payment voided.")
+
+    def delete(self, request: Request, payment_id: int) -> Response:
+        try:
+            row = docs.void_bill_payment(payment_id, request.user)
+        except Exception as exc:
+            return fail("delete_failed", str(exc), status=400)
+        return ok(row, message="Bill payment deleted.")
+
+
+class BillPaymentListView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request) -> Response:
+        page, limit = _page_limit(request)
+        params = request.query_params
+        supplier_id = params.get("supplier_id")
+        filters = {
+            "search": params.get("search") or "",
+            "date_from": params.get("date_from") or None,
+            "date_to": params.get("date_to") or None,
+            "supplier_id": int(supplier_id) if supplier_id else None,
+        }
+        return ok(docs.list_bill_payments(filters=filters, page=page, limit=limit))
 
 
 class PayBillsView(APIView):
@@ -674,6 +779,16 @@ class ProjectListCreateView(APIView):
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
         row = project_services.create_project(ser.validated_data)
         return ok(row, message="Project created.", status=201)
+
+
+class ProjectDropdownView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request) -> Response:
+        from core import project_services
+
+        q = (request.query_params.get("q") or request.query_params.get("search") or "").strip()
+        return ok(project_services.list_projects_dropdown(q=q))
 
 
 class ProjectDetailView(APIView):
