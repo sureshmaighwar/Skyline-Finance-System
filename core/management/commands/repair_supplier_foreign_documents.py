@@ -142,14 +142,15 @@ class Command(BaseCommand):
                     continue
                 _, ledger_amount = _signed_ledger_amount(row.raw_payload.get("Amount") or "0")
                 if target_foreign:
-                    foreign_amount = resolve_foreign_document_amount(
+                    lookup = resolve_foreign_document_amount(
                         supplier,
                         entry_date=row_date,
-                        ledger_amount=ledger_amount,
+                        ledger_amount_egp=ledger_amount,
                         tx_type=row.raw_payload.get("Transaction Type") or "",
                         index=index,
                     )
-                    if foreign_amount is None or _quantize(foreign_amount) != _quantize(Decimal(target_foreign)):
+                    resolved_foreign = lookup.foreign_amount if lookup is not None else None
+                    if resolved_foreign is None or _quantize(resolved_foreign) != _quantize(Decimal(target_foreign)):
                         if str(ledger_amount) != str(target_ledger):
                             continue
                 elif str(ledger_amount) != str(target_ledger):
