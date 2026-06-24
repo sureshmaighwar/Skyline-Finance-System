@@ -276,11 +276,13 @@ class Command(BaseCommand):
         memo = append_qb_gl_memo(str(route_row.get("memo") or ""), key)
         signed = pay_amount if side == SIDE_CREDIT else -pay_amount
 
+        reopened = False
         with transaction.atomic():
             if target_bill and target_bill.status == Bill.STATUS_PAID and target_bill.balance_due == 0:
                 target_bill.status = Bill.STATUS_OPEN
                 target_bill.balance_due = _quantize(Decimal(str(target_bill.total or "0")))
                 target_bill.save(update_fields=["status", "balance_due", "updated_at"])
+                reopened = True
 
             pay_result = import_bill_payment_from_qb(
                 supplier=supplier,
@@ -299,6 +301,11 @@ class Command(BaseCommand):
                 target_bill_id=target_bill.id if target_bill else None,
                 post_to_register=False,
             )
+            if reopened and not pay_result.get("payment_created"):
+                # No payment was created; undo the bill reopen so it stays paid.
+                target_bill.status = Bill.STATUS_PAID
+                target_bill.balance_due = Decimal("0")
+                target_bill.save(update_fields=["status", "balance_due", "updated_at"])
 
         if pay_result.get("payment_created"):
             payment_row = pay_result.get("payment") or {}
@@ -309,16 +316,17 @@ class Command(BaseCommand):
                 "message": pay_result.get("reason") or "created",
             }
 
-        fallback = route_gl_row(
-            route_row,
-            user,
-            skip_duplicates=True,
-            update_existing=False,
-            post_register=False,
-            repair_missing_document=True,
-            deferred_payment_match=True,
-            supplier_fx_index=index,
-        )
+        with transaction.atomic():
+            fallback = route_gl_row(
+                route_row,
+                user,
+                skip_duplicates=True,
+                update_existing=False,
+                post_register=False,
+                repair_missing_document=True,
+                deferred_payment_match=True,
+                supplier_fx_index=index,
+            )
         return {
             "status": fallback.status,
             "document_type": fallback.document_type,
