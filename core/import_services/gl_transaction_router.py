@@ -1060,6 +1060,7 @@ def route_gl_row(
     post_register: bool = True,
     supplier_fx_index=None,
     register_import: bool = False,
+    repair_missing_document: bool = False,
 ) -> RouteResult:
     preview_meta = preview_route(
         row,
@@ -1139,7 +1140,7 @@ def route_gl_row(
         if target == "expense":
             if not split_account:
                 return RouteResult(status="error", message=f"Split account required for expense: {split_label}")
-            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and not repair_missing_document and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="expense",
@@ -1401,7 +1402,7 @@ def route_gl_row(
                     status="error",
                     message=f"Supplier not found for vendor credit: {name or row.get('supplier')}",
                 )
-            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and not repair_missing_document and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="bill",
@@ -1454,7 +1455,7 @@ def route_gl_row(
             supplier = resolve_supplier(name, str(row.get("supplier") or ""))
             if not supplier:
                 return RouteResult(status="error", message=f"Supplier not found for bill payment: {name}")
-            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and not repair_missing_document and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="bill_payment",
@@ -1540,7 +1541,7 @@ def route_gl_row(
             return RouteResult(status="created", document_type="invoice", document_id=detail.get("id"))
 
         if target == "invoice_payment":
-            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and not repair_missing_document and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="invoice_payment",

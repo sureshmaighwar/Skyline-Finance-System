@@ -101,6 +101,7 @@ def route_gl_row(
     deferred_payment_match: bool = False,
     post_register: bool = False,
     supplier_fx_index=None,
+    repair_missing_document: bool = False,
 ) -> RouteResult:
     """Route one staged GL row, defaulting to no service-level register posting."""
     tx_type = str(row.get("transaction_type") or "")
@@ -146,4 +147,5 @@ def route_gl_row(
         deferred_payment_match=deferred_payment_match,
         post_register=post_register,
         supplier_fx_index=supplier_fx_index,
+        repair_missing_document=repair_missing_document,
     )

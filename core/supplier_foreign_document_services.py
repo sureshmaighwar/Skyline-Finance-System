@@ -13,12 +13,60 @@ from typing import Any, Iterator
 from django.conf import settings
 from django.db import transaction
 
-from core.models import Bill, BillPayment, BillPaymentLine, Currency, Expense, Supplier
+from core.models import Bill, BillPayment, BillPaymentLine, BankAccount, Currency, Expense, Supplier
 
 TWO = Decimal("0.01")
 HOME_CURRENCY = "EGP"
 _QB_GL_FINGERPRINT_RE = re.compile(r"\[QB:GL:([^\]]+)\]", re.IGNORECASE)
 _AP_SHEET_PREFIX = "21101"
+
+
+def is_supplier_ap_workbook_sheet(sheet_name: str) -> bool:
+    """True for AP register sheets (21101*); excludes FX gain/loss and other GL tabs."""
+    from core.import_services.gl_transaction_router import _is_ap_section_label
+
+    return _is_ap_section_label(sheet_name or "")
+
+
+def resolve_workbook_bank_account(sheet_name: str) -> BankAccount | None:
+    """Resolve COA account from GL/FX workbook sheet label."""
+    from core.import_services.gl_foreign_workbook_parser import sheet_account_code
+    from core.import_services.gl_workbook_summary import extract_account_code
+
+    code = extract_account_code(sheet_name or "") or sheet_account_code(sheet_name or "")
+    if not code or not code[0].isdigit():
+        return None
+    return BankAccount.objects.filter(code=code).first()
+
+
+def find_bill_for_missing_payment(
+    supplier: Supplier,
+    payment_date: date,
+    *,
+    foreign_amount: Decimal | None,
+    ledger_amount: Decimal,
+) -> Bill | None:
+    """Find a bill to attach a missing workbook payment (open first, then paid-without-payment)."""
+    candidates: list[tuple[int, Bill]] = []
+    amount_targets: set[Decimal] = set()
+    if foreign_amount is not None:
+        amount_targets.add(_quantize(abs(foreign_amount)))
+    amount_targets.add(_quantize(abs(ledger_amount)))
+
+    for bill in Bill.objects.filter(supplier_id=supplier.id, bill_date=payment_date).order_by("id"):
+        total = _quantize(abs(Decimal(str(bill.total or "0"))))
+        if total not in amount_targets:
+            continue
+        has_payment = BillPaymentLine.objects.filter(bill_id=bill.id).exists()
+        if bill.status in (Bill.STATUS_OPEN, Bill.STATUS_PARTIAL) and bill.balance_due > 0:
+            candidates.append((0, bill))
+        elif not has_payment:
+            candidates.append((1, bill))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1].id))
+    return candidates[0][1]
 
 
 def _quantize(value: Decimal) -> Decimal:
@@ -282,6 +330,8 @@ def build_supplier_foreign_index(
         from core.import_services.gl_foreign_workbook_parser import iter_foreign_workbook_rows
 
         for row in iter_foreign_workbook_rows(fx_path):
+            if not is_supplier_ap_workbook_sheet(row.sheet_name):
+                continue
             name = _row_supplier_name(row.raw_payload)
             supplier_key = normalize_supplier_key(name)
             currency_code = supplier_currency_by_key.get(supplier_key, HOME_CURRENCY)
@@ -792,6 +842,8 @@ def repair_supplier_foreign_documents(
     workbook_rows = list_supplier_workbook_rows(supplier, index)
     missing_rows: list[dict[str, str]] = []
     for row in workbook_rows:
+        if not is_supplier_ap_workbook_sheet(row.sheet_name):
+            continue
         key = (row.sheet_name, row.source_row_number)
         if key in matched_workbook_rows:
             continue

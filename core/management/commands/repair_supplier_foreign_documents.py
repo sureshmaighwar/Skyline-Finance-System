@@ -12,17 +12,20 @@ from django.db import transaction
 from core.console_safe import safe_write
 from core.import_services.gl_all_accounts_router import preview_workbook_route_target, route_gl_row
 from core.import_services.gl_workbook_parser import iter_workbook_rows
-from core.models import BankAccount, Supplier
+from core.models import BankAccount, Bill, Supplier
 from core.supplier_foreign_document_services import (
     _parse_date,
     _row_supplier_name,
     _signed_ledger_amount,
     _supplier_has_document_for_workbook_row,
     _quantize,
+    _workbook_tx_category,
     build_supplier_foreign_index,
+    find_bill_for_missing_payment,
     normalize_supplier_key,
     repair_supplier_foreign_documents,
     resolve_foreign_document_amount,
+    resolve_workbook_bank_account,
 )
 
 
@@ -161,7 +164,7 @@ class Command(BaseCommand):
                 imported.append({"missing": missing, "status": "gl_row_not_found"})
                 continue
 
-            account = BankAccount.objects.filter(code__startswith=(matched.sheet_name or "").split()[0]).first()
+            account = resolve_workbook_bank_account(matched.sheet_name or "")
             if not account:
                 imported.append({"missing": missing, "status": "account_not_found"})
                 continue
@@ -186,13 +189,32 @@ class Command(BaseCommand):
                 "project": matched.raw_payload.get("Customer") or "",
             }
             target = preview_workbook_route_target(route_row, account)
+            tx_category = _workbook_tx_category(missing.get("tx_type") or "")
+
+            if tx_category == "payment":
+                payment_result = self._import_missing_payment(
+                    supplier,
+                    route_row=route_row,
+                    account=account,
+                    entry_date=entry_date or _parse_date(target_date or ""),
+                    index=index,
+                    user=user,
+                    target_foreign=target_foreign,
+                    target_ledger=target_ledger or "0",
+                )
+                payment_result["missing"] = missing
+                payment_result["target"] = target
+                imported.append(payment_result)
+                continue
+
             with transaction.atomic():
                 result = route_gl_row(
                     route_row,
                     user,
                     skip_duplicates=True,
                     update_existing=False,
-                    post_register=True,
+                    post_register=False,
+                    repair_missing_document=True,
                     supplier_fx_index=index,
                 )
             imported.append(
@@ -206,3 +228,100 @@ class Command(BaseCommand):
                 }
             )
         return imported
+
+    def _import_missing_payment(
+        self,
+        supplier: Supplier,
+        *,
+        route_row: dict,
+        account: BankAccount,
+        entry_date,
+        index,
+        user,
+        target_foreign: str,
+        target_ledger: str,
+    ) -> dict:
+        from core.accounting_docs_services import import_bill_payment_from_qb
+        from core.bank_constants import SIDE_CREDIT
+        from core.import_services.gl_transaction_router import append_qb_gl_memo, build_gl_row_fingerprint_from_row
+
+        if entry_date is None:
+            return {"status": "error", "message": "missing payment date"}
+
+        side = route_row.get("side") or SIDE_CREDIT
+        ledger_amount = Decimal(str(route_row.get("amount") or "0"))
+        lookup = resolve_foreign_document_amount(
+            supplier,
+            entry_date=entry_date,
+            ledger_amount_egp=ledger_amount,
+            name=str(route_row.get("entry_name") or ""),
+            tx_type=str(route_row.get("transaction_type") or ""),
+            index=index,
+        )
+        pay_amount = lookup.foreign_amount if lookup and lookup.foreign_amount is not None else ledger_amount
+        if target_foreign:
+            expected_foreign = _quantize(Decimal(str(target_foreign)))
+            if _quantize(pay_amount) != expected_foreign:
+                pay_amount = expected_foreign
+
+        foreign_for_match = pay_amount if lookup and lookup.foreign_amount is not None else None
+        target_bill = find_bill_for_missing_payment(
+            supplier,
+            entry_date,
+            foreign_amount=foreign_for_match,
+            ledger_amount=Decimal(str(target_ledger or ledger_amount)),
+        )
+
+        key = build_gl_row_fingerprint_from_row(route_row)
+        memo = append_qb_gl_memo(str(route_row.get("memo") or ""), key)
+        signed = pay_amount if side == SIDE_CREDIT else -pay_amount
+
+        with transaction.atomic():
+            if target_bill and target_bill.status == Bill.STATUS_PAID and target_bill.balance_due == 0:
+                target_bill.status = Bill.STATUS_OPEN
+                target_bill.balance_due = _quantize(Decimal(str(target_bill.total or "0")))
+                target_bill.save(update_fields=["status", "balance_due", "updated_at"])
+
+            pay_result = import_bill_payment_from_qb(
+                supplier=supplier,
+                payment_date=entry_date,
+                signed_amount=signed,
+                payment_account_id=account.id,
+                currency_id=lookup.currency_id if lookup and lookup.currency_id else supplier.currency_id,
+                bill_no=str(route_row.get("num") or route_row.get("number") or ""),
+                memo=memo,
+                idempotency_key=key,
+                user=user,
+                allow_surplus_vendor_credit=False,
+                import_mode=True,
+                payment_account_label=str(account.code or ""),
+                deferred_match=True,
+                target_bill_id=target_bill.id if target_bill else None,
+                post_to_register=False,
+            )
+
+        if pay_result.get("payment_created"):
+            payment_row = pay_result.get("payment") or {}
+            return {
+                "status": "created",
+                "document_type": "bill_payment",
+                "document_id": payment_row.get("id"),
+                "message": pay_result.get("reason") or "created",
+            }
+
+        fallback = route_gl_row(
+            route_row,
+            user,
+            skip_duplicates=True,
+            update_existing=False,
+            post_register=False,
+            repair_missing_document=True,
+            deferred_payment_match=True,
+            supplier_fx_index=index,
+        )
+        return {
+            "status": fallback.status,
+            "document_type": fallback.document_type,
+            "document_id": fallback.document_id,
+            "message": fallback.message or pay_result.get("reason"),
+        }

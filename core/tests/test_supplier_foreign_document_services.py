@@ -165,3 +165,44 @@ class SupplierForeignDocumentServiceTests(TestCase):
                 user=None,
                 import_mode=False,
             )
+
+    def test_is_supplier_ap_workbook_sheet(self) -> None:
+        from core.supplier_foreign_document_services import is_supplier_ap_workbook_sheet
+
+        self.assertTrue(is_supplier_ap_workbook_sheet("21101 Accounts Payable (AP) - U"))
+        self.assertFalse(is_supplier_ap_workbook_sheet("Exchange Gain or Loss-1"))
+
+    def test_find_bill_for_missing_payment_prefers_open_bill(self) -> None:
+        from core.supplier_foreign_document_services import find_bill_for_missing_payment
+
+        bill = create_bill(
+            {
+                "supplier_id": self.supplier.id,
+                "currency_id": self.usd.id,
+                "bill_date": date(2025, 10, 2),
+                "due_date": date(2025, 10, 16),
+                "bill_no": "MISS-1",
+                "memo": "open",
+                "amounts_are": "exclusive",
+                "category_lines": [
+                    {
+                        "chart_account_id": self.ap.id,
+                        "description": "Test",
+                        "amount": "360.00",
+                        "tax_rate_id": None,
+                    }
+                ],
+                "item_lines": [],
+            },
+            user=None,
+            import_mode=True,
+        )
+        found = find_bill_for_missing_payment(
+            self.supplier,
+            date(2025, 10, 2),
+            foreign_amount=Decimal("360.00"),
+            ledger_amount=Decimal("17280.00"),
+        )
+        self.assertIsNotNone(found)
+        assert found is not None
+        self.assertEqual(found.id, bill["id"])
