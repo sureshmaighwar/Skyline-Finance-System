@@ -365,6 +365,46 @@ def validate_coa_all_balances(
     }
 
 
+def _coa_reference_sync_target(
+    account: BankAccount,
+    *,
+    gl_summary: dict[str, Decimal],
+    fx_summary: dict[str, Decimal],
+    all_deltas: dict[int, Decimal],
+    gl_deltas: dict[int, Decimal],
+    tolerance: Decimal,
+) -> tuple[Decimal | None, Decimal, str]:
+    """Return (target_reference_or_None, live_balance, source) for one account.
+
+    Foreign accounts always show a foreign-currency reference: the FX Summary value
+    when present, otherwise the live foreign register rollup (the same value used for
+    Bank Balance). This prevents a foreign account from displaying its EGP equivalent
+    in the QuickBooks Balance column (e.g. BM Bank USD showing 650000 EGP instead of
+    13635 USD).
+    """
+    is_foreign = is_true_foreign_account(account)
+    register_all = all_deltas.get(account.id, Decimal("0"))
+    live = _display_bank_balance(account, register_all)
+
+    if is_foreign:
+        summary_net = fx_summary.get(account.code)
+        if summary_net is not None:
+            if abs(live - summary_net) <= tolerance:
+                return summary_net, live, "fx_summary"
+            return None, live, "fx_summary_mismatch"
+        # Foreign account absent from FX Summary: reference must equal the foreign
+        # rollup that Bank Balance already shows, never the EGP equivalent.
+        return live, live, "foreign_register_rollup"
+
+    summary_net = gl_summary.get(account.code)
+    if summary_net is None:
+        return None, live, "no_summary"
+    register_gl = gl_deltas.get(account.id, register_all)
+    if abs(register_gl - summary_net) <= tolerance and abs(live - summary_net) <= tolerance:
+        return summary_net, live, "gl_summary"
+    return None, live, "gl_summary_mismatch"
+
+
 def preview_sync_coa_reference_from_summary(
     *,
     gl_workbook: Path,
@@ -385,33 +425,29 @@ def preview_sync_coa_reference_from_summary(
 
     rows: list[dict[str, Any]] = []
     for account in accounts:
-        is_foreign = is_true_foreign_account(account)
-        summary_net = fx_summary.get(account.code) if is_foreign else gl_summary.get(account.code)
-        if summary_net is None:
-            continue
-        register_all = all_deltas.get(account.id, Decimal("0"))
-        live = _display_bank_balance(account, register_all)
-        if is_foreign:
-            register_matches = abs(live - summary_net) <= tolerance
-        else:
-            register_gl = gl_deltas.get(account.id, register_all)
-            register_matches = (
-                abs(register_gl - summary_net) <= tolerance and abs(live - summary_net) <= tolerance
-            )
-        if not register_matches:
+        target, live, source = _coa_reference_sync_target(
+            account,
+            gl_summary=gl_summary,
+            fx_summary=fx_summary,
+            all_deltas=all_deltas,
+            gl_deltas=gl_deltas,
+            tolerance=tolerance,
+        )
+        if target is None:
             continue
         current_ref = _quantize(
             Decimal(str(getattr(account, "reference_balance", None) or account.starting_balance or "0"))
         )
-        if current_ref == summary_net:
+        if current_ref == target:
             continue
         rows.append(
             {
                 "code": account.code,
                 "name": account.name,
                 "reference_balance_before": str(current_ref),
-                "reference_balance_after": str(summary_net),
+                "reference_balance_after": str(target),
                 "bank_balance": str(live),
+                "source": source,
             }
         )
     return {"accounts_to_update": len(rows), "rows": rows[:100], "dry_run": True}
@@ -445,27 +481,22 @@ def sync_coa_reference_from_summary(
     updated = 0
     with transaction.atomic():
         for account in accounts:
-            is_foreign = is_true_foreign_account(account)
-            summary_net = fx_summary.get(account.code) if is_foreign else gl_summary.get(account.code)
-            if summary_net is None:
-                continue
-            register_all = all_deltas.get(account.id, Decimal("0"))
-            live = _display_bank_balance(account, register_all)
-            if is_foreign:
-                register_matches = abs(live - summary_net) <= tolerance
-            else:
-                register_gl = gl_deltas.get(account.id, register_all)
-                register_matches = (
-                    abs(register_gl - summary_net) <= tolerance and abs(live - summary_net) <= tolerance
-                )
-            if not register_matches:
+            target, _live, _source = _coa_reference_sync_target(
+                account,
+                gl_summary=gl_summary,
+                fx_summary=fx_summary,
+                all_deltas=all_deltas,
+                gl_deltas=gl_deltas,
+                tolerance=tolerance,
+            )
+            if target is None:
                 continue
             current_ref = _quantize(
                 Decimal(str(getattr(account, "reference_balance", None) or account.starting_balance or "0"))
             )
-            if current_ref == summary_net:
+            if current_ref == target:
                 continue
-            account.reference_balance = summary_net
+            account.reference_balance = target
             account.save(update_fields=["reference_balance", "updated_at"])
             updated += 1
 
