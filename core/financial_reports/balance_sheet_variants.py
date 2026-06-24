@@ -5,16 +5,15 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from django.conf import settings
-
+from core.company_profile import letterhead_meta_dict
 from core.financial_reports.balance_sheet import (
     BALANCE_SHEET_SECTIONS,
     _account_type_label,
     _quantize,
     _section_for_account_type,
-    bulk_register_net_delta,
 )
 from core.financial_reports.number_format import apply_number_format_to_rows
+from core.financial_reports.report_balance_engine import bulk_balances_as_of
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.models import BankAccount
 
@@ -34,7 +33,7 @@ SECTION_LABELS = {"ASSET": "Assets", "LIABILITY": "Liabilities", "EQUITY": "Equi
 
 def _base_balances(params: BaseReportParams) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
     accounts = list(BankAccount.objects.filter(is_active=True).order_by("account_type", "code"))
-    deltas = bulk_register_net_delta([account.id for account in accounts], as_of=params.to_date)
+    balances = bulk_balances_as_of([account.id for account in accounts], params.to_date)
     section_totals = {key: Decimal("0") for key in BALANCE_SHEET_SECTIONS}
     detail_rows: list[dict[str, Any]] = []
     hide_zero = bool(params.filters.get("hide_zero_balances"))
@@ -42,7 +41,7 @@ def _base_balances(params: BaseReportParams) -> tuple[list[dict[str, Any]], dict
         section = _section_for_account_type(account.account_type)
         if section not in BALANCE_SHEET_SECTIONS:
             continue
-        balance = _quantize(Decimal(str(account.starting_balance or "0")) + deltas.get(account.id, Decimal("0")))
+        balance = balances.get(account.id, Decimal("0"))
         if hide_zero and balance == 0:
             continue
         section_totals[section] = _quantize(section_totals[section] + balance)
@@ -76,7 +75,7 @@ def run_balance_sheet_summary(params: BaseReportParams) -> dict[str, Any]:
     rows = apply_number_format_to_rows(rows, columns, params.number_format)
     return {
         "meta": {
-            "company_name": getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
+            **letterhead_meta_dict(),
             "title": "Balance Sheet Summary",
             "report_id": "balance_sheet_summary",
             "from_date": None,
@@ -101,7 +100,7 @@ def run_balance_sheet_detail(params: BaseReportParams) -> dict[str, Any]:
     rows = apply_number_format_to_rows(rows, columns, params.number_format)
     return {
         "meta": {
-            "company_name": getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
+            **letterhead_meta_dict(),
             "title": "Balance Sheet Detail",
             "report_id": "balance_sheet_detail",
             "from_date": None,

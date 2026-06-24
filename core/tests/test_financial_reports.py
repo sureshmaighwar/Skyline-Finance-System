@@ -16,9 +16,11 @@ from core.financial_reports.export import (
     build_report_csv_text,
     build_report_pdf_bytes,
     build_report_xlsx_bytes,
+    export_report_response,
     filter_rows_by_collapsed_keys,
     prepare_report_for_export,
 )
+from core.financial_reports.profit_loss import run_profit_loss
 from core.financial_reports.hierarchy import HierarchyAccountLine, build_hierarchy_rows
 from core.financial_reports.schemas import BaseReportParams, ReportDatePreset, validate_sort
 
@@ -61,6 +63,12 @@ class DatePresetTests(SimpleTestCase):
         self.assertEqual(from_date, date(2026, 1, 15))
         self.assertEqual(to_date, date(2026, 2, 1))
 
+    def test_all_dates(self) -> None:
+        anchor = date(2026, 6, 20)
+        from_date, to_date = resolve_date_preset(ReportDatePreset.ALL_DATES, today=anchor)
+        self.assertEqual(from_date, date(2024, 1, 1))
+        self.assertEqual(to_date, anchor)
+
 
 class HierarchyBuilderTests(SimpleTestCase):
     def test_builds_section_headers_and_totals(self) -> None:
@@ -101,10 +109,45 @@ class HierarchyBuilderTests(SimpleTestCase):
         self.assertEqual(totals["ASSET"], Decimal("100.00"))
         self.assertEqual(totals["LIABILITY"], Decimal("40.00"))
 
+    def test_parent_account_nesting(self) -> None:
+        parent_lookup = {10: ("18000", "Fixed assets"), 11: ("18100", "Equipment")}
+        lines = [
+            HierarchyAccountLine(
+                section="ASSET",
+                account_type="fixed_assets",
+                account_type_label="Fixed assets",
+                account_code="18000",
+                account_name="Fixed assets",
+                account_id=10,
+                value=Decimal("0"),
+                parent_id=None,
+            ),
+            HierarchyAccountLine(
+                section="ASSET",
+                account_type="fixed_assets",
+                account_type_label="Fixed assets",
+                account_code="18100",
+                account_name="Equipment",
+                account_id=11,
+                value=Decimal("500.00"),
+                parent_id=10,
+            ),
+        ]
+        rows, _totals = build_hierarchy_rows(
+            lines,
+            sections=("ASSET",),
+            value_key="balance",
+            parent_lookup=parent_lookup,
+        )
+        row_types = [row["row_type"] for row in rows]
+        self.assertIn("group_total", row_types)
+        parent_total = next(row for row in rows if row["row_type"] == "group_total")
+        self.assertIn("18000", parent_total["label"])
+
 
 @override_settings(FINANCE_COMPANY_NAME="Test Co")
 class BalanceSheetReportTests(SimpleTestCase):
-    @patch("core.financial_reports.balance_sheet.bulk_register_net_delta")
+    @patch("core.financial_reports.balance_sheet.bulk_balances_as_of")
     @patch("core.financial_reports.balance_sheet.BankAccount")
     def test_balance_sheet_hierarchy_and_totals(self, mock_bank_account: MagicMock, mock_bulk: MagicMock) -> None:
         asset = SimpleNamespace(
@@ -113,6 +156,7 @@ class BalanceSheetReportTests(SimpleTestCase):
             name="Cash Test",
             account_type="cash_and_equivalents",
             starting_balance=Decimal("100.00"),
+            parent_id=None,
         )
         liability = SimpleNamespace(
             id=2,
@@ -120,10 +164,11 @@ class BalanceSheetReportTests(SimpleTestCase):
             name="AP Test",
             account_type="accounts_payable",
             starting_balance=Decimal("40.00"),
+            parent_id=None,
         )
         chain = mock_bank_account.objects.filter.return_value
         chain.select_related.return_value.order_by.return_value = [asset, liability]
-        mock_bulk.return_value = {1: Decimal("25.00"), 2: Decimal("10.00")}
+        mock_bulk.return_value = {1: Decimal("125.00"), 2: Decimal("50.00")}
 
         params = BaseReportParams(
             report_id="balance_sheet",
@@ -137,8 +182,97 @@ class BalanceSheetReportTests(SimpleTestCase):
         self.assertTrue(any(r.get("row_type") == "section_header" for r in result["rows"]))
 
         totals = result["totals"]
+        # Every section is presented as its raw signed (debit-positive) balance,
+        # exactly like the QuickBooks Balance Sheet export (credit balances read
+        # negative). No credit-normal sign flip is applied.
         self.assertEqual(Decimal(totals["total_assets"]), Decimal("125.00"))
         self.assertEqual(Decimal(totals["total_liabilities"]), Decimal("50.00"))
+
+    @patch("core.financial_reports.balance_sheet.bulk_balances_as_of")
+    @patch("core.financial_reports.balance_sheet.BankAccount")
+    def test_balance_sheet_balances_with_net_income(
+        self, mock_bank_account: MagicMock, mock_bulk: MagicMock
+    ) -> None:
+        # Raw signed balances, QuickBooks/this-dataset convention: income is stored
+        # debit-positive (revenue magnitude). Net Income == income - expense closes
+        # into equity so Assets == Liabilities + Equity.
+        asset = SimpleNamespace(id=1, code="1000", name="Cash", account_type="cash_and_equivalents", parent_id=None)
+        liability = SimpleNamespace(id=2, code="2000", name="AP", account_type="accounts_payable", parent_id=None)
+        equity = SimpleNamespace(id=3, code="3000", name="Capital", account_type="equity", parent_id=None)
+        income = SimpleNamespace(id=4, code="4000", name="Sales", account_type="income", parent_id=None)
+        chain = mock_bank_account.objects.filter.return_value
+        chain.select_related.return_value.order_by.return_value = [asset, liability, equity, income]
+        mock_bulk.return_value = {
+            1: Decimal("1000.00"),   # asset debit
+            2: Decimal("-400.00"),   # liability credit (raw signed)
+            3: Decimal("-100.00"),   # equity credit (raw signed)
+            4: Decimal("1500.00"),   # income debit-positive revenue -> Net Income +1500
+        }
+
+        params = BaseReportParams(
+            report_id="balance_sheet",
+            from_date=date.today().replace(day=1),
+            to_date=date.today(),
+        )
+        result = run_balance_sheet(params)
+        totals = result["totals"]
+        # Net Income (1500) closes into equity: -100 + 1500 = 1400; L+E = -400 + 1400 = 1000 = assets.
+        self.assertEqual(Decimal(totals["total_assets"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(totals["total_liabilities"]), Decimal("-400.00"))
+        self.assertEqual(Decimal(totals["total_equity"]), Decimal("1400.00"))
+        self.assertEqual(Decimal(totals["liabilities_and_equity"]), Decimal("1000.00"))
+        self.assertIsNone(result["meta"]["balance_warning"])
+        self.assertTrue(any(r.get("label") == "Net Income" for r in result["rows"]))
+
+
+@override_settings(FINANCE_COMPANY_NAME="Test Co")
+class ProfitLossReportTests(SimpleTestCase):
+    @patch("core.financial_reports.profit_loss.bulk_register_deltas")
+    @patch("core.financial_reports.profit_loss.BankAccount")
+    def test_profit_loss_includes_gross_profit_row(self, mock_bank_account: MagicMock, mock_deltas: MagicMock) -> None:
+        income = SimpleNamespace(
+            id=1,
+            code="4000",
+            name="Sales",
+            account_type="income",
+            parent_id=None,
+        )
+        cogs = SimpleNamespace(
+            id=2,
+            code="5000",
+            name="COGS",
+            account_type="cost_of_goods_sold",
+            parent_id=None,
+        )
+        expense = SimpleNamespace(
+            id=3,
+            code="6000",
+            name="Rent",
+            account_type="expense",
+            parent_id=None,
+        )
+        chain = mock_bank_account.objects.filter.return_value
+        chain.select_related.return_value.order_by.return_value = [income, cogs, expense]
+        # Income is stored debit-positive in this dataset (revenue magnitude),
+        # matching QuickBooks P&L (e.g. 41000 register delta +14.8M == QB +14.8M).
+        mock_deltas.return_value = {
+            1: Decimal("1000.00"),
+            2: Decimal("300.00"),
+            3: Decimal("200.00"),
+        }
+        params = BaseReportParams(
+            report_id="profit_loss",
+            from_date=date(2024, 1, 1),
+            to_date=date(2026, 6, 20),
+        )
+        result = run_profit_loss(params)
+        labels = [row.get("label") for row in result["rows"]]
+        self.assertIn("Gross Profit", labels)
+        self.assertIn("Net Income", labels)
+        # Gross Profit = income - cogs = 1000 - 300 = 700; Net Income = 700 - 200 = 500.
+        self.assertEqual(Decimal(result["totals"]["total_income"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(result["totals"]["gross_profit"]), Decimal("700.00"))
+        self.assertEqual(Decimal(result["totals"]["net_income"]), Decimal("500.00"))
 
 
 class FinancialReportExportTests(SimpleTestCase):
@@ -228,8 +362,8 @@ class FinancialReportExportTests(SimpleTestCase):
             "totals": {"total_debit": "7502785.56"},
         }
         prepared = prepare_report_for_export(report)
-        self.assertEqual(prepared["rows"][0]["debit"], "7,502,785.56")
-        self.assertEqual(prepared["totals"]["total_debit"], "7,502,785.56")
+        self.assertEqual(prepared["rows"][0]["debit"], "E£7,502,785.56")
+        self.assertEqual(prepared["totals"]["total_debit"], "E£7,502,785.56")
 
     def test_prepare_report_after_runner_format_succeeds(self) -> None:
         """Simulate runner formatting then export prepare (double-format path)."""
@@ -256,7 +390,7 @@ class FinancialReportExportTests(SimpleTestCase):
             "totals": apply_number_format_to_totals(totals_raw, {}),
         }
         prepared = prepare_report_for_export(runner_report)
-        self.assertEqual(prepared["rows"][0]["debit"], "108,374.00")
+        self.assertEqual(prepared["rows"][0]["debit"], "E£108,374.00")
         self.assertEqual(prepared["rows"][0]["description"], "تمويل")
         csv_text = build_report_csv_text(prepared)
         self.assertIn("تمويل", csv_text)
@@ -376,6 +510,27 @@ class FinancialReportExportTests(SimpleTestCase):
         self.assertTrue(numeric_found)
 
 
+class ExportResponseSmokeTests(SimpleTestCase):
+    def test_export_report_response_pdf(self) -> None:
+        report = {
+            "meta": {
+                "company_name": "SkyLine Tours",
+                "title": "Trial Balance",
+                "report_id": "trial_balance",
+                "to_date": "2026-06-20",
+                "render_mode": "table",
+            },
+            "columns": [
+                {"id": "account_name", "label": "Account"},
+                {"id": "debit", "label": "Debit", "align": "right"},
+            ],
+            "rows": [{"account_name": "Cash", "debit": "100.00"}],
+        }
+        response = export_report_response(report, "pdf")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.content.startswith(b"%PDF"))
+
+
 class FinancialReportRegistryTests(SimpleTestCase):
     def test_catalog_includes_new_reports(self) -> None:
         from core.financial_reports.registry import REPORT_CATALOG, REPORT_RUNNERS
@@ -413,17 +568,17 @@ class NumberFormatTests(SimpleTestCase):
     def test_format_decimal_parses_comma_grouped_input(self) -> None:
         from core.financial_reports.number_format import format_decimal
 
-        self.assertEqual(format_decimal("1,234.56", {}), "1,234.56")
-        self.assertEqual(format_decimal("(1,234.56)", {"negative_parentheses": True}), "(1,234.56)")
+        self.assertEqual(format_decimal("1,234.56", {}), "E£1,234.56")
+        self.assertEqual(format_decimal("(1,234.56)", {"negative_parentheses": True}), "E£(1,234.56)")
 
     def test_divide_by_1000(self) -> None:
         from core.financial_reports.number_format import format_decimal
 
         text = format_decimal(Decimal("125000.00"), {"divide_by_1000": True, "use_grouping": False})
-        self.assertEqual(text, "125.00")
+        self.assertEqual(text, "E£125.00")
 
     def test_round_whole(self) -> None:
         from core.financial_reports.number_format import format_decimal
 
         text = format_decimal(Decimal("125.67"), {"round_whole": True, "use_grouping": False})
-        self.assertEqual(text, "126")
+        self.assertEqual(text, "E£126")
