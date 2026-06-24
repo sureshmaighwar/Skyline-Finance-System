@@ -41,7 +41,7 @@ const ALL_COLUMNS: { id: RegisterColumnId; label: string; default: boolean }[] =
   { id: "product", label: "Product/Service", default: true },
   { id: "project", label: "Project", default: false },
   { id: "quantity", label: "Quantity", default: false },
-  { id: "rate", label: "Rate", default: false },
+  { id: "rate", label: "Rate", default: true },
   { id: "sales_rep", label: "Sales Rep", default: false },
   { id: "service_date", label: "Service Date", default: false },
   { id: "tax_code", label: "Tax Code", default: false },

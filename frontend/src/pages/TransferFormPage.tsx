@@ -10,6 +10,7 @@ import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbDatePicker, QbPageShell } from "../components/expenses/qb/QbShell";
 import { createTransfer, fetchTransfer, updateTransfer } from "../lib/accountingDocs";
+import { downloadTransferPdf } from "../lib/documentPdf";
 import { deskTodayIso } from "../lib/expenses";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -123,7 +124,15 @@ export default function TransferFormPage() {
               setAmount("");
               setMemo("");
             }}
-            onPrint={() => window.print()}
+            onPrint={() => {
+              if (isNew || !id) {
+                toast.error("Save the transfer before printing.");
+                return;
+              }
+              void downloadTransferPdf(Number(id)).catch(() => {
+                toast.error("Could not generate transfer PDF.");
+              });
+            }}
             onSave={() => validate() && saveMutation.mutate()}
             onSaveAndNew={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/transfers/new") })}
             onSaveAndClose={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/transfers") })}

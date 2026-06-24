@@ -207,39 +207,28 @@ class RegisterCategoryFieldsTests(SimpleTestCase):
 
 
 class CreateRegisterEntryExpenseTests(SimpleTestCase):
-    @patch("core.bank_services.serialize_register_entry")
-    @patch("core.bank_services.BankRegisterEntry.objects")
-    @patch("core.expense_services.create_expense")
-    @patch("core.bank_services.BankTransactionType.objects")
-    def test_expense_path_uses_chart_account_only(
-        self, mock_tx_type, mock_create_expense, mock_register, mock_serialize
-    ) -> None:
+    @patch("core.register_manual_services.route_register_manual_entry")
+    def test_delegates_to_register_manual_router(self, mock_route) -> None:
+        mock_route.return_value = {"id": 10, "side": "credit", "source": "expense"}
         account = SimpleNamespace(id=5, currency_id=1)
-        tx_type = SimpleNamespace(name="Expense", kind=TRANSACTION_KIND_EXPENSE)
-        mock_tx_type.get.return_value = tx_type
-        mock_create_expense.return_value = {"id": 99}
-        register_row = SimpleNamespace(id=10)
-        mock_register.select_related.return_value.filter.return_value.order_by.return_value.first.return_value = (
-            register_row
-        )
-        mock_serialize.return_value = {"id": 10}
 
-        create_register_entry(
+        result = create_register_entry(
             account,
             {
                 "transaction_type_id": 1,
                 "entry_date": date(2026, 6, 15),
-                "amount": "100.00",
+                "amount": "14",
+                "side": SIDE_CREDIT,
                 "chart_account_id": 12,
-                "category_id": 12,
+                "entry_currency_id": 3,
+                "exchange_rate": "14.1175",
                 "memo": "test",
             },
             SimpleNamespace(id=1),
         )
 
-        lines = mock_create_expense.call_args[0][0]["lines"]
-        self.assertEqual(lines[0]["chart_account_id"], 12)
-        self.assertNotIn("category_id", lines[0])
+        mock_route.assert_called_once()
+        self.assertEqual(result["source"], "expense")
 
 
 class RegisterEntryActionsTests(SimpleTestCase):
@@ -320,7 +309,7 @@ class RegisterEntryActionsTests(SimpleTestCase):
 
 
 class SerializeBankAccountListBalanceTests(SimpleTestCase):
-    def test_quickbooks_balance_uses_reference_balance(self) -> None:
+    def test_quickbooks_balance_matches_transaction_cumulative(self) -> None:
         row = SimpleNamespace(
             id=1,
             code="11101",
@@ -381,7 +370,7 @@ class ReconcileCoaBankBalanceTests(TestCase):
         from core.coa_reconcile_services import reconcile_coa_bank_balances
 
         before = serialize_bank_account_list(self.account, manual_delta=Decimal("250.00"))
-        self.assertEqual(before["quickbooks_balance"], "1000.00")
+        self.assertEqual(before["quickbooks_balance"], "1250.00")
         self.assertEqual(before["bank_balance"], "1250.00")
 
         reconcile_coa_bank_balances(dry_run=False)
@@ -507,3 +496,127 @@ class BankRegisterEntrySerializerTests(SimpleTestCase):
         )
         self.assertTrue(ser.is_valid(), ser.errors)
         self.assertEqual(ser.validated_data["unit_label"], "")
+
+
+class RegisterFxTests(TestCase):
+    databases = {"default"}
+
+    def setUp(self) -> None:
+        from core.models import BankTransactionType, Currency
+
+        self.egp, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": Decimal("1"), "is_fixed": True},
+        )
+        self.usd, _ = Currency.objects.get_or_create(
+            code="USD",
+            defaults={"name": "US Dollar", "conversion_rate_to_egp": Decimal("48"), "is_fixed": False},
+        )
+        self.account = BankAccount.objects.create(
+            code=f"FXREG{date.today().strftime('%H%M%S%f')}",
+            name="FX Register Test",
+            account_type="income",
+            currency=self.egp,
+            starting_balance=Decimal("0"),
+        )
+        self.tx_type, _ = BankTransactionType.objects.get_or_create(
+            name="Other FX Test",
+            defaults={"kind": "other", "is_active": True},
+        )
+
+    def test_usd_manual_entry_converts_to_egp_account_amount(self) -> None:
+        from core.models import BankRegisterEntry
+
+        result = create_register_entry(
+            self.account,
+            {
+                "entry_date": date(2026, 6, 20),
+                "transaction_type_id": self.tx_type.id,
+                "side": SIDE_DEBIT,
+                "amount": "100",
+                "entry_currency_id": self.usd.id,
+                "exchange_rate": "50",
+                "chart_account_id": self.account.id,
+            },
+            user=None,
+        )
+        self.assertEqual(result["amount"], "5000.00")
+        self.assertEqual(result["foreign_amount"], "100.00")
+        self.assertEqual(result["entry_currency_code"], "USD")
+        self.assertEqual(result["exchange_rate"], "50.0000")
+        self.assertEqual(result["rate"], "1 USD = 50.0000 EGP")
+
+        row = BankRegisterEntry.objects.get(pk=result["id"])
+        self.assertEqual(row.amount, Decimal("5000.00"))
+        self.assertEqual(row.foreign_amount, Decimal("100.00"))
+        self.assertEqual(row.entry_currency_id, self.usd.id)
+
+    def test_per_entry_rate_does_not_update_global_currency(self) -> None:
+        self.usd.conversion_rate_to_egp = Decimal("48.000000")
+        self.usd.save(update_fields=["conversion_rate_to_egp"])
+
+        create_register_entry(
+            self.account,
+            {
+                "entry_date": date(2026, 6, 21),
+                "transaction_type_id": self.tx_type.id,
+                "side": SIDE_DEBIT,
+                "amount": "10",
+                "entry_currency_id": self.usd.id,
+                "exchange_rate": "55",
+                "chart_account_id": self.account.id,
+            },
+            user=None,
+        )
+
+        self.usd.refresh_from_db()
+        self.assertEqual(self.usd.conversion_rate_to_egp, Decimal("48.000000"))
+
+    def test_aed_manual_credit_converts_to_egp_account_amount(self) -> None:
+        from core.models import BankRegisterEntry, BankTransactionType, Currency
+
+        aed, _ = Currency.objects.get_or_create(
+            code="AED",
+            defaults={"name": "UAE Dirham", "conversion_rate_to_egp": Decimal("14"), "is_fixed": False},
+        )
+        expense_type, _ = BankTransactionType.objects.get_or_create(
+            name="Expense FX Test",
+            defaults={"kind": TRANSACTION_KIND_EXPENSE, "is_active": True},
+        )
+        expense_cat = BankAccount.objects.create(
+            code=f"FXCAT{date.today().strftime('%H%M%S%f')}",
+            name="FX Expense Cat",
+            account_type="expenses",
+            currency=self.egp,
+            starting_balance=Decimal("0"),
+        )
+        cash_account = BankAccount.objects.create(
+            code=f"FXCASH{date.today().strftime('%H%M%S%f')}",
+            name="FX Cash",
+            account_type="cash_and_equivalents",
+            currency=self.egp,
+            starting_balance=Decimal("0"),
+        )
+        result = create_register_entry(
+            cash_account,
+            {
+                "entry_date": date(2026, 6, 22),
+                "transaction_type_id": expense_type.id,
+                "side": SIDE_CREDIT,
+                "amount": "14",
+                "entry_currency_id": aed.id,
+                "exchange_rate": "14.1175",
+                "chart_account_id": expense_cat.id,
+            },
+            user=None,
+        )
+        self.assertEqual(result["side"], "credit")
+        self.assertEqual(result["amount"], "197.68")
+        self.assertEqual(result["foreign_amount"], "14.00")
+        self.assertEqual(result["entry_currency_code"], "AED")
+        self.assertEqual(result["rate"], "1 AED = 14.1175 EGP")
+
+        row = BankRegisterEntry.objects.get(pk=result["id"])
+        self.assertEqual(row.side, SIDE_CREDIT)
+        self.assertEqual(row.source_type, BankRegisterEntry.SOURCE_EXPENSE)
+        self.assertEqual(row.amount, Decimal("197.68"))

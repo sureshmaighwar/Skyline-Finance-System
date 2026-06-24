@@ -6,6 +6,7 @@ import io
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from core.company_profile import get_company_letterhead
 from core.pdf_fonts import pdf_cell_paragraph, pdf_title_paragraph, register_pdf_fonts
 
 HEADER_FILL = "F1F5F9"
@@ -93,7 +94,7 @@ def _compute_column_widths(columns: list[dict[str, Any]], page_width: float) -> 
     return [page_width * (weight / total) for weight in weights]
 
 
-def _footer_canvas_factory(company: str) -> Callable[..., None]:
+def _footer_canvas_factory(company: str, *, basis_footer: str = "") -> Callable[..., None]:
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     def _draw_footer(canvas: Any, doc: Any) -> None:
@@ -102,7 +103,8 @@ def _footer_canvas_factory(company: str) -> Callable[..., None]:
         canvas.setFillColorRGB(0.39, 0.45, 0.55)
         footer_y = 24
         canvas.drawString(doc.leftMargin, footer_y, company or "Financial Report")
-        canvas.drawCentredString(doc.pagesize[0] / 2, footer_y, f"Generated {generated}")
+        center_text = basis_footer or f"Generated {generated}"
+        canvas.drawCentredString(doc.pagesize[0] / 2, footer_y, center_text)
         canvas.drawRightString(doc.pagesize[0] - doc.rightMargin, footer_y, f"Page {doc.page}")
         canvas.restoreState()
 
@@ -116,14 +118,21 @@ def _append_header_story(
     title: str,
     period: str = "",
     extra_lines: list[str] | None = None,
+    address_lines: list[str] | None = None,
+    basis_label: str = "",
 ) -> None:
     from reportlab.platypus import Spacer
 
     if company:
         story.append(pdf_title_paragraph(company, bold=True, font_size=10))
+    for line in address_lines or []:
+        if line:
+            story.append(pdf_title_paragraph(line, font_size=8, text_color="#64748b"))
     story.append(pdf_title_paragraph(title, font_size=14))
     if period:
         story.append(pdf_title_paragraph(period, font_size=8, text_color="#64748b"))
+    if basis_label:
+        story.append(pdf_title_paragraph(f"{basis_label} basis", font_size=8, text_color="#64748b"))
     for line in extra_lines or []:
         if line:
             story.append(pdf_title_paragraph(line, font_size=8, text_color="#64748b"))
@@ -176,6 +185,9 @@ def build_tabular_report_pdf_bytes(
     extra_header_lines: list[str] | None = None,
     totals_lines: list[str] | None = None,
     landscape: bool | None = None,
+    address_lines: list[str] | None = None,
+    basis_label: str = "",
+    basis_footer: str = "",
 ) -> bytes:
     """Render a tabular financial report PDF with auto layout and footers."""
     from reportlab.lib import colors
@@ -221,7 +233,15 @@ def build_tabular_report_pdf_bytes(
         bottomMargin=42,
     )
     story: list[Any] = []
-    _append_header_story(story, company=company, title=title, period=period, extra_lines=extra_header_lines)
+    _append_header_story(
+        story,
+        company=company,
+        title=title,
+        period=period,
+        extra_lines=extra_header_lines,
+        address_lines=address_lines,
+        basis_label=basis_label,
+    )
 
     table = Table(table_data, colWidths=col_widths, repeatRows=1)
     table.setStyle(TableStyle(_base_table_style_commands(["header"] + ["detail"] * len(rows))))
@@ -232,7 +252,11 @@ def build_tabular_report_pdf_bytes(
         for line in totals_lines:
             story.append(pdf_title_paragraph(line, bold=True, font_size=9, align="right"))
 
-    doc.build(story, onFirstPage=_footer_canvas_factory(company), onLaterPages=_footer_canvas_factory(company))
+    doc.build(
+        story,
+        onFirstPage=_footer_canvas_factory(company, basis_footer=basis_footer),
+        onLaterPages=_footer_canvas_factory(company, basis_footer=basis_footer),
+    )
     return buffer.getvalue()
 
 
@@ -244,6 +268,9 @@ def build_hierarchy_report_pdf_bytes(
     columns: list[dict[str, Any]],
     source_rows: list[dict[str, Any]],
     format_cell: Callable[[dict[str, Any], str], Any],
+    address_lines: list[str] | None = None,
+    basis_label: str = "",
+    basis_footer: str = "",
 ) -> bytes:
     """Render hierarchy report PDF (balance sheet, P&L) with section styling."""
     from reportlab.lib.pagesizes import A4
@@ -285,12 +312,23 @@ def build_hierarchy_report_pdf_bytes(
         bottomMargin=42,
     )
     story: list[Any] = []
-    _append_header_story(story, company=company, title=title, period=period)
+    _append_header_story(
+        story,
+        company=company,
+        title=title,
+        period=period,
+        address_lines=address_lines,
+        basis_label=basis_label,
+    )
 
     table = Table(table_data, colWidths=col_widths, repeatRows=1)
     table.setStyle(TableStyle(_base_table_style_commands(row_types, source_rows)))
     story.append(table)
-    doc.build(story, onFirstPage=_footer_canvas_factory(company), onLaterPages=_footer_canvas_factory(company))
+    doc.build(
+        story,
+        onFirstPage=_footer_canvas_factory(company, basis_footer=basis_footer),
+        onLaterPages=_footer_canvas_factory(company, basis_footer=basis_footer),
+    )
     return buffer.getvalue()
 
 

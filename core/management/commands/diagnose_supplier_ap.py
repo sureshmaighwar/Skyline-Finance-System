@@ -156,7 +156,55 @@ class Command(BaseCommand):
         self.stdout.write(
             f"  Unpaid: {overdue.get('count', 0)} overdue · {open_bills.get('count', 0)} open bills"
         )
-        self.stdout.write(f"  Paid last 30 days: {summary.get('paid_last_30', {}).get('count', 0)} payments")
+        self.stdout.write(
+            f"  Paid last 30 days: {summary.get('paid_last_30', {}).get('count', 0)} "
+            f"transactions ({summary.get('paid_last_30', {}).get('egp_total', '0')} EGP)"
+        )
+        paid = summary.get("paid_last_30") or {}
+        if paid.get("by_currency"):
+            self.stdout.write(f"    By currency: {paid.get('by_currency')}")
+        from datetime import date, timedelta
+
+        cutoff = date.today() - timedelta(days=30)
+        from core.models import BillPayment, BillPaymentLine, Expense
+        from core.accounting_docs_services import _aggregate_bill_payments_to_egp, _aggregate_payment_lines_to_egp
+
+        payment_ids = (
+            BillPaymentLine.objects.filter(bill_payment__payment_date__gte=cutoff)
+            .values_list("bill_payment_id", flat=True)
+            .distinct()
+        )
+        payments_qs = BillPayment.objects.filter(pk__in=payment_ids, payment_date__gte=cutoff)
+        pay_doc_block = _aggregate_bill_payments_to_egp(payments_qs)
+        line_block = _aggregate_payment_lines_to_egp(
+            BillPaymentLine.objects.filter(bill_payment__payment_date__gte=cutoff),
+            count_lines=True,
+        )
+        expense_count = Expense.objects.filter(
+            payment_date__gte=cutoff, supplier_id__isnull=False
+        ).count()
+
+        self.stdout.write(f"    Window start: {cutoff.isoformat()}")
+        self.stdout.write(
+            f"    Paid banner uses: {pay_doc_block.get('count')} payments "
+            f"(lines would count {line_block.get('count')}; expenses excluded: {expense_count})"
+        )
+        self.stdout.write("    Recent bill payments (banner basis):")
+        for payment in payments_qs.select_related("currency").order_by("payment_date")[:20]:
+            self.stdout.write(
+                f"      {payment.payment_date} | {payment.total_amount} "
+                f"{payment.currency.code if payment.currency_id else 'EGP'} | payment #{payment.id}"
+            )
+        self.stdout.write("    Recent supplier expenses (NOT in paid banner):")
+        for expense in (
+            Expense.objects.filter(payment_date__gte=cutoff, supplier_id__isnull=False)
+            .select_related("supplier", "currency")
+            .order_by("payment_date")[:20]
+        ):
+            self.stdout.write(
+                f"      {expense.payment_date} | {expense.supplier.display_name} | "
+                f"{expense.total} {expense.currency.code if expense.currency_id else 'EGP'}"
+            )
 
         compare_egp = _quantize(row_total_egp)
         if not supplier_filter:

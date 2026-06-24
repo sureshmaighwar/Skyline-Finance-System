@@ -79,6 +79,8 @@ export function resolveDatePreset(
         fromDate: isoDate(new Date(anchor.getFullYear() - 1, 0, 1)),
         toDate: isoDate(new Date(anchor.getFullYear() - 1, 11, 31)),
       };
+    case "all_dates":
+      return { fromDate: "2024-01-01", toDate };
     default:
       return { fromDate: isoDate(new Date(anchor.getFullYear(), anchor.getMonth(), 1)), toDate };
   }

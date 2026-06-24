@@ -1,4 +1,4 @@
-﻿"""GL all-accounts importer core pipeline.
+"""GL all-accounts importer core pipeline.
 
 BankRegisterEntry semantics (register-semantics-audit):
   Despite the name, BankRegisterEntry is the generic per-account ledger history table
@@ -350,15 +350,15 @@ class GlAllAccountsPipeline:
                 transaction_type=(payload.get("Transaction Type") or "")[:100],
                 amount=Decimal(str(payload.get("Amount") or "0")).quantize(Decimal("0.01")),
                 business_event_fingerprint=build_business_event_fingerprint(
-                    organization_id=self.organization_id,
-                    entry_date=entry_date.isoformat() if entry_date else "",
-                    tx_type=payload.get("Transaction Type") or "",
-                    number=payload.get("Num") or "",
-                    amount=payload.get("Amount") or "0",
+                organization_id=self.organization_id,
+                entry_date=entry_date.isoformat() if entry_date else "",
+                tx_type=payload.get("Transaction Type") or "",
+                number=payload.get("Num") or "",
+                amount=payload.get("Amount") or "0",
                     supplier_id=supplier.id if supplier else None,
                     project_id=project.id if project else None,
-                    primary_account_code=(payload.get("Distribution Account") or "").split(" ")[0],
-                    split_account_code=(payload.get("Split") or "").split(" ")[0],
+                primary_account_code=(payload.get("Distribution Account") or "").split(" ")[0],
+                split_account_code=(payload.get("Split") or "").split(" ")[0],
                 ),
             )
             batch.append(row)
@@ -427,7 +427,7 @@ class GlAllAccountsPipeline:
             )
             batch_registers.append(
                 BankRegisterEntry(
-                    import_run=self.import_run,
+                import_run=self.import_run,
                     bank_account=account,
                     entry_date=entry_date,
                     transaction_type=tx_type,
@@ -438,7 +438,7 @@ class GlAllAccountsPipeline:
                     source_type=BankRegisterEntry.SOURCE_MANUAL,
                     source_sheet_name=row.source_sheet_name,
                     source_row_number=row.source_row_number,
-                    raw_row_fingerprint=row.raw_row_fingerprint,
+                raw_row_fingerprint=row.raw_row_fingerprint,
                     affects_balance=affects_balance,
                     created_by=self.user,
                 )
@@ -454,6 +454,10 @@ class GlAllAccountsPipeline:
     def route_documents(self) -> None:
         self.progress.stage_start("Stage 3/3: routing documents")
         known_keys, doc_index = prefetch_gl_import_state()
+        from core.supplier_foreign_document_services import build_supplier_foreign_index, default_fx_workbook_path
+
+        fx_path = default_fx_workbook_path()
+        supplier_fx_index = build_supplier_foreign_index(fx_path, self.workbook_path) if fx_path.exists() else None
         register_by_fp = {
             row.raw_row_fingerprint: row
             for row in BankRegisterEntry.objects.filter(import_run=self.import_run).select_related("bank_account")
@@ -482,6 +486,7 @@ class GlAllAccountsPipeline:
                     skip_duplicates=True,
                     update_existing=False,
                     deferred_payment_match=deferred_payment_match,
+                    supplier_fx_index=supplier_fx_index,
                 )
                 defer_kind = self._apply_route_result(row, result, batch_rows)
             if len(batch_rows) >= BATCH_SIZE:
@@ -491,7 +496,7 @@ class GlAllAccountsPipeline:
 
         pending: list[tuple[RawLedgerRow, dict[str, Any], str]] = []
         rows_qs = RawLedgerRow.objects.filter(
-            import_run=self.import_run,
+                import_run=self.import_run,
             parse_status=RawLedgerRow.STATUS_REGISTERED,
         ).order_by("id")
         for row in rows_qs.iterator(chunk_size=BATCH_SIZE):
@@ -583,8 +588,8 @@ class GlAllAccountsPipeline:
                     update_fields=["source_file_hash", "source_file_name", "source_file_path", "updated_at"]
                 )
                 self.stage_rows(source_hash)
-                self.create_register_rows()
-                self.route_documents()
+            self.create_register_rows()
+            self.route_documents()
             reconcile = reconcile_import_run(self.import_run)
             self._check_stop_go(reconcile.summary)
             summary = {

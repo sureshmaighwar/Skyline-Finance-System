@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -10,6 +11,7 @@ from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT
 from core.financial_reports.schemas import BaseReportParams
 from core.models import BankRegisterEntry, JournalEntryLine
 
+logger = logging.getLogger(__name__)
 TWO = Decimal("0.01")
 
 
@@ -156,7 +158,10 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
         rows.append(row)
 
     if not account_filter:
-        rows.extend(_supplement_receptionist_rows(params, posted_receptionist_ids))
+        try:
+            rows.extend(_supplement_receptionist_rows(params, posted_receptionist_ids))
+        except Exception:  # noqa: BLE001 - supplemental rows must never break the report
+            logger.exception("Receptionist supplement failed; continuing without it.")
 
     return rows
 

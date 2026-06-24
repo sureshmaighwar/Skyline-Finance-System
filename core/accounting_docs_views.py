@@ -595,6 +595,30 @@ class BillDetailView(APIView):
         return ok(None, message="Bill deleted.")
 
 
+class BillVoidPaymentsView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def post(self, request: Request, bill_id: int) -> Response:
+        try:
+            row = docs.void_register_bill_payments(bill_id, request.user)
+        except Exception as exc:
+            return fail("void_failed", str(exc), status=400)
+        return ok(row, message="Bill payments voided.")
+
+
+class PayBillPaymentVoidView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [FinancialWritesThrottle]
+
+    def post(self, request: Request, payment_id: int) -> Response:
+        try:
+            row = docs.void_bill_payment(payment_id, request.user)
+        except Exception as exc:
+            return fail("void_failed", str(exc), status=400)
+        return ok(row, message="Bill payment voided.")
+
+
 class PayBillsView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     throttle_classes = [FinancialWritesThrottle]
@@ -726,3 +750,106 @@ class ProjectTransactionsView(APIView):
             return fail("not_found", "Project not found.", status=404)
         except Exception:
             return fail("not_found", "Project not found.", status=404)
+
+
+def _document_pdf_generator(doc_type: str):
+    """Return (generator, filename_prefix) for a printable document type."""
+    from core.document_voucher_pdf import (
+        generate_bill_payment_pdf,
+        generate_bill_pdf,
+        generate_journal_pdf,
+        generate_receive_payment_pdf,
+        generate_transfer_pdf,
+    )
+    from core.invoice_services import generate_invoice_pdf
+
+    registry = {
+        "bill": (generate_bill_pdf, "bill"),
+        "journal": (generate_journal_pdf, "journal-entry"),
+        "transfer": (generate_transfer_pdf, "transfer"),
+        "bill_payment": (generate_bill_payment_pdf, "bill-payment"),
+        "receive_payment": (generate_receive_payment_pdf, "receive-payment"),
+        "invoice": (generate_invoice_pdf, "invoice"),
+    }
+    return registry.get(doc_type, (None, "document"))
+
+
+class _DocumentVoucherPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    # Single-document prints are interactive and one-off; the bulk ExportThrottle
+    # would 429 normal usage, so it is intentionally not applied here.
+    throttle_classes: list = []
+    doc_type: str = ""
+    id_kwarg: str = "pk"
+    filename_prefix: str = "document"
+
+    def get(self, request: Request, **kwargs):
+        pk = kwargs[self.id_kwarg]
+        generator, _prefix = _document_pdf_generator(self.doc_type)
+        if not generator:
+            return fail("pdf_failed", "Unsupported document type.", status=400)
+        try:
+            pdf_bytes = generator(int(pk))
+        except Exception as exc:
+            return fail("pdf_failed", str(exc), status=400)
+        audit_financial_export(request, f"{self.filename_prefix}-{pk}.pdf")
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="{self.filename_prefix}-{pk}.pdf"'
+        return response
+
+
+class DocumentPrintView(APIView):
+    """Ad-blocker-safe POST endpoint for one-off document PDFs.
+
+    Ad blockers frequently block GET URLs ending in ``/pdf/`` (and paths like
+    ``/bills/.../pdf/``) with ERR_BLOCKED_BY_CLIENT. Posting ``{type, id}`` to this
+    neutral path avoids those filter rules while reusing the same generators.
+    """
+
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes: list = []
+
+    def post(self, request: Request) -> HttpResponse:
+        data = request.data if isinstance(request.data, dict) else {}
+        doc_type = str(data.get("type") or "").strip()
+        raw_id = data.get("id")
+        try:
+            doc_id = int(raw_id)
+        except (TypeError, ValueError):
+            return fail("validation_error", "A numeric document id is required.", status=400)
+
+        generator, prefix = _document_pdf_generator(doc_type)
+        if not generator:
+            return fail("validation_error", f"Unsupported document type: {doc_type!r}.", status=400)
+        try:
+            pdf_bytes = generator(doc_id)
+        except Exception as exc:
+            return fail("pdf_failed", str(exc), status=400)
+        audit_financial_export(request, f"{prefix}-{doc_id}.pdf")
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="{prefix}-{doc_id}.pdf"'
+        return response
+
+
+class BillVoucherPdfView(_DocumentVoucherPdfView):
+    doc_type = "bill"
+    id_kwarg = "bill_id"
+    filename_prefix = "bill"
+
+
+class JournalEntryVoucherPdfView(_DocumentVoucherPdfView):
+    doc_type = "journal"
+    id_kwarg = "entry_id"
+    filename_prefix = "journal-entry"
+
+
+class TransferVoucherPdfView(_DocumentVoucherPdfView):
+    doc_type = "transfer"
+    id_kwarg = "transfer_id"
+    filename_prefix = "transfer"
+
+
+class BillPaymentVoucherPdfView(_DocumentVoucherPdfView):
+    doc_type = "bill_payment"
+    id_kwarg = "payment_id"
+    filename_prefix = "bill-payment"

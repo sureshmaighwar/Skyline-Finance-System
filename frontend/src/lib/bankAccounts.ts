@@ -3,6 +3,7 @@ import axios from "axios";
 import { apiData } from "../envelope";
 import type { ExportFormat } from "../components/export/ExportMenuButton";
 import { getApiErrorMessage } from "./apiErrors";
+import { formatRate2dp } from "./fxCrossRate";
 import { downloadBlob } from "./utils";
 
 export type BankAccountRow = {
@@ -76,6 +77,10 @@ export type RegisterEntryRow = {
   debit: string;
   credit: string;
   amount: string;
+  entry_currency_id?: number | null;
+  entry_currency_code?: string;
+  exchange_rate?: string | null;
+  foreign_amount?: string | null;
   balance: string | null;
   affects_balance?: boolean;
 };
@@ -129,6 +134,52 @@ export async function fetchRegister(accountId: number, params: Record<string, st
   return apiData(await api.get(q ? `/api/bank-accounts/${accountId}/register/?${q}` : `/api/bank-accounts/${accountId}/register/`));
 }
 
+export function formatBankMoney(value: string | number, currency = "EGP"): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) {
+    return "â";
+  }
+  return new Intl.NumberFormat("en-EG", { style: "currency", currency, minimumFractionDigits: 2 }).format(n);
+}
+
+export function formatRegisterExchangeRate(row: RegisterEntryRow): string {
+  if (row.rate?.trim()) return row.rate;
+  if (row.exchange_rate && row.entry_currency_code) {
+    const rate = formatRate2dp(row.exchange_rate);
+    return `1 ${row.entry_currency_code} = ${rate} EGP`;
+  }
+  if (row.exchange_rate) return formatRate2dp(row.exchange_rate);
+  return "";
+}
+
+export type RegisterAmountDisplay = {
+  primary: string;
+  secondary?: string;
+};
+
+/** Show foreign currency entered and converted ledger amount when they differ. */
+export function formatRegisterAmountDisplay(
+  row: RegisterEntryRow,
+  accountCurrencyCode: string,
+  ledgerAmount?: string,
+): RegisterAmountDisplay {
+  const accountCode = (accountCurrencyCode || "EGP").toUpperCase();
+  const entryCode = (row.entry_currency_code || accountCode).toUpperCase();
+  const foreign = (row.foreign_amount || "").trim();
+  const ledger = (ledgerAmount ?? row.amount ?? "").trim();
+
+  if (foreign && entryCode !== accountCode && ledger) {
+    return {
+      primary: formatBankMoney(ledger, accountCode),
+      secondary: `from ${formatBankMoney(foreign, entryCode)}`,
+    };
+  }
+  if (ledger) {
+    return { primary: formatBankMoney(ledger, accountCode) };
+  }
+  return { primary: "—" };
+}
+
 export type RegisterEntryPayload = {
   entry_date: string;
   transaction_type_id: number;
@@ -139,6 +190,8 @@ export type RegisterEntryPayload = {
   chart_account_id?: number | null;
   side: "debit" | "credit";
   amount: string;
+  entry_currency_id?: number | null;
+  exchange_rate?: string | null;
   product_service_id?: number | null;
 };
 
@@ -165,7 +218,7 @@ export async function exportBankAccountsCsv(params: Record<string, string | unde
     downloadBlob(res.data as Blob, `bank-accounts-${new Date().toISOString().slice(0, 10)}.csv`);
     return;
   } catch {
-    /* fallback: client-side export from list API */
+    void 0; // fallback: client-side export from list API below
   }
   const data = await fetchBankAccounts({ ...params, page: 1, limit: 500 });
   const header = ["Code", "Name", "Account Type", "Currency", "QB Balance", "Bank Balance", "Active"];
@@ -238,21 +291,31 @@ export async function exportRegisterCsv(accountId: number, params: Record<string
   await exportRegister(accountId, "csv", params);
 }
 
-export function formatBankMoney(value: string | number, currency = "EGP"): string {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return "—";
-  return new Intl.NumberFormat("en-EG", { style: "currency", currency, minimumFractionDigits: 2 }).format(n);
+/** QB footer/meta transaction types excluded from register manual form dropdown. */
+function normalizeRegisterTxTypeName(name: string): string {
+  return (name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_");
 }
 
-/** Transaction type names blocked for manual register create/update (see bank_services.create_register_entry). */
-export const REGISTER_MANUAL_BLOCKED_TX_NAMES = new Set(["journal entry", "transfer"]);
+export function isRegisterFormTxTypeExcluded(name: string): boolean {
+  const norm = normalizeRegisterTxTypeName(name);
+  if (!norm) return true;
+  if (norm === "beginning_balance" || norm === "opening_balance") return true;
+  if (norm === "total" || norm === "grand_total") return true;
+  if (norm.startsWith("total_for")) return true;
+  if (norm === "exchange_gain_or_loss") return true;
+  return false;
+}
 
 export type RegisterTxTypeOption = { id: number; name: string; kind: string };
 
-export function isManualRegisterTxTypeBlocked(name: string): boolean {
-  return REGISTER_MANUAL_BLOCKED_TX_NAMES.has((name || "").trim().toLowerCase());
+export function filterRegisterFormTxTypes<T extends { name: string }>(types: T[]): T[] {
+  return types.filter((t) => (t.name || "").trim() && !isRegisterFormTxTypeExcluded(t.name));
 }
 
+/** @deprecated Use filterRegisterFormTxTypes */
 export function filterManualRegisterTxTypes<T extends { name: string }>(types: T[]): T[] {
-  return types.filter((t) => !isManualRegisterTxTypeBlocked(t.name));
+  return filterRegisterFormTxTypes(types);
 }

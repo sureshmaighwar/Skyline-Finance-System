@@ -203,6 +203,11 @@ export function stripAmountCommas(value: string): string {
   return value.replace(/,/g, "");
 }
 
+export async function downloadExpenseVoucherPdf(id: number, refNo: string | number) {
+  const res = await api.get(`/api/expenses/${id}/pdf/`, { responseType: "blob" });
+  downloadBlob(res.data as Blob, `expense-voucher-${refNo}.pdf`);
+}
+
 export function cnQb(...inputs: Parameters<typeof cn>) {
   return cn(...inputs);
 }

@@ -1,8 +1,29 @@
 import { Eye, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-import { formatBankMoney, type RegisterEntryRow } from "../../lib/bankAccounts";
+import { formatBankMoney, formatRegisterAmountDisplay, formatRegisterExchangeRate, type RegisterEntryRow } from "../../lib/bankAccounts";
 import type { RegisterColumnId } from "./BankRegisterToolbar";
+
+function RegisterAmountCell({
+  row,
+  currencyCode,
+  ledgerAmount,
+}: {
+  row: RegisterEntryRow;
+  currencyCode: string;
+  ledgerAmount?: string;
+}) {
+  const display = formatRegisterAmountDisplay(row, currencyCode, ledgerAmount);
+  if (!display.secondary) {
+    return <span>{display.primary}</span>;
+  }
+  return (
+    <div className="flex flex-col items-end leading-tight">
+      <span>{display.primary}</span>
+      <span className="text-xs text-slate-500">{display.secondary}</span>
+    </div>
+  );
+}
 
 type BankRegisterTableProps = {
   rows: RegisterEntryRow[];
@@ -170,7 +191,7 @@ export function BankRegisterTable({
                     {col("product") ? <td className="px-3 py-2">{cell(row.product_service_label)}</td> : null}
                     {col("project") ? <td className="px-3 py-2">{cell(row.project_label)}</td> : null}
                     {col("quantity") ? <td className="px-3 py-2">{cell(row.quantity)}</td> : null}
-                    {col("rate") ? <td className="px-3 py-2">{cell(row.rate)}</td> : null}
+                    {col("rate") ? <td className="px-3 py-2">{cell(formatRegisterExchangeRate(row) || row.rate)}</td> : null}
                     {col("sales_rep") ? <td className="px-3 py-2">{cell(row.sales_rep)}</td> : null}
                     {col("service_date") ? <td className="px-3 py-2">{cell(row.service_date)}</td> : null}
                     {col("tax_code") ? <td className="px-3 py-2">{cell(row.tax_code)}</td> : null}
@@ -186,13 +207,19 @@ export function BankRegisterTable({
                       </td>
                     ) : null}
                     {col("debit") ? (
-                      <td className="px-3 py-2 text-right tabular-nums">{row.debit ? formatBankMoney(row.debit, currencyCode) : ""}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {row.debit ? <RegisterAmountCell row={row} currencyCode={currencyCode} ledgerAmount={row.debit} /> : ""}
+                      </td>
                     ) : null}
                     {col("credit") ? (
-                      <td className="px-3 py-2 text-right tabular-nums">{row.credit ? formatBankMoney(row.credit, currencyCode) : ""}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {row.credit ? <RegisterAmountCell row={row} currencyCode={currencyCode} ledgerAmount={row.credit} /> : ""}
+                      </td>
                     ) : null}
                     {col("amount") ? (
-                      <td className="px-3 py-2 text-right tabular-nums">{formatBankMoney(row.amount, currencyCode)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        <RegisterAmountCell row={row} currencyCode={currencyCode} ledgerAmount={row.amount} />
+                      </td>
                     ) : null}
                     {col("balance") ? (
                       <td className="px-3 py-2 text-right tabular-nums font-medium">

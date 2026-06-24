@@ -11,6 +11,7 @@ from typing import Any
 from django.conf import settings
 from django.http import HttpResponse
 
+from core.company_profile import get_company_letterhead
 from core.export_services import csv_response, pdf_response, xlsx_response
 from core.financial_reports.number_format import (
     DEFAULT_REPORT_NUMBER_FORMAT,
@@ -33,6 +34,9 @@ MONEY_COLUMN_IDS = frozenset(
         "profit",
         "starting_balance",
         "register_delta",
+        "prior_amount",
+        "variance",
+        "total_amount",
     }
 )
 
@@ -202,12 +206,23 @@ def _tabular_rows(report: dict[str, Any]) -> tuple[list[str], list[list[Any]], l
 
 def _header_rows(report: dict[str, Any]) -> list[list[str]]:
     meta = report.get("meta") or {}
-    company = meta.get("company_name") or ""
+    letterhead = get_company_letterhead()
+    company = meta.get("company_name") or letterhead.name
     title = meta.get("title") or "Report"
     period = _period_label(meta)
-    rows: list[list[str]] = [[company], [title]]
+    rows: list[list[str]] = [[company]]
+    for address_line in meta.get("company_address_lines") or letterhead.address_lines():
+        rows.append([address_line])
+    rows.append([title])
     if period:
         rows.append([period])
+    compare_from = meta.get("compare_from_date")
+    compare_to = meta.get("compare_to_date")
+    if compare_from and compare_to:
+        rows.append([f"Compare to: {compare_from} — {compare_to}"])
+    basis = meta.get("report_basis") or letterhead.report_basis
+    if basis:
+        rows.append([f"{basis} basis"])
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     rows.append([f"Generated {generated}"])
     rows.append([])
@@ -330,15 +345,19 @@ def build_report_xlsx_bytes(report: dict[str, Any]) -> bytes:
 def build_hierarchy_report_pdf_bytes(report: dict[str, Any]) -> bytes:
     """QuickBooks-style hierarchy PDF matching the on-screen preview layout."""
     meta = report.get("meta") or {}
+    letterhead = get_company_letterhead()
     columns = report.get("columns") or []
     source_rows = report.get("rows") or []
     return build_hierarchy_pdf(
-        company=meta.get("company_name") or "",
+        company=meta.get("company_name") or letterhead.name,
         title=meta.get("title") or "Report",
         period=_period_label(meta),
         columns=columns,
         source_rows=source_rows,
         format_cell=lambda row, col_id: _format_cell(row, col_id, hierarchy=True),
+        address_lines=meta.get("company_address_lines") or letterhead.address_lines(),
+        basis_label=meta.get("report_basis") or letterhead.report_basis,
+        basis_footer=meta.get("footer_timestamp") or letterhead.footer_timestamp(),
     )
 
 
@@ -360,14 +379,18 @@ def build_report_pdf_bytes(report: dict[str, Any]) -> bytes:
 
     headers, rows, columns, _ = _tabular_rows(report)
     meta = report.get("meta") or {}
+    letterhead = get_company_letterhead()
     return build_tabular_pdf(
-        company=meta.get("company_name") or "",
+        company=meta.get("company_name") or letterhead.name,
         title=meta.get("title") or "Report",
         period=_period_label(meta),
         headers=headers,
         rows=rows,
         columns=columns,
         totals_lines=_totals_pdf_lines(report),
+        address_lines=meta.get("company_address_lines") or letterhead.address_lines(),
+        basis_label=meta.get("report_basis") or letterhead.report_basis,
+        basis_footer=meta.get("footer_timestamp") or letterhead.footer_timestamp(),
     )
 
 

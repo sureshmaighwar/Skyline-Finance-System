@@ -37,7 +37,7 @@ def run_transaction_detail_by_account(params: BaseReportParams) -> dict[str, Any
     """Build account-specific transaction details; account_id is required."""
     if not params.account_id:
         raise ValueError("account_id is required for transaction_detail_by_account.")
-    sort_by, sort_dir = validate_sort("general_ledger", params.sort_by, params.sort_dir)
+    sort_by, sort_dir = validate_sort("transaction_detail_by_account", params.sort_by, params.sort_dir)
     all_rows = apply_ledger_sort(collect_ledger_rows(params), sort_by, sort_dir)
     strip_ledger_sort_keys(all_rows)
 

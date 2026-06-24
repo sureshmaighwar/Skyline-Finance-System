@@ -78,6 +78,9 @@ def _parse_run_body(data: dict[str, Any], *, for_export: bool = False) -> BaseRe
 
     export_all = for_export or bool(data.get("export_all"))
 
+    compare_from = _parse_date(data.get("compare_from_date"))
+    compare_to = _parse_date(data.get("compare_to_date"))
+
     return BaseReportParams(
         report_id=report_id,
         from_date=resolved_from,
@@ -91,6 +94,8 @@ def _parse_run_body(data: dict[str, Any], *, for_export: bool = False) -> BaseRe
         sort_by=sort_by,
         sort_dir=sort_dir,
         export_all=export_all,
+        compare_from_date=compare_from,
+        compare_to_date=compare_to,
     )
 
 

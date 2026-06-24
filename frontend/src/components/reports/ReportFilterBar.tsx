@@ -1,5 +1,10 @@
 import { PRESET_LABELS, type ReportDatePreset } from "../../lib/reports";
 
+type AccountOption = {
+  id: number;
+  label: string;
+};
+
 type Props = {
   preset: ReportDatePreset;
   fromDate: string;
@@ -9,11 +14,16 @@ type Props = {
   hideZero?: boolean;
   showSearch?: boolean;
   showHideZero?: boolean;
+  showAccountFilter?: boolean;
+  accountId?: number | "";
+  accountOptions?: AccountOption[];
+  accountRequired?: boolean;
   onPresetChange: (preset: ReportDatePreset) => void;
   onFromDateChange: (value: string) => void;
   onToDateChange: (value: string) => void;
   onSearchChange?: (value: string) => void;
   onHideZeroChange?: (value: boolean) => void;
+  onAccountChange?: (value: number | "") => void;
   onCustomize: () => void;
 };
 
@@ -26,11 +36,16 @@ export function ReportFilterBar({
   hideZero = false,
   showSearch = false,
   showHideZero = false,
+  showAccountFilter = false,
+  accountId = "",
+  accountOptions = [],
+  accountRequired = false,
   onPresetChange,
   onFromDateChange,
   onToDateChange,
   onSearchChange,
   onHideZeroChange,
+  onAccountChange,
   onCustomize,
 }: Props) {
   const custom = preset === "custom";
@@ -71,6 +86,23 @@ export function ReportFilterBar({
           className="qb-input rounded border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50"
         />
       </label>
+      {showAccountFilter && onAccountChange ? (
+        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+          Account{accountRequired ? " *" : ""}
+          <select
+            value={accountId === "" ? "" : String(accountId)}
+            onChange={(e) => onAccountChange(e.target.value ? Number(e.target.value) : "")}
+            className="qb-input min-w-[240px] rounded border border-slate-200 px-3 py-2 text-sm"
+          >
+            <option value="">{accountRequired ? "Select an account…" : "All accounts"}</option>
+            {accountOptions.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {showSearch && onSearchChange ? (
         <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
           Search

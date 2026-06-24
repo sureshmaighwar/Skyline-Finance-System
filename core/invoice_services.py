@@ -314,6 +314,7 @@ def serialize_invoice_payment(payment: InvoicePayment) -> dict[str, Any]:
         "payment_method_id": payment.payment_method_id,
         "payment_method_name": payment.payment_method.name if payment.payment_method_id else "",
         "reference_no": payment.reference_no,
+        "ref_no": payment.reference_no,
         "deposit_account_id": payment.deposit_account_id,
         "deposit_account_label": (
             f"{payment.deposit_account.code} {payment.deposit_account.name}"

@@ -14,6 +14,9 @@ from core.fx_services import (
     build_journal_register_specs,
     convert_amount,
     document_rate_to_egp,
+    format_fx_rate_display,
+    format_register_cross_rate_display,
+    resolve_register_cross_rate,
 )
 
 
@@ -34,6 +37,31 @@ class FxConversionTests(SimpleTestCase):
 
     def test_amount_to_egp_for_foreign(self) -> None:
         self.assertEqual(amount_to_egp(Decimal("100"), "USD", Decimal("52")), Decimal("5200.00"))
+
+
+class RegisterCrossRateTests(SimpleTestCase):
+    def test_format_fx_rate_display_two_decimals(self) -> None:
+        self.assertEqual(format_fx_rate_display(Decimal("12.5000")), "12.50")
+        self.assertEqual(format_fx_rate_display(Decimal("0.08001")), "0.08")
+
+    def test_egp_entry_on_sar_account_cross_rate(self) -> None:
+        meta = resolve_register_cross_rate(
+            "EGP",
+            "SAR",
+            rates_by_code={"EGP": Decimal("1"), "SAR": Decimal("12.5")},
+        )
+        self.assertEqual(meta["cross_rate_display"], "0.08")
+        self.assertIn("SAR", meta["rate_label"])
+
+    def test_format_register_cross_rate_display(self) -> None:
+        rates = {"EGP": Decimal("1"), "USD": Decimal("52"), "SAR": Decimal("12.5")}
+        label = format_register_cross_rate_display(
+            entry_code="USD",
+            account_code="SAR",
+            exchange_rate=Decimal("52"),
+            rates_by_code=rates,
+        )
+        self.assertEqual(label, "1 USD = 4.16 SAR")
 
 
 class BuildJournalRegisterSpecsTests(SimpleTestCase):

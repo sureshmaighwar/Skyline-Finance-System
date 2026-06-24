@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 
 from core.accounting_docs_services import _quantize
 from core.import_services.gl_transaction_router import (
@@ -137,14 +137,17 @@ def _recalculate_bill_balance(bill: Bill) -> Decimal:
 
 
 def _apply_bill_balance(bill: Bill, balance: Decimal) -> None:
-    bill.balance_due = balance
-    if balance <= 0:
+    from core.accounting_docs_services import JE_TOLERANCE
+
+    if balance <= JE_TOLERANCE:
         bill.balance_due = Decimal("0")
         bill.status = Bill.STATUS_PAID
-    elif balance >= _quantize(Decimal(str(bill.total or "0"))):
-        bill.status = Bill.STATUS_OPEN
     else:
-        bill.status = Bill.STATUS_PARTIAL
+        bill.balance_due = balance
+        if balance >= _quantize(Decimal(str(bill.total or "0"))):
+            bill.status = Bill.STATUS_OPEN
+        else:
+            bill.status = Bill.STATUS_PARTIAL
     bill.save(update_fields=["balance_due", "status", "updated_at"])
 
 
@@ -308,4 +311,89 @@ def apply_duplicate_vendor_credit_repair() -> dict[str, Any]:
             status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
             balance_due__lt=0,
         ).count(),
+    }
+
+
+def plan_register_manual_bill_balance_repair() -> dict[str, Any]:
+    """Dry-run: recalculate balance_due/status for register-origin RM bills."""
+    from core.register_manual_services import REGISTER_MISC_SUPPLIER_NAME
+
+    qs = Bill.objects.filter(
+        Q(bill_no__startswith="RM-") | Q(supplier__display_name__iexact=REGISTER_MISC_SUPPLIER_NAME)
+    ).select_related("supplier")
+    samples: list[dict[str, str | int]] = []
+    would_change = 0
+    for bill in qs.order_by("id"):
+        new_balance = _recalculate_bill_balance(bill)
+        old_balance = _quantize(Decimal(str(bill.balance_due or "0")))
+        status_would_change = (
+            (new_balance <= Decimal("0.01") and bill.status != Bill.STATUS_PAID)
+            or (
+                Decimal("0.01") < new_balance < _quantize(Decimal(str(bill.total or "0")))
+                and bill.status != Bill.STATUS_PARTIAL
+            )
+            or (
+                new_balance >= _quantize(Decimal(str(bill.total or "0")))
+                and bill.status != Bill.STATUS_OPEN
+            )
+        )
+        if new_balance != old_balance or status_would_change:
+            would_change += 1
+            if len(samples) < 15:
+                samples.append(
+                    {
+                        "bill_id": bill.id,
+                        "bill_no": bill.bill_no or "",
+                        "old_balance": str(old_balance),
+                        "new_balance": str(new_balance),
+                        "old_status": bill.status,
+                    }
+                )
+    return {"bills_to_recalc": would_change, "samples": samples}
+
+
+@transaction.atomic
+def apply_register_manual_bill_balance_repair(*, fix_partial: bool = False) -> dict[str, Any]:
+    """Recalculate balance_due/status for register-origin RM bills from payment lines."""
+    from core.accounting_docs_services import JE_TOLERANCE
+    from core.register_manual_services import REGISTER_MISC_SUPPLIER_NAME
+
+    qs = (
+        Bill.objects.filter(
+            Q(bill_no__startswith="RM-") | Q(supplier__display_name__iexact=REGISTER_MISC_SUPPLIER_NAME)
+        )
+        .select_for_update()
+        .order_by("id")
+    )
+    recalculated = 0
+    review: list[dict[str, str | int]] = []
+    for bill in qs:
+        old_balance = _quantize(Decimal(str(bill.balance_due or "0")))
+        old_status = bill.status
+        new_balance = _recalculate_bill_balance(bill)
+        _apply_bill_balance(bill, new_balance)
+        if new_balance != old_balance or bill.status != old_status:
+            recalculated += 1
+        if fix_partial and bill.balance_due > JE_TOLERANCE:
+            line_count = BillPaymentLine.objects.filter(bill_id=bill.id).count()
+            if line_count == 1:
+                line = BillPaymentLine.objects.filter(bill_id=bill.id).select_related("bill_payment").first()
+                if line:
+                    applied = _quantize(Decimal(str(line.payment_amount or "0"))) + _quantize(
+                        Decimal(str(line.credit_applied or "0"))
+                    )
+                    if applied < _quantize(Decimal(str(bill.total or "0"))):
+                        review.append(
+                            {
+                                "bill_id": bill.id,
+                                "bill_no": bill.bill_no or "",
+                                "balance_due": str(bill.balance_due),
+                                "applied": str(applied),
+                                "total": str(bill.total),
+                            }
+                        )
+    return {
+        "bills_recalculated": recalculated,
+        "partial_review": review,
+        "fix_partial": fix_partial,
     }

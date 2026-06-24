@@ -710,6 +710,11 @@ def serialize_bill_payment(payment: BillPayment) -> dict[str, Any]:
     return {
         "id": payment.id,
         "payment_account_id": payment.payment_account_id,
+        "payment_account_label": (
+            f"{payment.payment_account.code} {payment.payment_account.name}"
+            if payment.payment_account_id
+            else ""
+        ),
         "payment_date": payment.payment_date.isoformat(),
         "currency_id": payment.currency_id,
         "currency_code": payment.currency.code if payment.currency_id else None,
@@ -1198,6 +1203,16 @@ def create_bill(
 ) -> dict[str, Any]:
     supplier = Supplier.objects.select_related("currency").get(pk=payload["supplier_id"])
     currency = Currency.objects.get(pk=payload["currency_id"])
+    if (
+        supplier.currency_id
+        and supplier.currency.code.upper() != "EGP"
+        and currency.code.upper() == "EGP"
+        and not import_mode
+    ):
+        raise ValueError(
+            f"Bill currency ({currency.code}) cannot be EGP for foreign supplier "
+            f"({supplier.currency.code}). Use supplier currency and foreign amount."
+        )
     amounts_are = payload.get("amounts_are", Bill.AMOUNTS_EXCLUSIVE)
     cat_lines = payload.get("category_lines") or []
     item_lines = payload.get("item_lines") or []
@@ -1354,6 +1369,15 @@ def get_bill(bill_id: int) -> dict[str, Any]:
         .get(pk=bill_id)
     )
     return serialize_bill(bill)
+
+
+def get_bill_payment(payment_id: int) -> dict[str, Any]:
+    payment = (
+        BillPayment.objects.select_related("payment_account", "currency")
+        .prefetch_related("lines__bill")
+        .get(pk=payment_id)
+    )
+    return serialize_bill_payment(payment)
 
 
 def delete_bill(bill_id: int) -> None:
@@ -1602,6 +1626,12 @@ def list_supplier_transactions(
                 "source_id": bill.id,
                 "edit_path": f"/dashboard/accounting-team/bills/{bill.id}",
                 "currency_code": bill.currency.code if bill.currency_id else "EGP",
+                "currency_mismatch": bool(
+                    supplier.currency_id
+                    and bill.currency_id
+                    and bill.currency_id != supplier.currency_id
+                ),
+                "running_balance_currency_code": supplier_code,
                 "_sort_date": bill.bill_date,
                 "_sort_id": bill.id,
                 "_signed_supplier": _bill_balance_in_currency(signed, bill, supplier_code, rates_by_code=rates),
@@ -1653,6 +1683,12 @@ def list_supplier_transactions(
                 "source_id": payment.id,
                 "edit_path": "/dashboard/accounting-team/pay-bills",
                 "currency_code": pay_code,
+                "currency_mismatch": bool(
+                    supplier.currency_id
+                    and payment.currency_id
+                    and payment.currency_id != supplier.currency_id
+                ),
+                "running_balance_currency_code": supplier_code,
                 "_sort_date": payment.payment_date,
                 "_sort_id": payment.id,
                 "_signed_supplier": signed_supplier,
@@ -1691,6 +1727,12 @@ def list_supplier_transactions(
                 "source_id": expense.id,
                 "edit_path": f"/dashboard/accounting-team/expenses/{expense.id}",
                 "currency_code": exp_code,
+                "currency_mismatch": bool(
+                    supplier.currency_id
+                    and expense.currency_id
+                    and expense.currency_id != supplier.currency_id
+                ),
+                "running_balance_currency_code": supplier_code,
                 "_sort_date": expense.payment_date,
                 "_sort_id": expense.id,
                 "_signed_supplier": signed_supplier,
@@ -1714,6 +1756,7 @@ def list_supplier_transactions(
     start = (page - 1) * limit
     page_rows = rows[start : start + limit]
     coverage = supplier_import_coverage(supplier_id)
+    currency_mismatch_count = sum(1 for row in rows if row.get("currency_mismatch"))
     return {
         "supplier": {
             "id": supplier.id,
@@ -1726,11 +1769,17 @@ def list_supplier_transactions(
             "overdue_balance": str(calc_supplier_overdue_balance(supplier.id)),
         },
         "import_coverage": coverage,
+        "currency_mismatch_count": currency_mismatch_count,
         "import_hint": (
             "Fewer transactions than your QuickBooks export? Re-import the Transaction List "
             "with linked documents enabled, or check supplier name matches display name."
             if total < 15 and coverage["qb_total"] > 0
-            else ""
+            else (
+                f"{currency_mismatch_count} transaction(s) use a different currency than supplier "
+                f"({supplier_code}). Run repair_supplier_foreign_documents."
+                if currency_mismatch_count
+                else ""
+            )
         ),
         "count": total,
         "raw_count": raw_total,
@@ -1781,28 +1830,221 @@ def _aggregate_bills_by_currency_egp(qs) -> dict[str, Any]:
     }
 
 
-def _aggregate_payment_lines_to_egp(qs) -> dict[str, Any]:
+def _bill_payment_to_egp_for_banner(
+    payment: BillPayment,
+    *,
+    rates_by_code: dict[str, Decimal],
+) -> Decimal:
+    """Convert a bill payment total to EGP for the supplier paid banner."""
+    from core.fx_services import amount_to_egp, document_rate_to_egp
+    from core.supplier_foreign_document_services import (
+        is_foreign_currency_supplier,
+        resolve_foreign_document_amount,
+    )
+
+    value = _quantize(Decimal(str(payment.total_amount or "0")))
+    pay_code = payment.currency.code if payment.currency_id else "EGP"
+    first_line = payment.lines.select_related("bill__supplier").first()
+    supplier = first_line.bill.supplier if first_line and first_line.bill_id else None
+    supplier_code = supplier.currency.code if supplier and supplier.currency_id else "EGP"
+    if (
+        supplier
+        and is_foreign_currency_supplier(supplier)
+        and pay_code.upper() == supplier_code.upper()
+    ):
+        rate = document_rate_to_egp(pay_code, payment.exchange_rate, rates_by_code=rates_by_code)
+        return amount_to_egp(value, pay_code, rate)
+    if (
+        supplier
+        and is_foreign_currency_supplier(supplier)
+        and pay_code.upper() != supplier_code.upper()
+    ):
+        lookup = resolve_foreign_document_amount(
+            supplier,
+            entry_date=payment.payment_date,
+            ledger_amount_egp=value,
+            tx_type="Bill Payment",
+        )
+        if lookup and lookup.foreign_amount is not None and lookup.exchange_rate:
+            if pay_code.upper() != (supplier.currency.code or "").upper():
+                return _quantize(abs(lookup.foreign_amount) * lookup.exchange_rate)
+            rate = document_rate_to_egp(lookup.currency_code, lookup.exchange_rate, rates_by_code=rates_by_code)
+            return amount_to_egp(lookup.foreign_amount, lookup.currency_code, rate)
+    rate = document_rate_to_egp(pay_code, payment.exchange_rate, rates_by_code=rates_by_code)
+    return amount_to_egp(value, pay_code, rate)
+
+
+def _aggregate_bill_payments_to_egp(qs) -> dict[str, Any]:
+    """Aggregate supplier bill payments by payment document (QB counts cheques, not FIFO lines)."""
+    by_currency: dict[str, Decimal] = {}
+    egp_total = Decimal("0")
+    count = 0
+    rates = _currency_rates_map()
+    seen_fingerprints: set[str] = set()
+    for payment in qs.select_related("currency").prefetch_related("lines__bill__supplier"):
+        if not payment.lines.exists():
+            continue
+        memo = payment.memo or ""
+        fingerprint = ""
+        if "[QB:GL:" in memo:
+            start = memo.find("[QB:GL:")
+            end = memo.find("]", start)
+            if end > start:
+                fingerprint = memo[start : end + 1]
+        if fingerprint and fingerprint in seen_fingerprints:
+            continue
+        if fingerprint:
+            seen_fingerprints.add(fingerprint)
+        count += 1
+        value = _quantize(Decimal(str(payment.total_amount or "0")))
+        code = payment.currency.code if payment.currency_id else "EGP"
+        by_currency[code] = by_currency.get(code, Decimal("0")) + value
+        egp_total += _bill_payment_to_egp_for_banner(payment, rates_by_code=rates)
+    return {
+        "by_currency": {code: str(amt) for code, amt in sorted(by_currency.items())},
+        "count": count,
+        "egp_total": str(_quantize(egp_total)),
+    }
+
+
+def _aggregate_payment_lines_to_egp(qs, *, count_lines: bool = False) -> dict[str, Any]:
     """Aggregate bill payment line amounts by payment currency and EGP."""
     from core.fx_services import amount_to_egp, document_rate_to_egp
 
     by_currency: dict[str, Decimal] = {}
     egp_total = Decimal("0")
-    count = 0
+    line_count = 0
     rates = _currency_rates_map()
     paid_payment_ids: set[int] = set()
-    for line in qs.select_related("bill_payment__currency"):
+    for line in qs.select_related("bill_payment__currency", "bill__supplier"):
         payment = line.bill_payment
         paid_payment_ids.add(payment.id)
-        code = payment.currency.code if payment.currency_id else "EGP"
+        line_count += 1
         value = _quantize(Decimal(str(line.payment_amount or "0")))
+        egp_value = _bill_payment_line_to_egp_for_banner(line, payment, value, rates_by_code=rates)
+        code = payment.currency.code if payment.currency_id else "EGP"
         by_currency[code] = by_currency.get(code, Decimal("0")) + value
-        rate = document_rate_to_egp(code, payment.exchange_rate, rates_by_code=rates)
-        egp_total += amount_to_egp(value, code, rate)
+        egp_total += egp_value
     return {
         "by_currency": {code: str(amt) for code, amt in sorted(by_currency.items())},
-        "count": len(paid_payment_ids),
+        "count": line_count if count_lines else len(paid_payment_ids),
         "egp_total": str(_quantize(egp_total)),
     }
+
+
+def _bill_payment_line_to_egp_for_banner(
+    line: BillPaymentLine,
+    payment: BillPayment,
+    value: Decimal,
+    *,
+    rates_by_code: dict[str, Decimal],
+) -> Decimal:
+    """Convert a payment line to EGP for the supplier banner (FX-aware for foreign vendors)."""
+    from core.fx_services import amount_to_egp, document_rate_to_egp
+    from core.supplier_foreign_document_services import (
+        is_foreign_currency_supplier,
+        resolve_foreign_document_amount,
+    )
+
+    supplier = line.bill.supplier if line.bill_id else None
+    pay_code = payment.currency.code if payment.currency_id else "EGP"
+    supplier_code = supplier.currency.code if supplier and supplier.currency_id else "EGP"
+    if (
+        supplier
+        and is_foreign_currency_supplier(supplier)
+        and pay_code.upper() != supplier_code.upper()
+    ):
+        lookup = resolve_foreign_document_amount(
+            supplier,
+            entry_date=payment.payment_date,
+            ledger_amount_egp=value,
+            tx_type="Bill Payment",
+        )
+        if lookup and lookup.foreign_amount is not None and lookup.exchange_rate:
+            if pay_code.upper() != (supplier.currency.code or "").upper():
+                return _quantize(abs(lookup.foreign_amount) * lookup.exchange_rate)
+            rate = document_rate_to_egp(lookup.currency_code, lookup.exchange_rate, rates_by_code=rates_by_code)
+            return amount_to_egp(lookup.foreign_amount, lookup.currency_code, rate)
+    rate = document_rate_to_egp(pay_code, payment.exchange_rate, rates_by_code=rates_by_code)
+    return amount_to_egp(value, pay_code, rate)
+
+
+def _aggregate_supplier_expenses_paid_to_egp(qs) -> dict[str, Any]:
+    """Aggregate supplier-linked expenses paid in the banner window."""
+    from core.fx_services import amount_to_egp, document_rate_to_egp
+    from core.supplier_foreign_document_services import (
+        is_foreign_currency_supplier,
+        resolve_foreign_document_amount,
+    )
+
+    by_currency: dict[str, Decimal] = {}
+    egp_total = Decimal("0")
+    count = 0
+    rates = _currency_rates_map()
+    for expense in qs.select_related("currency", "supplier"):
+        if not expense.supplier_id:
+            continue
+        count += 1
+        supplier = expense.supplier
+        value = _quantize(Decimal(str(expense.total or "0")))
+        exp_code = expense.currency.code if expense.currency_id else "EGP"
+        supplier_code = supplier.currency.code if supplier.currency_id else "EGP"
+        egp_value = value
+        if (
+            is_foreign_currency_supplier(supplier)
+            and exp_code.upper() != supplier_code.upper()
+        ):
+            lookup = resolve_foreign_document_amount(
+                supplier,
+                entry_date=expense.payment_date,
+                ledger_amount_egp=value,
+                tx_type="Expense",
+            )
+            if lookup and lookup.foreign_amount is not None:
+                home_rate = Decimal(str(supplier.currency.conversion_rate_to_egp or "1"))
+                egp_value = _quantize(abs(lookup.foreign_amount) * home_rate)
+                exp_code = lookup.currency_code
+            else:
+                rate = document_rate_to_egp(exp_code, None, rates_by_code=rates)
+                egp_value = amount_to_egp(value, exp_code, rate)
+        else:
+            rate = document_rate_to_egp(exp_code, None, rates_by_code=rates)
+            egp_value = amount_to_egp(value, exp_code, rate)
+        by_currency[exp_code] = by_currency.get(exp_code, Decimal("0")) + value
+        egp_total += egp_value
+    return {
+        "by_currency": {code: str(amt) for code, amt in sorted(by_currency.items())},
+        "count": count,
+        "egp_total": str(_quantize(egp_total)),
+    }
+
+
+def _merge_paid_banner_blocks(*blocks: dict[str, Any]) -> dict[str, Any]:
+    """Merge bill-payment and expense paid buckets for the supplier hub banner."""
+    by_currency: dict[str, Decimal] = {}
+    egp_total = Decimal("0")
+    count = 0
+    for block in blocks:
+        count += int(block.get("count") or 0)
+        egp_total += Decimal(str(block.get("egp_total") or "0"))
+        for code, raw in (block.get("by_currency") or {}).items():
+            by_currency[code] = by_currency.get(code, Decimal("0")) + Decimal(str(raw or "0"))
+    return {
+        "by_currency": {code: str(_quantize(amt)) for code, amt in sorted(by_currency.items())},
+        "count": count,
+        "egp_total": str(_quantize(egp_total)),
+    }
+
+
+def _aggregate_paid_last_30_to_egp(*, cutoff: date) -> dict[str, Any]:
+    """QuickBooks-style paid bucket: distinct supplier bill payments in last 30 days (no expenses)."""
+    payment_ids = (
+        BillPaymentLine.objects.filter(bill_payment__payment_date__gte=cutoff)
+        .values_list("bill_payment_id", flat=True)
+        .distinct()
+    )
+    payments_qs = BillPayment.objects.filter(pk__in=payment_ids, payment_date__gte=cutoff)
+    return _aggregate_bill_payments_to_egp(payments_qs)
 
 
 def _supplier_open_balances_reconciliation_egp(*, rates: dict[str, Decimal]) -> Decimal:
@@ -1846,18 +2088,17 @@ def _rollup_supplier_ap_summary(*, rates: dict[str, Decimal], today: date) -> di
             bill_code = bill.currency.code if bill.currency_id else "EGP"
 
             if balance > 0:
+                open_by[bill_code] = open_by.get(bill_code, Decimal("0")) + balance
+                open_egp += bill_egp
+                if bill_code == "EGP":
+                    open_egp_native += bill_egp
+                open_count += 1
                 if bill.due_date and bill.due_date < today:
                     overdue_by[bill_code] = overdue_by.get(bill_code, Decimal("0")) + balance
                     overdue_egp += bill_egp
                     if bill_code == "EGP":
                         overdue_egp_native += bill_egp
                     overdue_count += 1
-                else:
-                    open_by[bill_code] = open_by.get(bill_code, Decimal("0")) + balance
-                    open_egp += bill_egp
-                    if bill_code == "EGP":
-                        open_egp_native += bill_egp
-                    open_count += 1
             elif balance < 0:
                 credits_by[bill_code] = credits_by.get(bill_code, Decimal("0")) + balance
                 credits_egp += bill_egp
@@ -1913,8 +2154,7 @@ def suppliers_dashboard_summary() -> dict[str, Any]:
         currency__code="EGP",
     ).count()
 
-    paid_lines = BillPaymentLine.objects.filter(bill_payment__payment_date__gte=cutoff_30)
-    paid_block = _aggregate_payment_lines_to_egp(paid_lines)
+    paid_block = _aggregate_paid_last_30_to_egp(cutoff=cutoff_30)
 
     import_surplus_warning = vendor_credits_block["count"] > 50 and bills_owed_egp == 0
     vendors_with_open_balance = (
@@ -2008,7 +2248,11 @@ def create_bill_payment(payload: dict[str, Any], user, *, post_to_register: bool
             payment_amount=pay_amt,
         )
         bill.balance_due = _quantize(bill.balance_due - applied)
-        bill.status = Bill.STATUS_PAID if bill.balance_due <= 0 else Bill.STATUS_PARTIAL
+        if bill.balance_due <= JE_TOLERANCE:
+            bill.balance_due = Decimal("0")
+            bill.status = Bill.STATUS_PAID
+        else:
+            bill.status = Bill.STATUS_PARTIAL
         bill.save(update_fields=["balance_due", "status", "updated_at"])
     if post_to_register:
         post_bill_payment_to_register(payment, user)
@@ -2017,6 +2261,43 @@ def create_bill_payment(payload: dict[str, Any], user, *, post_to_register: bool
             pk=payment.id
         )
     )
+
+
+@transaction.atomic
+def void_bill_payment(payment_id: int, user) -> dict[str, Any]:
+    """Remove a bill payment, its register rows, and recalculate affected bill balances."""
+    del user
+    from core.gl_backfill_repair_services import _delete_bill_payment_and_register
+
+    payment = BillPayment.objects.select_for_update().get(pk=payment_id)
+    _delete_bill_payment_and_register(payment)
+    return {"voided": True, "payment_id": payment_id}
+
+
+@transaction.atomic
+def void_register_bill_payments(bill_id: int, user) -> dict[str, Any]:
+    """Void all payments linked to a register-origin bill (RM- / Register Manual supplier)."""
+    del user
+    from core.gl_backfill_repair_services import _delete_bill_payment_and_register
+    from core.register_manual_services import REGISTER_MISC_SUPPLIER_NAME
+
+    bill = Bill.objects.select_for_update().select_related("supplier").get(pk=bill_id)
+    bill_no = (bill.bill_no or "").strip()
+    supplier_name = (bill.supplier.display_name or "").strip() if bill.supplier_id else ""
+    if supplier_name != REGISTER_MISC_SUPPLIER_NAME and not bill_no.startswith("RM-"):
+        raise ValueError("Only register manual bills can be voided via this action.")
+    payment_ids = list(
+        BillPaymentLine.objects.filter(bill_id=bill.id)
+        .values_list("bill_payment_id", flat=True)
+        .distinct()
+    )
+    payments = list(BillPayment.objects.filter(pk__in=payment_ids).select_for_update().order_by("id"))
+    if not payments:
+        raise ValueError("No payments to void on this bill.")
+    for payment in payments:
+        _delete_bill_payment_and_register(payment)
+    bill.refresh_from_db()
+    return serialize_bill(bill)
 
 
 def create_vendor_credit_bill(
@@ -2030,6 +2311,7 @@ def create_vendor_credit_bill(
     chart_account_id: int | None,
     user,
     due_date: date | None = None,
+    exchange_rate: Decimal | None = None,
 ) -> Bill:
     """Create an open vendor credit bill (negative balance_due)."""
     credit_total = _quantize(amount)
@@ -2052,6 +2334,7 @@ def create_vendor_credit_bill(
         due_date=due_date or bill_date,
         mailing_address=build_supplier_mailing_address(supplier),
         currency_id=currency_id,
+        exchange_rate=exchange_rate,
         memo=(memo or "")[:5000],
         status=Bill.STATUS_OPEN,
         subtotal=totals["subtotal"],

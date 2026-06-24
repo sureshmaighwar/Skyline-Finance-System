@@ -34,7 +34,7 @@ def _quantize(value: Decimal) -> Decimal:
 
 def run_transaction_list_by_date(params: BaseReportParams) -> dict[str, Any]:
     """Paginated ledger activity report for transaction list by date."""
-    sort_by, sort_dir = validate_sort("general_ledger", params.sort_by, params.sort_dir)
+    sort_by, sort_dir = validate_sort("transaction_list_by_date", params.sort_by, params.sort_dir)
     all_rows = apply_ledger_sort(collect_ledger_rows(params), sort_by, sort_dir)
     strip_ledger_sort_keys(all_rows)
 

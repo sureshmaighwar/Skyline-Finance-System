@@ -8,7 +8,11 @@ from typing import Any
 TWO = Decimal("0.01")
 THOUSAND = Decimal("1000")
 
-DEFAULT_REPORT_NUMBER_FORMAT: dict[str, Any] = {"use_grouping": True, "decimal_places": 2}
+DEFAULT_REPORT_NUMBER_FORMAT: dict[str, Any] = {
+    "use_grouping": True,
+    "decimal_places": 2,
+    "currency_prefix": "E£",
+}
 
 MONEY_COLUMN_IDS = frozenset(
     {
@@ -22,6 +26,11 @@ MONEY_COLUMN_IDS = frozenset(
         "profit",
         "starting_balance",
         "register_delta",
+        "prior_amount",
+        "variance",
+        "total_amount",
+        "total_sales",
+        "total_expenses",
         "total_balance",
         "profit_margin_pct",
         "current",

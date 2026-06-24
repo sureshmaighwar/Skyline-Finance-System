@@ -185,13 +185,12 @@
     margin: 12mm;
   }
 
-  /* Other pages that call window.print() without register mode */
-  body:not(.qb-printing-register) .qb-print-report,
-  body:not(.qb-printing-register) .qb-print-report * {
+  body.qb-print-report-mode:not(.qb-printing-register) .qb-print-report,
+  body.qb-print-report-mode:not(.qb-printing-register) .qb-print-report * {
     visibility: visible;
   }
 
-  body:not(.qb-printing-register) .qb-print-report {
+  body.qb-print-report-mode:not(.qb-printing-register) .qb-print-report {
     position: absolute;
     left: 0;
     top: 0;
@@ -199,15 +198,15 @@
     padding: 1rem;
   }
 
-  body:not(.qb-printing-register) .qb-no-print {
+  body.qb-print-report-mode:not(.qb-printing-register) .qb-no-print {
     display: none !important;
   }
 
-  body:not(.qb-printing-register) * {
+  body.qb-print-report-mode:not(.qb-printing-register) * {
     visibility: hidden;
   }
 
-  body:not(.qb-printing-register) .qb-print-report table {
+  body.qb-print-report-mode:not(.qb-printing-register) .qb-print-report table {
     font-size: 10px;
   }
 }

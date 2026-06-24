@@ -75,4 +75,7 @@ def resolve_date_preset(
         year = anchor.year - 1
         return date(year, 1, 1), date(year, 12, 31)
 
+    if preset_value == ReportDatePreset.ALL_DATES:
+        return date(2024, 1, 1), anchor
+
     raise ValueError(f"Unknown date preset: {preset!r}")

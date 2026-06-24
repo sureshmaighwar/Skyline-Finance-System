@@ -39,25 +39,43 @@ export const BANK_ACCOUNT_COLUMNS: { id: BankAccountColumnId; label: string; def
   { id: "name", label: "Name", default: true, sortKey: "name" },
   { id: "account_type", label: "Account Type", default: true, sortKey: "account_type" },
   { id: "currency", label: "Currency", default: true, sortKey: "currency_code" },
-  { id: "quickbooks_balance", label: "QuickBooks Balance", default: true, sortKey: "starting_balance" },
+  { id: "quickbooks_balance", label: "QuickBooks Balance", default: false, sortKey: "starting_balance" },
   { id: "bank_balance", label: "Bank Balance", default: true, sortKey: "bank_balance" },
   { id: "description", label: "Description", default: false },
   { id: "is_active", label: "Status", default: false, sortKey: "is_active" },
 ];
 
-const COLUMN_STORAGE_KEY = "skyline_bank_accounts_columns";
+const COLUMN_STORAGE_KEY = "skyline_bank_accounts_columns_v3";
+const LEGACY_COLUMN_STORAGE_KEYS = ["skyline_bank_accounts_columns_v2", "skyline_bank_accounts_columns_v1"];
 const PAGE_SIZE_STORAGE_KEY = "skyline_bank_accounts_page_size";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
 
-function readColumns(): BankAccountColumnId[] {
+function defaultVisibleColumns(): BankAccountColumnId[] {
+  return BANK_ACCOUNT_COLUMNS.filter((c) => c.default).map((c) => c.id);
+}
+
+function readColumns(hideQuickBooksBalance = true): BankAccountColumnId[] {
   try {
     const raw = sessionStorage.getItem(COLUMN_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as BankAccountColumnId[];
+    if (raw) {
+      const parsed = JSON.parse(raw) as BankAccountColumnId[];
+      if (hideQuickBooksBalance) {
+        return parsed.filter((id) => id !== "quickbooks_balance");
+      }
+      return parsed;
+    }
+    for (const legacyKey of LEGACY_COLUMN_STORAGE_KEYS) {
+      const legacyRaw = sessionStorage.getItem(legacyKey);
+      if (legacyRaw) {
+        const parsed = JSON.parse(legacyRaw) as BankAccountColumnId[];
+        return hideQuickBooksBalance ? parsed.filter((id) => id !== "quickbooks_balance") : parsed;
+      }
+    }
   } catch {
     /* ignore */
   }
-  return BANK_ACCOUNT_COLUMNS.filter((c) => c.default).map((c) => c.id);
+  return defaultVisibleColumns();
 }
 
 function readPageSize(): number {
@@ -74,6 +92,7 @@ function readPageSize(): number {
 export type BankAccountsTableShellProps = {
   fixedAccountType?: string;
   hideAccountTypeFilter?: boolean;
+  hideQuickBooksBalanceColumn?: boolean;
   newAccountPath?: string;
   toolbarExtra?: ReactNode;
 };
@@ -81,6 +100,7 @@ export type BankAccountsTableShellProps = {
 export function BankAccountsTableShell({
   fixedAccountType,
   hideAccountTypeFilter = Boolean(fixedAccountType),
+  hideQuickBooksBalanceColumn = false,
   newAccountPath = "/dashboard/accounting-team/bank-accounts/new",
   toolbarExtra,
 }: BankAccountsTableShellProps) {
@@ -93,7 +113,9 @@ export function BankAccountsTableShell({
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(readPageSize);
   const [ordering, setOrdering] = useState("code");
-  const [visibleColumns, setVisibleColumns] = useState<BankAccountColumnId[]>(readColumns);
+  const [visibleColumns, setVisibleColumns] = useState<BankAccountColumnId[]>(() =>
+    readColumns(hideQuickBooksBalanceColumn),
+  );
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [choiceAccount, setChoiceAccount] = useState<BankAccountRow | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());

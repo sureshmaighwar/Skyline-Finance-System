@@ -11,6 +11,7 @@ import { ReportTable } from "../components/reports/ReportTable";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbPageShell } from "../components/expenses/qb/QbShell";
 import { getApiErrorMessage } from "../lib/apiErrors";
+import { fetchBankAccounts } from "../lib/bankAccounts";
 import {
   loadReportPrefs,
   mergeColumnPrefs,
@@ -29,6 +30,21 @@ import "../styles/quickbooks-expenses.css";
 
 const CATALOG_STALE_MS = 5 * 60_000;
 
+const ALL_DATES_REPORT_IDS = new Set([
+  "balance_sheet",
+  "balance_sheet_detail",
+  "balance_sheet_summary",
+  "trial_balance",
+  "account_balances",
+  "profit_loss",
+  "profit_loss_detail",
+  "profit_loss_comparison",
+]);
+
+function defaultPresetForReport(reportId: string): ReportDatePreset {
+  return ALL_DATES_REPORT_IDS.has(reportId) ? "all_dates" : "this_month";
+}
+
 export default function ReportViewerPage() {
   const { reportId = "balance_sheet" } = useParams<{ reportId: string }>();
   const catalogQuery = useQuery({
@@ -43,9 +59,10 @@ export default function ReportViewerPage() {
   );
   const companyName = catalogQuery.data?.company_name ?? "SkyLine Tours";
 
-  const initialRange = useMemo(() => resolveDatePreset("this_month"), []);
+  const initialPreset = defaultPresetForReport(reportId);
+  const initialRange = useMemo(() => resolveDatePreset(initialPreset), [initialPreset]);
 
-  const [preset, setPreset] = useState<ReportDatePreset>("this_month");
+  const [preset, setPreset] = useState<ReportDatePreset>(initialPreset);
   const [fromDate, setFromDate] = useState(initialRange.fromDate);
   const [toDate, setToDate] = useState(initialRange.toDate);
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -53,10 +70,18 @@ export default function ReportViewerPage() {
   const [numberFormat, setNumberFormat] = useState<NumberFormatOptions>({});
   const [search, setSearch] = useState("");
   const [hideZero, setHideZero] = useState(false);
+  const [accountId, setAccountId] = useState<number | "">("");
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<string | undefined>();
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [collapsedRowKeys, setCollapsedRowKeys] = useState<Set<string>>(new Set());
+
+  const accountsQuery = useQuery({
+    queryKey: ["report-filter-accounts"],
+    queryFn: () => fetchBankAccounts({ is_active: "true", limit: 500, page: 1, include_balance: "false" }),
+    enabled: !!catalogItem?.supports_account_filter,
+    staleTime: CATALOG_STALE_MS,
+  });
 
   useEffect(() => {
     setPage(1);
@@ -64,9 +89,11 @@ export default function ReportViewerPage() {
     setSortDir("asc");
     setSearch("");
     setHideZero(false);
-    setPreset("this_month");
+    setAccountId("");
     setCollapsedRowKeys(new Set());
-    const range = resolveDatePreset("this_month");
+    const nextPreset = defaultPresetForReport(reportId);
+    setPreset(nextPreset);
+    const range = resolveDatePreset(nextPreset);
     setFromDate(range.fromDate);
     setToDate(range.toDate);
 
@@ -98,6 +125,8 @@ export default function ReportViewerPage() {
     }
   };
 
+  const requiresAccount = reportId === "transaction_detail_by_account";
+
   const runParams: ReportRunParams = useMemo(
     () => ({
       report_id: reportId,
@@ -114,15 +143,17 @@ export default function ReportViewerPage() {
       limit: 50,
       sort_by: sortBy,
       sort_dir: sortDir,
+      ...(accountId ? { account_id: Number(accountId) } : {}),
     }),
-    [reportId, preset, fromDate, toDate, effectiveColumns, numberFormat, search, hideZero, page, sortBy, sortDir],
+    [reportId, preset, fromDate, toDate, effectiveColumns, numberFormat, search, hideZero, page, sortBy, sortDir, accountId],
   );
 
   const canRun =
     !!reportId &&
     !!catalogItem &&
     catalogItem.available !== false &&
-    effectiveColumns.length > 0;
+    effectiveColumns.length > 0 &&
+    (!requiresAccount || !!accountId);
 
   const reportQuery = useQuery({
     queryKey: ["financial-report-run", runParams],
@@ -217,6 +248,14 @@ export default function ReportViewerPage() {
       return <p className="py-8 text-center text-sm text-slate-500">Report not found in catalog.</p>;
     }
 
+    if (requiresAccount && !accountId) {
+      return (
+        <p className="py-8 text-center text-sm text-slate-500">
+          Select an account above to view transaction detail for that register.
+        </p>
+      );
+    }
+
     if (renderMode === "hierarchy") {
       return (
         <ReportHierarchyTable
@@ -272,6 +311,13 @@ export default function ReportViewerPage() {
           hideZero={hideZero}
           showSearch={!!catalogItem?.filters?.some((filter) => filter.id === "search")}
           showHideZero={!!catalogItem?.filters?.some((filter) => filter.id === "hide_zero_balances")}
+          showAccountFilter={!!catalogItem?.supports_account_filter}
+          accountId={accountId}
+          accountOptions={(accountsQuery.data?.results ?? []).map((account) => ({
+            id: account.id,
+            label: `${account.code} ${account.name}`.trim(),
+          }))}
+          accountRequired={requiresAccount}
           onPresetChange={handlePresetChange}
           onFromDateChange={(value) => {
             setFromDate(value);
@@ -285,12 +331,22 @@ export default function ReportViewerPage() {
           }}
           onSearchChange={setSearch}
           onHideZeroChange={setHideZero}
+          onAccountChange={(value) => {
+            setAccountId(value);
+            setPage(1);
+          }}
           onCustomize={() => setCustomizeOpen(true)}
         />
 
         {reportQuery.data?.meta.zero_activity_note ? (
           <p className="mb-3 rounded border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {reportQuery.data.meta.zero_activity_note}
+          </p>
+        ) : null}
+
+        {reportQuery.data?.meta.balance_warning ? (
+          <p className="mb-3 rounded border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-900">
+            {reportQuery.data.meta.balance_warning}
           </p>
         ) : null}
 

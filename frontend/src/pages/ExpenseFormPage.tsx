@@ -10,6 +10,7 @@ import {
   type ExpenseLine,
   computeExpenseLiveTotals,
   deskTodayIso,
+  downloadExpenseVoucherPdf,
   emptyLine,
   formatExpenseMoney,
   stripAmountCommas,
@@ -444,7 +445,15 @@ export default function ExpenseFormPage() {
         saving={saveMutation.isPending || saveAndNewMutation.isPending}
         onCancel={() => navigate("/dashboard/accounting-team/expenses")}
         onClear={clearForm}
-        onPrint={() => window.print()}
+        onPrint={() => {
+          if (isNew || !id) {
+            toast.error("Save the expense before printing.");
+            return;
+          }
+          void downloadExpenseVoucherPdf(Number(id), refNo || id).catch(() => {
+            toast.error("Could not generate expense voucher PDF.");
+          });
+        }}
         onSave={handleSave}
         onSaveAndNew={handleSaveAndNew}
       />

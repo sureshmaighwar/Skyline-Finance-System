@@ -7,17 +7,24 @@ import { toast } from "sonner";
 import api from "../../api";
 import { apiData } from "../../envelope";
 import { QbChartAccountSelect } from "../bank/QbChartAccountSelect";
+import { QbCurrencyRateBar } from "../accounting/qb/QbCurrencyRateBar";
 import { QbDatePicker, QbDrawer, QbSearchableSelect } from "../expenses/qb/QbShell";
 import { QbGroupedUnitSelect } from "../accounting/qb/QbGroupedUnitSelect";
 import {
   deleteRegisterEntry,
-  filterManualRegisterTxTypes,
-  formatBankMoney,
-  isManualRegisterTxTypeBlocked,
+  filterRegisterFormTxTypes,
+  formatRegisterAmountDisplay,
+  formatRegisterExchangeRate,
   type RegisterEntryRow,
   type RegisterTxTypeOption,
   updateRegisterEntry,
 } from "../../lib/bankAccounts";
+import {
+  buildRatesByCode,
+  crossRateToEntryRateEgp,
+  entryRateEgpToCrossDisplay,
+  ledgerAmountFromCross,
+} from "../../lib/fxCrossRate";
 import { getApiErrorMessage } from "../../lib/apiErrors";
 import { mergeRegisterUnitOptions, parseUnitSelection, rentalUnitValue } from "../../lib/rentalUnits";
 import { RegisterEntryDeleteModal } from "./RegisterEntryDeleteModal";
@@ -45,6 +52,7 @@ type BankRegisterEntryDrawerProps = {
   accountId: number;
   row: RegisterEntryRow | null;
   currencyCode?: string;
+  accountCurrencyId?: number;
   onClose: () => void;
   onSaved: () => void;
 };
@@ -55,6 +63,7 @@ export function BankRegisterEntryDrawer({
   accountId,
   row,
   currencyCode = "EGP",
+  accountCurrencyId,
   onClose,
   onSaved,
 }: BankRegisterEntryDrawerProps) {
@@ -66,6 +75,8 @@ export function BankRegisterEntryDrawer({
   const [chartAccountId, setChartAccountId] = useState("");
   const [side, setSide] = useState<"debit" | "credit">("debit");
   const [amount, setAmount] = useState("");
+  const [currencyId, setCurrencyId] = useState("");
+  const [exchangeRate, setExchangeRate] = useState("");
   const [productServiceId, setProductServiceId] = useState("");
   const [roomSearch, setRoomSearch] = useState("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -75,6 +86,19 @@ export function BankRegisterEntryDrawer({
   const canEdit = row?.can_edit === true || inlineEditable;
   const canDelete = row?.can_delete === true || (row?.source === "manual" && row?.editable !== false);
   const badge = sourceBadge(row?.source);
+
+  const currenciesQuery = useQuery({
+    queryKey: ["currencies"],
+    queryFn: async () =>
+      apiData<{ id: number; code: string; name: string; conversion_rate_to_egp?: string }[]>(
+        await api.get("/api/config/currencies/"),
+      ),
+    staleTime: 60_000,
+  });
+
+  const entryCurrencyCode =
+    currenciesQuery.data?.find((c) => String(c.id) === currencyId)?.code ?? row?.entry_currency_code ?? currencyCode;
+  const accountCurrencyCode = currencyCode;
 
   useEffect(() => {
     if (!row) return;
@@ -87,9 +111,42 @@ export function BankRegisterEntryDrawer({
     const acctId = row.chart_account_id ?? row.category_id;
     setChartAccountId(acctId ? String(acctId) : "");
     setSide((row.side as "debit" | "credit") || "debit");
-    setAmount(row.amount || "");
+    setAmount(row.foreign_amount || row.amount || "");
+    if (row.entry_currency_id) {
+      setCurrencyId(String(row.entry_currency_id));
+      const rates = buildRatesByCode(currenciesQuery.data);
+      setExchangeRate(
+        entryRateEgpToCrossDisplay(
+          row.exchange_rate,
+          row.entry_currency_code ?? currencyCode,
+          currencyCode,
+          rates,
+        ),
+      );
+    } else if (accountCurrencyId) {
+      setCurrencyId(String(accountCurrencyId));
+      setExchangeRate("");
+    } else {
+      setCurrencyId("");
+      setExchangeRate("");
+    }
     setProductServiceId(row.product_service_id ? String(row.product_service_id) : "");
-  }, [row]);
+  }, [row, accountCurrencyId, currenciesQuery.data, currencyCode]);
+
+  const convertedAmountHint = useMemo(() => {
+    const foreign = Number.parseFloat(amount);
+    if (!Number.isFinite(foreign) || foreign <= 0 || entryCurrencyCode === accountCurrencyCode) return null;
+    const rates = buildRatesByCode(currenciesQuery.data);
+    const cross = Number.parseFloat(exchangeRate);
+    if (!Number.isFinite(cross) || cross <= 0) {
+      if (entryCurrencyCode === "EGP" && accountCurrencyCode !== "EGP") {
+        const accountRate = rates[accountCurrencyCode.toUpperCase()] ?? 0;
+        if (accountRate > 0) return (foreign / accountRate).toFixed(2);
+      }
+      return null;
+    }
+    return ledgerAmountFromCross(amount, exchangeRate);
+  }, [amount, exchangeRate, entryCurrencyCode, accountCurrencyCode, currenciesQuery.data]);
 
   const txTypesQuery = useQuery({
     queryKey: ["bank-tx-types"],
@@ -97,16 +154,16 @@ export function BankRegisterEntryDrawer({
   });
 
   const manualRegisterTxTypeOptions = useMemo(() => {
-    const filtered = filterManualRegisterTxTypes(txTypesQuery.data ?? []);
+    const filtered = filterRegisterFormTxTypes(txTypesQuery.data ?? []);
     return filtered.map((t) => ({ value: String(t.id), label: t.name }));
   }, [txTypesQuery.data]);
 
   useEffect(() => {
     if (!transactionTypeId || !txTypesQuery.data) return;
     const selected = txTypesQuery.data.find((t) => String(t.id) === transactionTypeId);
-    if (selected && isManualRegisterTxTypeBlocked(selected.name)) {
-      setTransactionTypeId("");
-    }
+    if (!selected) return;
+    if (selected.kind === "expense") setSide("credit");
+    else if (selected.kind === "payment") setSide("debit");
   }, [transactionTypeId, txTypesQuery.data]);
 
   const productsQuery = useQuery({
@@ -127,7 +184,21 @@ export function BankRegisterEntryDrawer({
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!row || typeof row.id !== "number") throw new Error("Invalid entry.");
+      const parsed = Number.parseFloat(amount);
+      if (amount.trim() === "" || !Number.isFinite(parsed)) {
+        toast.error("Amount is required.");
+        throw new Error("Amount is required.");
+      }
+      if (parsed === 0) {
+        toast.error("Amount cannot be zero.");
+        throw new Error("Amount cannot be zero.");
+      }
       const unitParsed = parseUnitSelection(unitValue);
+      const rates = buildRatesByCode(currenciesQuery.data);
+      const sameCurrency = entryCurrencyCode.toUpperCase() === accountCurrencyCode.toUpperCase();
+      const entryRateEgp = sameCurrency
+        ? null
+        : crossRateToEntryRateEgp(exchangeRate, entryCurrencyCode, accountCurrencyCode, rates) || null;
       return updateRegisterEntry(accountId, row.id, {
         entry_date: entryDate,
         transaction_type_id: Number(transactionTypeId),
@@ -137,6 +208,8 @@ export function BankRegisterEntryDrawer({
         chart_account_id: chartAccountId ? Number(chartAccountId) : null,
         side,
         amount,
+        entry_currency_id: sameCurrency ? null : currencyId ? Number(currencyId) : null,
+        exchange_rate: entryRateEgp,
         product_service_id: productServiceId ? Number(productServiceId) : null,
       });
     },
@@ -176,6 +249,7 @@ export function BankRegisterEntryDrawer({
     : row.credit
       ? { label: "Credit", value: row.credit, className: "text-rose-700 bg-rose-50 border-rose-100" }
       : { label: "Amount", value: row.amount, className: "text-slate-800 bg-slate-50 border-slate-200" };
+  const amountLines = formatRegisterAmountDisplay(row, currencyCode, amountDisplay.value);
 
   return (
     <>
@@ -254,7 +328,10 @@ export function BankRegisterEntryDrawer({
             </div>
             <div className={`rounded-xl border px-4 py-3 text-right ${amountDisplay.className}`}>
               <p className="text-[10px] font-semibold uppercase tracking-wide opacity-80">{amountDisplay.label}</p>
-              <p className="text-2xl font-bold tabular-nums">{formatBankMoney(amountDisplay.value, currencyCode)}</p>
+              <p className="text-2xl font-bold tabular-nums">{amountLines.primary}</p>
+              {amountLines.secondary ? (
+                <p className="mt-1 text-xs font-medium opacity-80">{amountLines.secondary}</p>
+              ) : null}
             </div>
           </div>
 
@@ -269,7 +346,7 @@ export function BankRegisterEntryDrawer({
               { label: "Product / Service", value: row.product_service_label || "—" },
               { label: "Project", value: row.project_label || "—" },
               { label: "Quantity", value: row.quantity || "—" },
-              { label: "Rate", value: row.rate || "—" },
+              { label: "Rate", value: formatRegisterExchangeRate(row) || row.rate || "—" },
               { label: "Tax Code", value: row.tax_code || "—" },
               { label: "Tax Amount", value: row.tax_amount || "—" },
               { label: "Bill No.", value: row.bill_nos || "—" },
@@ -299,6 +376,16 @@ export function BankRegisterEntryDrawer({
         </div>
       ) : (
         <div className="space-y-4 text-sm">
+          <QbCurrencyRateBar
+            currencyId={currencyId}
+            targetCurrencyCode={accountCurrencyCode}
+            onCurrencyChange={(nextId) => {
+              setCurrencyId(nextId);
+              setExchangeRate("");
+            }}
+            exchangeRate={exchangeRate}
+            onExchangeRateChange={setExchangeRate}
+          />
           <QbDatePicker label="Date" value={entryDate} onChange={setEntryDate} />
           <QbSearchableSelect
             label="Transaction type"
@@ -333,8 +420,13 @@ export function BankRegisterEntryDrawer({
             ))}
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Amount</label>
-            <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full rounded-lg border px-3 py-2" />
+            <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">
+              Amount ({entryCurrencyCode})
+            </label>
+            <input type="number" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full rounded-lg border px-3 py-2" />
+            {convertedAmountHint ? (
+              <p className="mt-1 text-xs text-slate-500">Posted in {accountCurrencyCode}: {convertedAmountHint}</p>
+            ) : null}
           </div>
           <QbSearchableSelect
             label="Product/Service"

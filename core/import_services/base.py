@@ -6,6 +6,7 @@ import csv
 import io
 import re
 import uuid
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from typing import Any
@@ -20,6 +21,16 @@ PREVIEW_CACHE_PREFIX = "import_preview:"
 IDEMPOTENCY_CACHE_PREFIX = "import_commit:"
 
 _DATE_LIKE_RE = re.compile(r"^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$")
+_US_EXCEL_DATE_FORMAT_RE = re.compile(
+    r"(?:^|[^d])(m{1,2}|mm)[/.\-](d{1,2}|dd)(?:[^m]|$)|mm[/.\-]dd|m[/.\-]d(?:[/.\-]|$)",
+    re.IGNORECASE,
+)
+_EU_EXCEL_DATE_FORMAT_RE = re.compile(
+    r"(?:^|[^m])(d{1,2}|dd)[/.\-](m{1,2}|mm)(?:[^d]|$)|dd[/.\-]mm|d[/.\-]m(?:[/.\-]|$)",
+    re.IGNORECASE,
+)
+_DATE_ALIAS_KEYS = frozenset({"date", "transaction_date"})
+_DATE_HEADER_EXCLUDE_SUBSTRINGS = ("recorded", "created")
 # QuickBooks GL exports occasionally omit the dot before csv (e.g. MARCH.2026csv).
 _TABULAR_CSV_EXT_RE = re.compile(r"(?:\.csv|\.?\d{4}csv)$", re.IGNORECASE)
 
@@ -70,7 +81,94 @@ def normalize_header(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", (value or "").strip().lower()).strip("_")
 
 
-def fuzzy_find_header(headers: list[str], candidates: tuple[str, ...]) -> str | None:
+def _is_us_excel_date_format(number_format: str) -> bool:
+    """True when Excel cell format stores month before day (US / QuickBooks export style)."""
+    fmt = (number_format or "").split(";")[0].strip()
+    if not fmt or fmt.lower() == "general":
+        return False
+    if _EU_EXCEL_DATE_FORMAT_RE.search(fmt):
+        return False
+    return bool(_US_EXCEL_DATE_FORMAT_RE.search(fmt))
+
+
+def _correct_account_history_excel_date(value: datetime | date, *, number_format: str = "") -> date:
+    """Swap month/day when QuickBooks saved Egyptian D/M dates in US Excel order."""
+    dt = value.date() if isinstance(value, datetime) else value
+    if not _is_us_excel_date_format(number_format):
+        return dt
+    if 1 <= dt.month <= 12 and 1 <= dt.day <= 12 and dt.month != dt.day:
+        try:
+            return date(dt.year, dt.day, dt.month)
+        except ValueError:
+            return dt
+    return dt
+
+
+def _strip_import_time_suffix(value: str) -> str:
+    if " " in value and ":" in value.split(None, 1)[-1]:
+        return value.split(None, 1)[0].strip()
+    return value
+
+
+def parse_register_import_date(raw: str) -> date | None:
+    """Parse bank register import dates using strict DD/MM (Egypt/QB convention)."""
+    value = _strip_import_time_suffix((raw or "").strip())
+    if not value:
+        return None
+    if re.fullmatch(r"\d+\.?\d*", value):
+        return None
+    if _DATE_LIKE_RE.match(value):
+        for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y"):
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                continue
+        return None
+    if len(value) >= 10 and value[4:5] == "-" and value[7:8] == "-":
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            pass
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def parse_import_date(raw: str, *, day_first: bool = True) -> date | None:
+    """Parse QB/register import dates; default DD/MM/YYYY (middle segment = month)."""
+    value = (raw or "").strip()
+    if not value:
+        return None
+    if re.fullmatch(r"\d+\.?\d*", value):
+        return None
+    value = _strip_import_time_suffix(value)
+    if len(value) >= 10 and value[4:5] == "-" and value[7:8] == "-":
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            pass
+    if day_first:
+        formats = ("%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y", "%Y-%m-%d")
+    else:
+        formats = ("%m/%d/%Y", "%m-%d-%Y", "%d/%m/%Y", "%Y-%m-%d")
+    for fmt in formats:
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            continue
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def fuzzy_find_header(
+    headers: list[str],
+    candidates: tuple[str, ...],
+    *,
+    exclude_recorded_date_headers: bool = False,
+) -> str | None:
     """Return the original header matching any candidate alias (exact match first)."""
     normalized = {normalize_header(h): h for h in headers if (h or "").strip()}
     for candidate in candidates:
@@ -89,6 +187,12 @@ def fuzzy_find_header(headers: list[str], candidates: tuple[str, ...]) -> str | 
         if not key or len(key) < 4:
             continue
         for norm, original in normalized.items():
+            if (
+                exclude_recorded_date_headers
+                and key in _DATE_ALIAS_KEYS
+                and any(part in norm for part in _DATE_HEADER_EXCLUDE_SUBSTRINGS)
+            ):
+                continue
             if key in norm and norm != key:
                 return original
     return None
@@ -141,9 +245,9 @@ def load_tabular_rows(
     if ext == "csv":
         return _load_csv_rows(file_bytes, entity=entity)
     if ext == "xls":
-        return _load_xls_rows(file_bytes)
+        return _load_xls_rows(file_bytes, entity=entity)
     if ext == "xlsx":
-        return _load_xlsx_rows(file_bytes)
+        return _load_xlsx_rows(file_bytes, entity=entity)
     raise ValueError("Unsupported file type. Upload CSV, XLS, or XLSX.")
 
 
@@ -313,7 +417,7 @@ def _detect_header_row_index(raw_rows: list[list[str]], *, required_any: tuple[s
     return None
 
 
-def _format_xls_cell(sheet, row_idx: int, col_idx: int) -> str:
+def _format_xls_cell(sheet, row_idx: int, col_idx: int, *, account_history: bool = False) -> str:
     """Convert xlrd cell to import-friendly string (dates as ISO, numbers as decimals)."""
     import xlrd
 
@@ -321,6 +425,9 @@ def _format_xls_cell(sheet, row_idx: int, col_idx: int) -> str:
     if cell.ctype == xlrd.XL_CELL_DATE:
         try:
             dt = xlrd.xldate.xldate_as_datetime(cell.value, sheet.book.datemode)
+            if account_history:
+                corrected = _correct_account_history_excel_date(dt, number_format="mm-dd-yy")
+                return corrected.strftime("%d/%m/%Y")
             return dt.strftime("%Y-%m-%d")
         except (ValueError, xlrd.XLDateError):
             return str(cell.value).strip()
@@ -416,7 +523,7 @@ def _build_tabular_from_raw_rows(raw_rows: list[list[str]]) -> tuple[list[str], 
     return headers, rows
 
 
-def _load_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+def _load_xls_rows(file_bytes: bytes, *, entity: str | None = None) -> tuple[list[str], list[dict[str, str]]]:
     if _looks_like_html_spreadsheet(file_bytes):
         return _load_html_xls_rows(file_bytes)
     try:
@@ -430,9 +537,10 @@ def _load_xls_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
             return _load_html_xls_rows(file_bytes)
         raise ValueError("Could not parse XLS file. Export from QuickBooks as CSV or a valid Excel file.") from None
     sheet = book.sheet_by_index(0)
+    account_history = entity == "account_history"
     raw_rows: list[list[str]] = []
     for r in range(sheet.nrows):
-        row = [_format_xls_cell(sheet, r, c) for c in range(sheet.ncols)]
+        row = [_format_xls_cell(sheet, r, c, account_history=account_history) for c in range(sheet.ncols)]
         if any(row):
             raw_rows.append(row)
     return _build_tabular_from_raw_rows(raw_rows)
@@ -457,22 +565,72 @@ def _load_xls_sections(raw_rows: list[list[str]]) -> tuple[list[str], list[dict[
     return headers, rows
 
 
-def _load_xlsx_rows(file_bytes: bytes) -> tuple[list[str], list[dict[str, str]]]:
+def _xlsx_cell_to_str(cell, *, account_history: bool = False) -> str:
+    """Convert openpyxl cell to import string; dates as DD/MM/YYYY text for day-first parsing."""
+    if cell is None:
+        return ""
+    value = getattr(cell, "value", cell)
+    if value is None:
+        return ""
+    number_format = getattr(cell, "number_format", "") or ""
+    if isinstance(value, datetime):
+        if account_history:
+            value = _correct_account_history_excel_date(value, number_format=number_format)
+        return value.strftime("%d/%m/%Y")
+    if isinstance(value, date) and not isinstance(value, datetime):
+        if account_history:
+            value = _correct_account_history_excel_date(value, number_format=number_format)
+        return value.strftime("%d/%m/%Y")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            from openpyxl.utils.datetime import from_excel
+
+            if 20_000 <= float(value) <= 80_000:
+                converted = from_excel(float(value))
+                if isinstance(converted, datetime):
+                    if account_history:
+                        converted = _correct_account_history_excel_date(converted, number_format=number_format)
+                    return converted.strftime("%d/%m/%Y")
+                if isinstance(converted, date):
+                    if account_history:
+                        converted = _correct_account_history_excel_date(converted, number_format=number_format)
+                    return converted.strftime("%d/%m/%Y")
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return str(value).strip()
+
+
+def _load_xlsx_rows(file_bytes: bytes, *, entity: str | None = None) -> tuple[list[str], list[dict[str, str]]]:
     try:
         from openpyxl import load_workbook
     except ImportError as exc:
         raise ValueError("XLSX import requires openpyxl on the server.") from exc
-    wb = load_workbook(filename=io.BytesIO(file_bytes), read_only=True, data_only=True)
+    account_history = entity == "account_history"
+    wb = load_workbook(
+        filename=io.BytesIO(file_bytes),
+        read_only=not account_history,
+        data_only=True,
+    )
     sheet = wb.active
+    sheet_rows = list(sheet.iter_rows())
+    preview_rows: list[list[str]] = [
+        ["" if cell.value is None else str(cell.value).strip() for cell in row] for row in sheet_rows
+    ]
+    register_header_idx = _detect_register_header_row_index(preview_rows) if account_history else None
     raw_rows: list[list[str]] = []
-    for row in sheet.iter_rows(values_only=True):
-        values = ["" if cell is None else str(cell).strip() for cell in row]
+    for row in sheet_rows:
+        if account_history:
+            values = [_xlsx_cell_to_str(cell, account_history=True) for cell in row]
+        else:
+            values = ["" if cell.value is None else str(cell.value).strip() for cell in row]
         if any(values):
             raw_rows.append(values)
-    header_idx = _detect_header_row_index(
-        raw_rows,
-        required_any=TABULAR_HEADER_MARKERS,
-    )
+    header_idx = register_header_idx
+    if header_idx is None:
+        header_idx = _detect_header_row_index(
+            raw_rows,
+            required_any=TABULAR_HEADER_MARKERS,
+        )
     if header_idx is None:
         return _load_xls_sections(raw_rows)
     headers = raw_rows[header_idx]

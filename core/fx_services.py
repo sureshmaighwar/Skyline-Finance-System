@@ -13,10 +13,104 @@ from core.models import BankAccount, Currency
 TWO = Decimal("0.01")
 HOME_CURRENCY_CODE = "EGP"
 FX_TOLERANCE = Decimal("0.01")
+FX_RATE_DISPLAY_DECIMALS = 2
 
 
 def _quantize(value: Decimal) -> Decimal:
     return value.quantize(TWO, rounding=ROUND_HALF_UP)
+
+
+def format_fx_rate_display(value: Decimal | str | float | None) -> str:
+    """Format a rate for user display — always 2 decimal places."""
+    if value is None or value == "":
+        return ""
+    dec = Decimal(str(value))
+    return str(dec.quantize(TWO, rounding=ROUND_HALF_UP))
+
+
+def resolve_register_cross_rate(
+    entry_code: str,
+    account_code: str,
+    entry_rate_egp: Decimal | None = None,
+    *,
+    rates_by_code: dict[str, Decimal] | None = None,
+) -> dict[str, Any]:
+    """Derive cross-rate for register UI: 1 entry unit = cross_rate account units."""
+    entry = (entry_code or HOME_CURRENCY_CODE).upper()
+    account = (account_code or HOME_CURRENCY_CODE).upper()
+    table = rates_by_code or _currency_rates_by_code()
+    if entry == account:
+        return {
+            "same_currency": True,
+            "cross_rate": Decimal("1"),
+            "cross_rate_display": format_fx_rate_display(Decimal("1")),
+            "rate_label": "",
+            "entry_rate_egp": Decimal("1"),
+        }
+    entry_egp = document_rate_to_egp(entry, entry_rate_egp if entry != HOME_CURRENCY_CODE else None, rates_by_code=table)
+    account_egp = document_rate_to_egp(account, None, rates_by_code=table)
+    if account == HOME_CURRENCY_CODE:
+        cross = entry_egp
+        label = f"1 {entry} = {{rate}} {account}"
+    elif entry == HOME_CURRENCY_CODE:
+        if account_egp <= 0:
+            raise ValueError(f"Invalid conversion rate for {account}.")
+        cross = _quantize(Decimal("1") / account_egp)
+        label = f"1 {entry} = {{rate}} {account}"
+    else:
+        if account_egp <= 0:
+            raise ValueError(f"Invalid conversion rate for {account}.")
+        cross = _quantize(entry_egp / account_egp)
+        label = f"1 {entry} = {{rate}} {account}"
+    cross_display = format_fx_rate_display(cross)
+    return {
+        "same_currency": False,
+        "cross_rate": cross,
+        "cross_rate_display": cross_display,
+        "rate_label": label.format(rate=cross_display),
+        "entry_rate_egp": entry_egp,
+        "account_rate_egp": account_egp,
+    }
+
+
+def cross_rate_to_entry_rate_egp(
+    cross_rate: Decimal,
+    entry_code: str,
+    account_code: str,
+    *,
+    rates_by_code: dict[str, Decimal] | None = None,
+) -> Decimal:
+    """Convert user-edited cross-rate back to EGP per 1 entry unit for API payload."""
+    entry = (entry_code or HOME_CURRENCY_CODE).upper()
+    account = (account_code or HOME_CURRENCY_CODE).upper()
+    cross = Decimal(str(cross_rate))
+    if cross <= 0:
+        raise ValueError("Exchange rate must be positive.")
+    if account == HOME_CURRENCY_CODE:
+        return _quantize(cross)
+    if entry == HOME_CURRENCY_CODE:
+        return Decimal("1")
+    table = rates_by_code or _currency_rates_by_code()
+    account_egp = document_rate_to_egp(account, None, rates_by_code=table)
+    return _quantize(cross * account_egp)
+
+
+def format_register_cross_rate_display(
+    *,
+    entry_code: str,
+    account_code: str,
+    exchange_rate: Decimal | None,
+    rates_by_code: dict[str, Decimal] | None = None,
+) -> str:
+    """Build register history rate string using cross-rate at 2dp."""
+    entry = (entry_code or HOME_CURRENCY_CODE).upper()
+    account = (account_code or HOME_CURRENCY_CODE).upper()
+    if entry == account:
+        return ""
+    meta = resolve_register_cross_rate(entry, account, exchange_rate, rates_by_code=rates_by_code)
+    if meta["same_currency"]:
+        return ""
+    return meta["rate_label"]
 
 
 def _currency_rates_by_code() -> dict[str, Decimal]:

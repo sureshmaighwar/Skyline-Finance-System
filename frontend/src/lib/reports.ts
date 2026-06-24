@@ -15,6 +15,7 @@ export type ReportDatePreset =
   | "this_year"
   | "this_year_to_date"
   | "last_year"
+  | "all_dates"
   | "custom";
 
 export type ReportColumnDef = {
@@ -134,6 +135,10 @@ export type ReportResult = {
     render_mode?: "hierarchy" | "table";
     account?: string;
     zero_activity_note?: string;
+    balance_warning?: string;
+    company_address_lines?: string[];
+    report_basis?: string;
+    footer_timestamp?: string;
   };
   columns: ReportColumnDef[];
   rows: ReportResultRow[];
@@ -242,5 +247,6 @@ export const PRESET_LABELS: Record<ReportDatePreset, string> = {
   this_year: "This year",
   this_year_to_date: "This year to date",
   last_year: "Last year",
+  all_dates: "All dates",
   custom: "Custom dates",
 };

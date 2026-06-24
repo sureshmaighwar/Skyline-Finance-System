@@ -227,6 +227,35 @@ def _resolve_supplier(name: str) -> Supplier | None:
     return resolve_supplier(name, "")
 
 
+def _foreign_supplier_row_amounts(
+    supplier: Supplier,
+    *,
+    txn_date: date,
+    amount: Decimal,
+    tx_type: str,
+    currency_id: int | None,
+) -> tuple[Decimal, int | None, Decimal | None]:
+    """Use FX workbook lookup when a foreign supplier row was stored with EGP ledger scale."""
+    from core.supplier_foreign_document_services import (
+        is_foreign_currency_supplier,
+        resolve_document_amounts_for_supplier,
+    )
+
+    if not is_foreign_currency_supplier(supplier):
+        return amount, currency_id, None
+    egp = Currency.objects.filter(code__iexact="EGP", is_active=True).first()
+    if egp and currency_id == egp.id:
+        doc_amount, doc_currency_id, doc_rate = resolve_document_amounts_for_supplier(
+            supplier,
+            ledger_amount=amount,
+            entry_date=txn_date,
+            tx_type=tx_type,
+        )
+        if doc_currency_id:
+            return doc_amount, doc_currency_id, doc_rate
+    return amount, currency_id, None
+
+
 def _resolve_payment_account(label: str):
     text = (label or "").strip()
     if not text:
@@ -242,6 +271,11 @@ def _resolve_row_currency_code(
 ) -> str:
     """Resolve document currency: AP/supplier for bills; bank account for payments/expenses."""
     if tx_type in {"bill_payment", "expense"}:
+        if supplier:
+            from core.supplier_foreign_document_services import is_foreign_currency_supplier
+
+            if is_foreign_currency_supplier(supplier):
+                return supplier.currency.code
         pay_currency_id = getattr(payment_account, "currency_id", None) if payment_account else None
         if payment_account and pay_currency_id:
             pay_cur = getattr(payment_account, "currency", None)
@@ -548,11 +582,21 @@ def _commit_bill_row(row: dict[str, Any], user) -> int | None:
     parsed_due = _parse_date(str(row.get("due_date") or ""))
     due = resolve_bill_due_date(txn_date, supplier, explicit_due=parsed_due)
     if amount < 0:
+        credit_amount = amount
+        credit_amount, credit_currency_id, credit_rate = _foreign_supplier_row_amounts(
+            supplier,
+            txn_date=txn_date,
+            amount=abs(amount),
+            tx_type="bill",
+            currency_id=row["currency_id"],
+        )
+        credit_amount = -credit_amount
         credit_bill = create_vendor_credit_bill(
             supplier=supplier,
             bill_date=txn_date,
-            amount=amount,
-            currency_id=row["currency_id"],
+            amount=credit_amount,
+            currency_id=credit_currency_id or row["currency_id"],
+            exchange_rate=credit_rate,
             bill_no=key,
             memo=memo,
             chart_account_id=chart.id if chart else None,
@@ -560,10 +604,18 @@ def _commit_bill_row(row: dict[str, Any], user) -> int | None:
             due_date=due,
         )
         return credit_bill.id
+    bill_amount, bill_currency_id, bill_rate = _foreign_supplier_row_amounts(
+        supplier,
+        txn_date=txn_date,
+        amount=amount,
+        tx_type="bill",
+        currency_id=row["currency_id"],
+    )
     bill_result = create_bill(
         {
             "supplier_id": supplier.id,
-            "currency_id": row["currency_id"],
+            "currency_id": bill_currency_id or row["currency_id"],
+            "exchange_rate": bill_rate,
             "bill_date": txn_date,
             "due_date": due,
             "payment_term_id": supplier.payment_term_id,
@@ -574,7 +626,7 @@ def _commit_bill_row(row: dict[str, Any], user) -> int | None:
                 {
                     "chart_account_id": chart.id if chart else None,
                     "description": row.get("memo") or "Bill",
-                    "amount": amount,
+                    "amount": bill_amount,
                     "tax_rate_id": None,
                 }
             ],
@@ -613,17 +665,24 @@ def _commit_expense_row(row: dict[str, Any], user) -> tuple[bool, str]:
     base_memo = row.get("memo") or "Expense"
     memo = f"[QB:{key}] [Supplier: {supplier_name}] {base_memo}"
     qb_number = (row.get("number") or "").strip()
+    expense_amount, expense_currency_id, _expense_rate = _foreign_supplier_row_amounts(
+        supplier,
+        txn_date=txn_date,
+        amount=amount,
+        tx_type="expense",
+        currency_id=row["currency_id"],
+    )
     expense_payload: dict[str, Any] = {
             "payment_account_id": row["payment_account_id"],
             "payment_date": txn_date,
-            "currency_id": row["currency_id"],
+            "currency_id": expense_currency_id or row["currency_id"],
         "supplier_id": row.get("supplier_id"),
             "memo": memo[:5000],
             "lines": [
                 {
                     "chart_account_id": chart.id if chart else None,
                     "description": base_memo[:500],
-                    "amount": amount,
+                    "amount": expense_amount,
                     "tax_rate_id": None,
                 }
             ],

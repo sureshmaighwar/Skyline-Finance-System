@@ -207,6 +207,13 @@ IP_BLOCK_FAIL_WINDOW_SECONDS = int(os.environ.get("IP_BLOCK_FAIL_WINDOW_SECONDS"
 IP_BLOCK_AUTO_DURATION_HOURS = int(os.environ.get("IP_BLOCK_AUTO_DURATION_HOURS", "24"))
 APP_VERSION = os.environ.get("APP_VERSION", "2.0")
 FINANCE_COMPANY_NAME = os.getenv("FINANCE_COMPANY_NAME", "SkyLine Tours")
+FINANCE_COMPANY_ADDRESS_LINE1 = os.getenv(
+    "FINANCE_COMPANY_ADDRESS_LINE1",
+    "انقرة شارع الفرسان عمارات 5 تورز لاين سكاي شركة",
+)
+FINANCE_COMPANY_ADDRESS_LINE2 = os.getenv("FINANCE_COMPANY_ADDRESS_LINE2", "cairo, Cairo 02002 EGY")
+FINANCE_REPORT_BASIS = os.getenv("FINANCE_REPORT_BASIS", "Accrual")
+FINANCE_REPORT_TIMEZONE = os.getenv("FINANCE_REPORT_TIMEZONE", "Africa/Cairo")
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "var" / "media"

@@ -126,7 +126,7 @@ export function ReportHierarchyTable({
     const pad = indent * 1.25;
     const rowType = row.row_type;
     const isHeader = rowType === "section_header" || rowType === "group_header";
-    const isTotal = rowType === "section_total" || rowType === "grand_total";
+    const isTotal = rowType === "section_total" || rowType === "grand_total" || rowType === "subtotal";
     const key = rowKey(row, index);
     const canCollapse = rowType === "section_header" || rowType === "group_header";
     const isCollapsed = collapsed.has(key);
@@ -197,14 +197,23 @@ export function ReportHierarchyTable({
   };
 
   const periodLabel = formatPeriod(result.meta);
+  const addressLines = result.meta.company_address_lines ?? [];
 
   return (
     <div className={cn("report-preview-scroll overflow-auto rounded border border-slate-200 bg-white", loading && "opacity-70")}>
       <div className="min-w-[480px]">
         <div className="border-b px-6 py-4 text-center">
           <div className="text-sm font-semibold text-slate-800">{result.meta.company_name}</div>
+          {addressLines.map((line) => (
+            <div key={line} className="text-xs text-slate-600">
+              {line}
+            </div>
+          ))}
           <div className="text-lg font-normal text-slate-900">{result.meta.title}</div>
           {periodLabel ? <div className="text-xs text-slate-500">{periodLabel}</div> : null}
+          {result.meta.footer_timestamp ? (
+            <div className="mt-1 text-[11px] text-slate-400">{result.meta.footer_timestamp}</div>
+          ) : null}
         </div>
         <table className="min-w-full text-sm">
           <thead className="report-sticky-header border-b bg-slate-50 text-left text-xs uppercase text-slate-500">
@@ -225,7 +234,7 @@ export function ReportHierarchyTable({
           <tbody>
             {visibleRows.map((row, idx) => {
               const rowType = row.row_type;
-              const isTotal = rowType === "section_total" || rowType === "grand_total";
+              const isTotal = rowType === "section_total" || rowType === "grand_total" || rowType === "subtotal";
               const isSection = rowType === "section_header";
               return (
                 <tr

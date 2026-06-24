@@ -460,7 +460,10 @@ export default function SupplierTransactionsPage() {
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       {row.running_balance != null && row.running_balance !== ""
-                        ? formatAccountingMoney(row.running_balance, row.currency_code)
+                        ? formatAccountingMoney(
+                            row.running_balance,
+                            row.running_balance_currency_code ?? supplier?.currency_code ?? row.currency_code,
+                          )
                         : row.balance
                           ? formatAccountingMoney(row.balance, row.currency_code)
                           : "—"}

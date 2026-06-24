@@ -128,7 +128,8 @@ class InvoiceDetailView(FinancialWriteMixin, APIView):
 
 class InvoicePdfView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
-    throttle_classes = [ExportThrottle]
+    # One-off interactive print; bulk ExportThrottle would 429 normal usage.
+    throttle_classes: list = []
 
     def get(self, request: Request, invoice_id: int):
         try:
@@ -137,7 +138,24 @@ class InvoicePdfView(APIView):
             return fail("pdf_failed", str(exc), status=400)
         audit_financial_export(request, f"invoice-{invoice_id}.pdf")
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
-        response["Content-Disposition"] = f'attachment; filename="invoice-{invoice_id}.pdf"'
+        response["Content-Disposition"] = f'inline; filename="invoice-{invoice_id}.pdf"'
+        return response
+
+
+class ReceivePaymentVoucherPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes: list = []
+
+    def get(self, request: Request, payment_id: int) -> HttpResponse:
+        from core.document_voucher_pdf import generate_receive_payment_pdf
+
+        try:
+            pdf_bytes = generate_receive_payment_pdf(payment_id)
+        except Exception as exc:
+            return fail("pdf_failed", str(exc), status=400)
+        audit_financial_export(request, f"receive-payment-{payment_id}.pdf")
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="receive-payment-{payment_id}.pdf"'
         return response
 
 

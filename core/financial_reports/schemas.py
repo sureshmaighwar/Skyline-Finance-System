@@ -20,6 +20,7 @@ class ReportDatePreset(str, Enum):
     THIS_YEAR = "this_year"
     THIS_YEAR_TO_DATE = "this_year_to_date"
     LAST_YEAR = "last_year"
+    ALL_DATES = "all_dates"
     CUSTOM = "custom"
 
 
@@ -42,6 +43,8 @@ class BaseReportParams:
     sort_by: str | None = None
     sort_dir: str = "asc"
     export_all: bool = False
+    compare_from_date: date | None = None
+    compare_to_date: date | None = None
 
 
 ReportResult = dict[str, Any]
@@ -213,13 +216,58 @@ PROJECT_PROFITABILITY_COLUMNS: list[ColumnDef] = [
     {"id": "profit_margin_pct", "label": "Margin %", "default_visible": False, "sortable": True, "align": "right"},
 ]
 
+PROFIT_LOSS_COMPARISON_COLUMNS: list[ColumnDef] = [
+    {"id": "label", "label": "Account", "default_visible": True, "align": "left"},
+    {"id": "amount", "label": "Current Period", "default_visible": True, "align": "right"},
+    {"id": "prior_amount", "label": "Prior Period", "default_visible": True, "align": "right"},
+    {"id": "variance", "label": "Variance", "default_visible": True, "align": "right"},
+    *HIERARCHY_EXTRA_COLUMNS,
+]
+
+TRANSACTION_BY_PARTY_COLUMNS: list[ColumnDef] = [
+    {"id": "entry_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "source", "label": "Type", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "reference", "label": "Num", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_code", "label": "Account", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "description", "label": "Memo/Description", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "debit", "label": "Debit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "credit", "label": "Credit", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+SALES_DETAIL_COLUMNS: list[ColumnDef] = [
+    {"id": "customer", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "invoice_no", "label": "Invoice No.", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "invoice_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "product_service", "label": "Product/Service", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "description", "label": "Description", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "quantity", "label": "Qty", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "rate", "label": "Rate", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "amount", "label": "Amount", "default_visible": True, "sortable": True, "align": "right"},
+]
+
+EXPENSES_DETAIL_COLUMNS: list[ColumnDef] = [
+    {"id": "supplier", "label": "Supplier", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "doc_type", "label": "Type", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "doc_no", "label": "Num", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "doc_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account", "label": "Account", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "description", "label": "Description", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "amount", "label": "Amount", "default_visible": True, "sortable": True, "align": "right"},
+]
+
 REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     "balance_sheet": BALANCE_SHEET_COLUMNS,
     "balance_sheet_summary": BS_SUMMARY_COLUMNS,
     "balance_sheet_detail": BS_DETAIL_COLUMNS,
     "profit_loss": PROFIT_LOSS_COLUMNS,
+    "profit_loss_detail": PROFIT_LOSS_COLUMNS,
+    "profit_loss_comparison": PROFIT_LOSS_COMPARISON_COLUMNS,
     "general_ledger": GENERAL_LEDGER_COLUMNS,
     "transaction_list_by_date": TRANSACTION_LIST_COLUMNS,
+    "transaction_list_by_customer": TRANSACTION_BY_PARTY_COLUMNS
+    + [{"id": "customer", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"}],
+    "transaction_list_by_supplier": TRANSACTION_BY_PARTY_COLUMNS
+    + [{"id": "supplier", "label": "Supplier", "default_visible": True, "sortable": True, "align": "left"}],
     "transaction_detail_by_account": GENERAL_LEDGER_COLUMNS,
     "trial_balance": TRIAL_BALANCE_COLUMNS,
     "account_list": ACCOUNT_LIST_COLUMNS,
@@ -232,7 +280,9 @@ REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     "ap_aging_detail": AP_AGING_DETAIL_COLUMNS,
     "journal_list": JOURNAL_LIST_COLUMNS,
     "sales_by_customer_summary": SALES_BY_CUSTOMER_COLUMNS,
+    "sales_by_customer_detail": SALES_DETAIL_COLUMNS,
     "expenses_by_supplier_summary": EXPENSES_BY_SUPPLIER_COLUMNS,
+    "expenses_by_supplier_detail": EXPENSES_DETAIL_COLUMNS,
     "vendor_balances": VENDOR_BALANCES_COLUMNS,
     "project_profitability": PROJECT_PROFITABILITY_COLUMNS,
     "profit_loss_by_customer": PROFIT_LOSS_COLUMNS,
@@ -240,8 +290,6 @@ REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     "statement_of_cash_flows": BS_SUMMARY_COLUMNS,
     "budget_overview": BS_SUMMARY_COLUMNS,
     "budget_vs_actual": BS_SUMMARY_COLUMNS,
-    "sales_by_customer_detail": SALES_BY_CUSTOMER_COLUMNS,
-    "expenses_by_supplier_detail": EXPENSES_BY_SUPPLIER_COLUMNS,
     "project_profitability_detail": PROJECT_PROFITABILITY_COLUMNS,
 }
 
@@ -250,10 +298,14 @@ REPORT_TITLES: dict[str, str] = {
     "balance_sheet_summary": "Balance Sheet Summary",
     "balance_sheet_detail": "Balance Sheet Detail",
     "profit_loss": "Profit and Loss",
+    "profit_loss_detail": "Profit and Loss Detail",
+    "profit_loss_comparison": "Profit and Loss Comparison",
     "profit_loss_by_customer": "Profit and Loss by Customer",
     "profit_loss_by_month": "Profit and Loss by Month",
     "general_ledger": "General Ledger",
     "transaction_list_by_date": "Transaction List by Date",
+    "transaction_list_by_customer": "Transaction List by Customer",
+    "transaction_list_by_supplier": "Transaction List by Supplier",
     "transaction_detail_by_account": "Transaction Detail by Account",
     "trial_balance": "Trial Balance",
     "account_list": "Account List",
@@ -282,10 +334,14 @@ REPORT_DESCRIPTIONS: dict[str, str] = {
     "balance_sheet_summary": "High-level balance sheet sections and totals.",
     "balance_sheet_detail": "All balance sheet accounts in a flat list.",
     "profit_loss": "Income and expenses for a selected period.",
+    "profit_loss_detail": "Income and expense accounts expanded to leaf detail.",
+    "profit_loss_comparison": "Compare income and expenses to the prior period of equal length.",
     "profit_loss_by_customer": "Income and expenses grouped by customer (coming soon).",
     "profit_loss_by_month": "Income and expenses by month (coming soon).",
     "general_ledger": "Detailed register and journal activity for a period.",
     "transaction_list_by_date": "All transactions sorted by date.",
+    "transaction_list_by_customer": "Customer invoices, journal lines, and expenses.",
+    "transaction_list_by_supplier": "Supplier bills, payments, and expenses.",
     "transaction_detail_by_account": "Detailed activity for one account.",
     "trial_balance": "Debit and credit balances with tie-out validation.",
     "account_list": "Chart of accounts listing.",
@@ -298,9 +354,9 @@ REPORT_DESCRIPTIONS: dict[str, str] = {
     "ap_aging_detail": "Open bills with aging buckets.",
     "journal_list": "Journal entry headers for a period.",
     "sales_by_customer_summary": "Invoice totals grouped by customer.",
-    "sales_by_customer_detail": "Detailed sales by customer (coming soon).",
+    "sales_by_customer_detail": "Invoice line detail grouped by customer.",
     "expenses_by_supplier_summary": "Bill totals grouped by supplier.",
-    "expenses_by_supplier_detail": "Detailed expenses by supplier (coming soon).",
+    "expenses_by_supplier_detail": "Bill and expense line detail grouped by supplier.",
     "statement_of_cash_flows": "Cash flow statement (coming soon).",
     "budget_overview": "Budget summary (coming soon).",
     "budget_vs_actual": "Budget compared to actuals (coming soon).",
@@ -319,6 +375,8 @@ REPORT_CATEGORIES: dict[str, str] = {
     "trial_balance": "for_accountant",
     "general_ledger": "for_accountant",
     "transaction_list_by_date": "for_accountant",
+    "transaction_list_by_customer": "sales",
+    "transaction_list_by_supplier": "expenses",
     "transaction_detail_by_account": "for_accountant",
     "journal_list": "for_accountant",
     "account_list": "for_accountant",
@@ -360,8 +418,6 @@ COMING_SOON_REPORT_IDS = frozenset(
         "statement_of_cash_flows",
         "budget_overview",
         "budget_vs_actual",
-        "sales_by_customer_detail",
-        "expenses_by_supplier_detail",
         "project_profitability_detail",
     }
 )
@@ -371,8 +427,12 @@ RENDER_MODES: dict[str, str] = {
     "balance_sheet_summary": "table",
     "balance_sheet_detail": "table",
     "profit_loss": "hierarchy",
+    "profit_loss_detail": "hierarchy",
+    "profit_loss_comparison": "hierarchy",
     "general_ledger": "table",
     "transaction_list_by_date": "table",
+    "transaction_list_by_customer": "table",
+    "transaction_list_by_supplier": "table",
     "transaction_detail_by_account": "table",
     "trial_balance": "table",
     "account_list": "table",
@@ -385,7 +445,9 @@ RENDER_MODES: dict[str, str] = {
     "ap_aging_detail": "table",
     "journal_list": "table",
     "sales_by_customer_summary": "table",
+    "sales_by_customer_detail": "table",
     "expenses_by_supplier_summary": "table",
+    "expenses_by_supplier_detail": "table",
     "vendor_balances": "table",
     "project_profitability": "table",
 }
@@ -409,7 +471,9 @@ USES_AS_OF_DATE: dict[str, bool] = {
     "ap_aging_detail": True,
     "journal_list": False,
     "sales_by_customer_summary": False,
+    "sales_by_customer_detail": False,
     "expenses_by_supplier_summary": False,
+    "expenses_by_supplier_detail": False,
     "vendor_balances": False,
     "project_profitability": False,
 }

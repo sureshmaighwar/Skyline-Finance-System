@@ -333,11 +333,11 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
           <section className="space-y-4">
             <h3 className="text-sm font-semibold text-slate-900">Guest</h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <Field label="Full name" error={form.formState.errors.full_name?.message}>
-                  <Input placeholder="Guest full name" {...form.register("full_name")} />
-                </Field>
-              </div>
+        <div className="sm:col-span-2">
+          <Field label="Full name" error={form.formState.errors.full_name?.message}>
+            <Input placeholder="Guest full name" {...form.register("full_name")} />
+          </Field>
+        </div>
               <div className="grid gap-4 sm:col-span-2 sm:grid-cols-[minmax(0,12.5rem)_minmax(0,1fr)]">
                 <Field label="Country" error={form.formState.errors.phone_country_code?.message}>
                   <Controller
@@ -352,16 +352,16 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
                       />
                     )}
                   />
-                </Field>
+        </Field>
                 <Field
                   label="Phone number"
                   hint="Optional. Use full number with country code (e.g. +201234567890), or leave empty."
                   error={form.formState.errors.phone_number?.message}
                 >
                   <Input inputMode="tel" placeholder="e.g. 1234567890" className="h-[42px]" {...form.register("phone_number")} />
-                </Field>
+        </Field>
               </div>
-              <div className="sm:col-span-2">
+        <div className="sm:col-span-2">
                 <Field label="Email (optional)" error={form.formState.errors.guest_email?.message}>
                   <Input type="email" placeholder="Leave blank to auto-generate" {...form.register("guest_email")} />
                 </Field>
@@ -394,7 +394,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
               ) : selectedRoom ? (
                 <p className="mt-2 text-sm text-amber-700">No nightly rate on file for this room — enter total manually.</p>
               ) : null}
-            </Field>
+          </Field>
 
             <Field label="Reservation source">
               <div className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-3">
@@ -404,13 +404,13 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
                   <p className="text-xs text-slate-500">Fixed for all reception desk reservations.</p>
                 </div>
                 {platformsQuery.isLoading ? <Loader2 className="h-4 w-4 animate-spin text-indigo-600" /> : null}
-              </div>
+        </div>
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Check-in date" error={form.formState.errors.check_in?.message}>
-                <Input type="date" {...form.register("check_in")} />
-              </Field>
+          <Input type="date" {...form.register("check_in")} />
+        </Field>
               <Field label="Check-out date" error={form.formState.errors.check_out?.message}>
                 <Input type="date" min={checkIn ? addDaysIso(checkIn, 1) : undefined} {...form.register("check_out")} />
               </Field>
@@ -418,7 +418,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
 
             <Field label="Stay notes (optional)" error={form.formState.errors.notes?.message}>
               <Textarea placeholder="Special requests or internal notes" {...form.register("notes")} />
-            </Field>
+        </Field>
           </section>
 
           <section className="space-y-4">
@@ -479,15 +479,15 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
               </div>
             ) : null}
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Currency" error={form.formState.errors.currency?.message}>
-                <Select {...form.register("currency")}>
+        <Field label="Currency" error={form.formState.errors.currency?.message}>
+          <Select {...form.register("currency")}>
                   {currencies.map((currency) => (
-                    <option key={currency.id} value={currency.code}>
-                      {currency.code} — {currency.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              <option key={currency.id} value={currency.code}>
+                {currency.code} — {currency.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
               <Field
                 label="Total stay amount"
                 hint={
@@ -510,7 +510,7 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
                     />
                   )}
                 />
-              </Field>
+        </Field>
             </div>
             {usdCurrency && selectedCurrency && currencyCode.toUpperCase() !== ROOM_PRICE_CURRENCY && convertedSuggestedTotal != null ? (
               <p className="text-xs text-slate-500">
@@ -533,15 +533,15 @@ export function NewReservationModal({ open, onClose, onCreated }: Props) {
           </section>
 
           <div className="flex flex-col gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
-            <Button type="button" variant="ghost" className="border border-slate-200 bg-white" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={createMutation.isPending}>
-              Save reservation
-            </Button>
-          </div>
-        </form>
-      </Modal>
+          <Button type="button" variant="ghost" className="border border-slate-200 bg-white" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={createMutation.isPending}>
+            Save reservation
+          </Button>
+        </div>
+      </form>
+    </Modal>
 
       <AnimatePresence>
         {roomPickerOpen ? (

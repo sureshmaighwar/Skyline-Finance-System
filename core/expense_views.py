@@ -184,6 +184,24 @@ class ExpenseExportPdfView(APIView):
         return pdf_response(pdf_bytes, filename=f"expenses-{date.today().isoformat()}.pdf")
 
 
+class ExpenseVoucherPdfView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    throttle_classes = [ExportThrottle]
+
+    def get(self, request: Request, expense_id: int) -> Response:
+        from core.expense_voucher_pdf import generate_expense_pdf
+
+        try:
+            pdf_bytes = generate_expense_pdf(expense_id)
+        except Exception as exc:
+            return fail("pdf_failed", str(exc), status=400)
+        audit_financial_export(request, f"expense-{expense_id}-voucher.pdf")
+        ref = expense_services.get_expense_detail(expense_id).get("ref_no") or str(expense_id)
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="expense-voucher-{ref}.pdf"'
+        return response
+
+
 class ExpenseAttachmentUploadView(APIView):
     permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
     throttle_classes = [FinancialWritesThrottle]

@@ -18,14 +18,19 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbBatchBar } from "../components/expenses/qb/QbBatchBar";
 import { QbCard, QbDatePicker, QbInlineFormFooter, QbPageShell, QbSearchableSelect } from "../components/expenses/qb/QbShell";
 import { QbGroupedUnitSelect } from "../components/accounting/qb/QbGroupedUnitSelect";
+import { QbCurrencyRateBar } from "../components/accounting/qb/QbCurrencyRateBar";
+import {
+  buildRatesByCode,
+  crossRateToEntryRateEgp,
+  ledgerAmountFromCross,
+} from "../lib/fxCrossRate";
 import { Pagination } from "../components/ui";
 import {
   deleteRegisterEntry,
   exportRegister,
   fetchBankAccount,
   fetchRegister,
-  filterManualRegisterTxTypes,
-  isManualRegisterTxTypeBlocked,
+  filterRegisterFormTxTypes,
   type RegisterEntryRow,
   type RegisterTxTypeOption,
 } from "../lib/bankAccounts";
@@ -53,6 +58,8 @@ export default function BankRegisterEntryPage() {
   const [chartAccountId, setChartAccountId] = useState("");
   const [side, setSide] = useState<"debit" | "credit">("debit");
   const [amount, setAmount] = useState("");
+  const [currencyId, setCurrencyId] = useState("");
+  const [exchangeRate, setExchangeRate] = useState("");
   const [productServiceId, setProductServiceId] = useState("");
   const [roomSearch, setRoomSearch] = useState("");
   const [regPage, setRegPage] = useState(1);
@@ -94,6 +101,15 @@ export default function BankRegisterEntryPage() {
     queryFn: async () => apiData<{ id: number; name: string }[]>(await api.get("/api/bank-register/product-services/?is_active=true")),
   });
 
+  const currenciesQuery = useQuery({
+    queryKey: ["currencies"],
+    queryFn: async () =>
+      apiData<{ id: number; code: string; name: string; conversion_rate_to_egp?: string }[]>(
+        await api.get("/api/config/currencies/"),
+      ),
+    staleTime: 60_000,
+  });
+
   const roomsQuery = useQuery({
     queryKey: ["rooms-dropdown", roomSearch],
     queryFn: async () => {
@@ -117,7 +133,7 @@ export default function BankRegisterEntryPage() {
   });
 
   const manualRegisterTxTypes = useMemo(
-    () => filterManualRegisterTxTypes(txTypesQuery.data ?? []),
+    () => filterRegisterFormTxTypes(txTypesQuery.data ?? []),
     [txTypesQuery.data],
   );
 
@@ -129,10 +145,6 @@ export default function BankRegisterEntryPage() {
   useEffect(() => {
     if (!transactionTypeId || !txTypesQuery.data) return;
     const selected = txTypesQuery.data.find((t) => String(t.id) === transactionTypeId);
-    if (selected && isManualRegisterTxTypeBlocked(selected.name)) {
-      setTransactionTypeId("");
-      return;
-    }
     if (!selected) return;
     if (selected.kind === "expense") setSide("credit");
     else if (selected.kind === "payment") setSide("debit");
@@ -160,10 +172,16 @@ export default function BankRegisterEntryPage() {
     if (!entryDate) errors.date = true;
     if (!transactionTypeId) errors.txType = true;
     if (!side) errors.side = true;
-    if (!(Number.parseFloat(amount) > 0)) errors.amount = true;
+    const parsed = Number.parseFloat(amount);
+    if (amount.trim() === "" || !Number.isFinite(parsed)) errors.amount = true;
+    else if (parsed === 0) errors.amount = true;
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
-      toast.error("Date, transaction type, side, and amount (> 0) are required.");
+      if (parsed === 0) {
+        toast.error("Amount cannot be zero.");
+      } else {
+        toast.error("Date, transaction type, side, and amount are required.");
+      }
       return false;
     }
     return true;
@@ -172,6 +190,11 @@ export default function BankRegisterEntryPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       const unitParsed = parseUnitSelection(unitValue);
+      const rates = buildRatesByCode(currenciesQuery.data);
+      const sameCurrency = entryCurrencyCode.toUpperCase() === accountCurrencyCode.toUpperCase();
+      const entryRateEgp = sameCurrency
+        ? null
+        : crossRateToEntryRateEgp(exchangeRate, entryCurrencyCode, accountCurrencyCode, rates) || null;
       const payload = {
         entry_date: entryDate,
         transaction_type_id: Number(transactionTypeId),
@@ -181,6 +204,8 @@ export default function BankRegisterEntryPage() {
         chart_account_id: chartAccountId ? Number(chartAccountId) : null,
         side,
         amount,
+        entry_currency_id: sameCurrency ? null : currencyId ? Number(currencyId) : null,
+        exchange_rate: entryRateEgp,
         product_service_id: productServiceId ? Number(productServiceId) : null,
       };
       return apiData(await api.post(`/api/bank-accounts/${id}/register/`, payload));
@@ -190,12 +215,43 @@ export default function BankRegisterEntryPage() {
       setMemo("");
       setAmount("");
       refetchRegister();
+      void queryClient.invalidateQueries({ queryKey: ["expenses"] });
+      void queryClient.invalidateQueries({ queryKey: ["bills"] });
+      void queryClient.invalidateQueries({ queryKey: ["journal-entries"] });
+      void queryClient.invalidateQueries({ queryKey: ["transfers"] });
+      void queryClient.invalidateQueries({ queryKey: ["invoice-payments"] });
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
     },
     onError: (err) => toast.error(getApiErrorMessage(err, "Save failed.")),
   });
 
   const account = accountQuery.data;
   const title = account ? `${account.code} — ${account.name}` : "Register";
+  const entryCurrencyCode =
+    currenciesQuery.data?.find((c) => String(c.id) === currencyId)?.code ?? account?.currency_code ?? "EGP";
+  const accountCurrencyCode = account?.currency_code ?? "EGP";
+
+  useEffect(() => {
+    if (account?.currency_id) {
+      setCurrencyId(String(account.currency_id));
+      setExchangeRate("");
+    }
+  }, [account?.currency_id]);
+
+  const convertedAmountHint = useMemo(() => {
+    const foreign = Number.parseFloat(amount);
+    if (!Number.isFinite(foreign) || foreign <= 0 || entryCurrencyCode === accountCurrencyCode) return null;
+    const rates = buildRatesByCode(currenciesQuery.data);
+    const cross = Number.parseFloat(exchangeRate);
+    if (!Number.isFinite(cross) || cross <= 0) {
+      if (entryCurrencyCode === "EGP" && accountCurrencyCode !== "EGP") {
+        const accountRate = rates[accountCurrencyCode.toUpperCase()] ?? 0;
+        if (accountRate > 0) return (foreign / accountRate).toFixed(2);
+      }
+      return null;
+    }
+    return ledgerAmountFromCross(amount, exchangeRate);
+  }, [amount, exchangeRate, entryCurrencyCode, accountCurrencyCode, currenciesQuery.data]);
 
   useEffect(() => {
     if (account?.id && !categoryTouchedRef.current) {
@@ -329,7 +385,6 @@ export default function BankRegisterEntryPage() {
   const displayStartingBalance =
     printMeta?.starting_balance ?? registerQuery.data?.starting_balance ?? account?.starting_balance ?? "0";
   const displayEndingBalance = printMeta?.ending_balance ?? registerQuery.data?.ending_balance;
-  const displayRowCount = printMeta?.count ?? registerQuery.data?.count;
 
   return (
     <DashboardLayout
@@ -386,11 +441,6 @@ export default function BankRegisterEntryPage() {
                 update balance going forward.
               </div>
             ) : null}
-            {displayRowCount != null ? (
-              <p className="border-b border-slate-100 px-4 py-2 text-sm text-slate-500">
-                {displayRowCount.toLocaleString()} {displayRowCount === 1 ? "entry" : "entries"}
-              </p>
-            ) : null}
           </div>
           <div className="qb-print-register">
             <BankRegisterPrintHeader
@@ -444,6 +494,18 @@ export default function BankRegisterEntryPage() {
           </button>
           {formExpanded ? (
             <>
+              <div className="mb-4">
+                <QbCurrencyRateBar
+                  currencyId={currencyId}
+                  targetCurrencyCode={accountCurrencyCode}
+                  onCurrencyChange={(nextId) => {
+                    setCurrencyId(nextId);
+                    setExchangeRate("");
+                  }}
+                  exchangeRate={exchangeRate}
+                  onExchangeRateChange={setExchangeRate}
+                />
+              </div>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <div className={fieldErrors.date ? "rounded-lg ring-2 ring-rose-100" : ""}>
                   <QbDatePicker label="Date" value={entryDate} onChange={setEntryDate} />
@@ -507,15 +569,19 @@ export default function BankRegisterEntryPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Amount</label>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">
+                    Amount ({entryCurrencyCode})
+                  </label>
                   <input
                     type="number"
-                    step="0.01"
-                    min="0.01"
+                    step="any"
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     className={`w-full rounded-lg border px-3 py-2 text-sm ${fieldErrors.amount ? "border-rose-500 ring-2 ring-rose-100" : "border-slate-200"}`}
                   />
+                  {convertedAmountHint ? (
+                    <p className="mt-1 text-xs text-slate-500">Posted in {accountCurrencyCode}: {convertedAmountHint}</p>
+                  ) : null}
                 </div>
                 <QbSearchableSelect
                   label="Product/Service"
@@ -545,6 +611,7 @@ export default function BankRegisterEntryPage() {
         accountId={id}
         row={drawerRow}
         currencyCode={account?.currency_code}
+        accountCurrencyId={account?.currency_id}
         onClose={() => setDrawerRow(null)}
         onSaved={refetchRegister}
       />

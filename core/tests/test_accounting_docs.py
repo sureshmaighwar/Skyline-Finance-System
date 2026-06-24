@@ -221,7 +221,7 @@ class AggregateBillsByCurrencyEgpTests(SimpleTestCase):
 class SuppliersDashboardSummaryTests(SimpleTestCase):
     @patch("core.accounting_docs_services._currency_rates_map")
     @patch("core.accounting_docs_services._rollup_supplier_ap_summary")
-    @patch("core.accounting_docs_services._aggregate_payment_lines_to_egp")
+    @patch("core.accounting_docs_services._aggregate_paid_last_30_to_egp")
     def test_suppliers_dashboard_summary(
         self,
         mock_paid,
@@ -251,7 +251,7 @@ class SuppliersDashboardSummaryTests(SimpleTestCase):
         self.assertEqual(result["unpaid"]["open_bills"]["count"], 1)
 
     @patch("core.accounting_docs_services._currency_rates_map")
-    @patch("core.accounting_docs_services._aggregate_payment_lines_to_egp")
+    @patch("core.accounting_docs_services._aggregate_paid_last_30_to_egp")
     @patch("core.accounting_docs_services._rollup_supplier_ap_summary")
     def test_import_surplus_warning_when_many_credits_no_bills_owed(
         self, mock_rollup, mock_paid, mock_rates

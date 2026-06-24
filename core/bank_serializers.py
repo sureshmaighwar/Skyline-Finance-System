@@ -50,12 +50,19 @@ class BankRegisterEntryWriteSerializer(serializers.Serializer):
     category_id = serializers.IntegerField(required=False, allow_null=True)
     chart_account_id = serializers.IntegerField(required=False, allow_null=True)
     side = serializers.ChoiceField(choices=[c[0] for c in SIDE_CHOICES])
-    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2)
     product_service_id = serializers.IntegerField(required=False, allow_null=True)
+    entry_currency_id = serializers.IntegerField(required=False, allow_null=True)
+    exchange_rate = serializers.DecimalField(
+        max_digits=14, decimal_places=6, required=False, allow_null=True
+    )
 
     def validate(self, attrs):
         if attrs.get("unit_label") is None:
             attrs["unit_label"] = ""
+        raw_amount = attrs.get("amount")
+        if raw_amount is not None and abs(Decimal(str(raw_amount))) <= 0:
+            raise serializers.ValidationError({"amount": "Amount cannot be zero."})
         return attrs
 
 

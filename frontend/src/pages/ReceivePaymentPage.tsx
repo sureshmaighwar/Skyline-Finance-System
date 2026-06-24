@@ -33,6 +33,7 @@ import {
   type ReceivePaymentColumnId,
 } from "../lib/invoices";
 import { deskTodayIso, last12MonthsRange } from "../lib/expenses";
+import { downloadReceivePaymentPdf } from "../lib/documentPdf";
 import { autoApplyPayments, computeReceivePaymentTotals } from "../lib/receivePaymentTotals";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
@@ -602,7 +603,15 @@ export default function ReceivePaymentPage() {
                 setPage,
               });
             }}
-            onPrint={() => window.print()}
+            onPrint={() => {
+              if (!savedPaymentId) {
+                toast.error("Save the payment before printing.");
+                return;
+              }
+              void downloadReceivePaymentPdf(savedPaymentId, referenceNo || savedPaymentId).catch(() => {
+                toast.error("Could not generate receive payment PDF.");
+              });
+            }}
             onSave={() => validate() && saveMutation.mutate()}
             onSaveAndClose={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/invoices") })}
             onSaveAndNew={handleSaveAndNew}

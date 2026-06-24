@@ -851,6 +851,7 @@ class BankAccount(models.Model):
     )
     starting_balance = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     reference_balance = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    reference_balance_egp = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     balance_as_of_date = models.DateField(null=True, blank=True)
     receptionist_register = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
@@ -946,9 +947,11 @@ class ImportRunQuerySet(models.QuerySet):
 class ImportRun(models.Model):
     MODE_INITIAL_MIGRATION = "initial_migration"
     MODE_INCREMENTAL = "incremental"
+    MODE_FOREIGN_ENRICHMENT = "foreign_currency_enrichment"
     MODE_CHOICES = [
         (MODE_INITIAL_MIGRATION, "Initial migration"),
         (MODE_INCREMENTAL, "Incremental"),
+        (MODE_FOREIGN_ENRICHMENT, "Foreign currency enrichment"),
     ]
     STATUS_PENDING = "pending"
     STATUS_RUNNING = "running"
@@ -967,7 +970,7 @@ class ImportRun(models.Model):
         db_index=True,
         default=getattr(settings, "DEFAULT_ORGANIZATION_ID", 1),
     )
-    mode = models.CharField(max_length=24, choices=MODE_CHOICES, default=MODE_INCREMENTAL)
+    mode = models.CharField(max_length=32, choices=MODE_CHOICES, default=MODE_INCREMENTAL)
     status = models.CharField(max_length=32, choices=STATUS_CHOICES, default=STATUS_PENDING)
     source_file_path = models.CharField(max_length=1024, blank=True, default="")
     source_file_name = models.CharField(max_length=255, blank=True, default="")
@@ -1156,6 +1159,24 @@ class BankRegisterEntry(models.Model):
         related_name="register_entries",
     )
     ref_number = models.CharField(max_length=50, blank=True, default="")
+    entry_currency = models.ForeignKey(
+        Currency,
+        models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="register_entries_as_entry_currency",
+    )
+    exchange_rate = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    foreign_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    foreign_debit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    foreign_credit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    line_currency = models.ForeignKey(
+        Currency,
+        models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="register_entries_as_line_currency",
+    )
     qb_extra = models.JSONField(default=dict, blank=True)
     source_type = models.CharField(max_length=20, default=SOURCE_MANUAL, choices=SOURCE_CHOICES)
     source_id = models.PositiveIntegerField(null=True, blank=True)

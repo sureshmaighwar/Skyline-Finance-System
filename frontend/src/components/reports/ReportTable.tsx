@@ -88,6 +88,7 @@ export function ReportTable({
   };
 
   const periodLabel = formatPeriod(result.meta);
+  const addressLines = result.meta.company_address_lines ?? [];
   const showPager = totalPages != null && totalPages > 1 && onPageChange && page != null;
 
   return (
@@ -101,9 +102,17 @@ export function ReportTable({
         <div className="min-w-max">
           <div className="border-b px-6 py-4 text-center">
             <div className="text-sm font-semibold text-slate-800">{result.meta.company_name}</div>
+            {addressLines.map((line) => (
+              <div key={line} className="text-xs text-slate-600">
+                {line}
+              </div>
+            ))}
             <div className="text-lg font-normal text-slate-900">{result.meta.title}</div>
             {periodLabel ? <div className="text-xs text-slate-500">{periodLabel}</div> : null}
             {result.meta.account ? <div className="text-xs text-slate-500">Account: {result.meta.account}</div> : null}
+            {result.meta.footer_timestamp ? (
+              <div className="mt-1 text-[11px] text-slate-400">{result.meta.footer_timestamp}</div>
+            ) : null}
           </div>
           <table className="min-w-full text-sm">
             <thead className="report-sticky-header border-b bg-slate-50 text-left text-xs uppercase text-slate-500">

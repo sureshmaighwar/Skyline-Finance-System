@@ -106,6 +106,7 @@ class ImportPreviewView(SearchReadMixin, APIView):
                     "suggested_entity": entity,
                     "is_general_ledger": preview.get("is_general_ledger", False),
                     "records_only_mode": preview.get("records_only_mode", False),
+                    "register_import_mode": preview.get("register_import_mode", False),
                     "balance_reconciliation": preview.get("balance_reconciliation") or [],
                     "supplier_import_health": preview.get("supplier_import_health"),
                 },
@@ -175,7 +176,12 @@ class ImportTemplateView(SearchReadMixin, APIView):
     def get(self, request: Request, entity: str) -> HttpResponse:
         try:
             handler = get_handler(entity)
-            csv_text = handler["template_csv"]()
+            if entity == "account_history" and request.query_params.get("bank_account_id"):
+                from core.import_services import account_history
+
+                csv_text = account_history.register_template_csv()
+            else:
+                csv_text = handler["template_csv"]()
         except ValueError as exc:
             return HttpResponse(str(exc), status=404, content_type="text/plain")
         response = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")

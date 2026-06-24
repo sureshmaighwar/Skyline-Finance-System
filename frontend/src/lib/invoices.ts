@@ -184,7 +184,12 @@ export async function exportInvoicesCsv(params: Record<string, string | undefine
 }
 
 export async function downloadInvoicePdf(id: number, invoiceNo: string) {
-  const res = await api.get(`/api/invoices/${id}/pdf/`, { responseType: "blob" });
+  // Neutral POST path avoids ad-blocker ERR_BLOCKED_BY_CLIENT and the bulk export 429.
+  const res = await api.post(
+    "/api/print/document/",
+    { type: "invoice", id },
+    { responseType: "blob" },
+  );
   downloadBlob(res.data as Blob, `invoice-${invoiceNo || id}.pdf`);
 }
 

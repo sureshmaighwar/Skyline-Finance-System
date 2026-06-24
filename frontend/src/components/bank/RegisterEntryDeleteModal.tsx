@@ -1,6 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 
-import { formatBankMoney, type RegisterEntryRow } from "../../lib/bankAccounts";
+import { formatRegisterAmountDisplay, type RegisterEntryRow } from "../../lib/bankAccounts";
 import { Button, Modal } from "../ui";
 
 type RegisterEntryDeleteModalProps = {
@@ -22,10 +22,9 @@ const SOURCE_LABELS: Record<string, string> = {
   invoice_payment: "Invoice payment",
 };
 
-function rowAmount(row: RegisterEntryRow, currencyCode: string): string {
-  if (row.debit) return formatBankMoney(row.debit, currencyCode);
-  if (row.credit) return formatBankMoney(row.credit, currencyCode);
-  return formatBankMoney(row.amount, currencyCode);
+function rowAmount(row: RegisterEntryRow, currencyCode: string): { primary: string; secondary?: string } {
+  const ledger = row.debit || row.credit || row.amount;
+  return formatRegisterAmountDisplay(row, currencyCode, ledger);
 }
 
 export function RegisterEntryDeleteModal({
@@ -75,7 +74,9 @@ export function RegisterEntryDeleteModal({
       </div>
 
       <ul className="mb-6 max-h-52 space-y-2 overflow-y-auto text-sm">
-        {rows.slice(0, 5).map((row) => (
+        {rows.slice(0, 5).map((row) => {
+          const amount = rowAmount(row, currencyCode);
+          return (
           <li
             key={String(row.id)}
             className="rounded-lg border border-slate-200 bg-gradient-to-r from-slate-50 to-sky-50/40 px-3 py-2.5"
@@ -97,7 +98,12 @@ export function RegisterEntryDeleteModal({
               </span>
               <span>
                 <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Amount</span>
-                <span className="ml-1.5 font-semibold tabular-nums text-slate-900">{rowAmount(row, currencyCode)}</span>
+                <span className="ml-1.5 font-semibold tabular-nums text-slate-900">
+                  {amount.primary}
+                  {amount.secondary ? (
+                    <span className="ml-1 text-xs font-normal text-slate-500">{amount.secondary}</span>
+                  ) : null}
+                </span>
               </span>
             </div>
             {row.memo ? (
@@ -106,7 +112,8 @@ export function RegisterEntryDeleteModal({
               </p>
             ) : null}
           </li>
-        ))}
+          );
+        })}
         {rows.length > 5 ? <li className="px-1 text-slate-500">…and {rows.length - 5} more</li> : null}
       </ul>
 
