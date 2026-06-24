@@ -49,6 +49,8 @@ export type JournalEntryDetail = {
   exchange_rate: string;
   memo: string;
   is_posted: boolean;
+  is_voided?: boolean;
+  voided_at?: string | null;
   lines: JournalEntryLine[];
 };
 
