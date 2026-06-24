@@ -53,27 +53,27 @@ class IsTrueForeignAccountTests(SimpleTestCase):
 
 
 class LedgerAmountForBalanceTests(SimpleTestCase):
-    def test_foreign_account_uses_foreign_amount(self) -> None:
+    def test_foreign_account_uses_amount_column(self) -> None:
         account = SimpleNamespace(currency_id=1, currency=SimpleNamespace(code="USD"))
         entry = SimpleNamespace(
-            amount=Decimal("500.00"),
+            amount=Decimal("585.00"),
             foreign_amount=Decimal("10.00"),
             exchange_rate=Decimal("50"),
         )
-        self.assertEqual(_ledger_amount_for_balance(entry, account), Decimal("10.00"))  # type: ignore[arg-type]
+        self.assertEqual(_ledger_amount_for_balance(entry, account), Decimal("585.00"))  # type: ignore[arg-type]
 
-    def test_foreign_account_derives_from_rate_when_foreign_missing(self) -> None:
+    def test_foreign_account_uses_amount_when_foreign_missing(self) -> None:
         account = SimpleNamespace(currency_id=1, currency=SimpleNamespace(code="SAR"))
         entry = SimpleNamespace(
             amount=Decimal("183.78"),
             foreign_amount=None,
             exchange_rate=Decimal("50"),
         )
-        self.assertEqual(_ledger_amount_for_balance(entry, account), Decimal("3.68"))  # type: ignore[arg-type]
+        self.assertEqual(_ledger_amount_for_balance(entry, account), Decimal("183.78"))  # type: ignore[arg-type]
 
-    def test_foreign_account_zero_without_rate_or_foreign(self) -> None:
+    def test_foreign_account_zero_amount(self) -> None:
         account = SimpleNamespace(currency_id=1, currency=SimpleNamespace(code="SAR"))
-        entry = SimpleNamespace(amount=Decimal("183.78"), foreign_amount=None, exchange_rate=None)
+        entry = SimpleNamespace(amount=Decimal("0"), foreign_amount=None, exchange_rate=None)
         self.assertEqual(_ledger_amount_for_balance(entry, account), Decimal("0.00"))  # type: ignore[arg-type]
 
     def test_egp_account_uses_amount(self) -> None:
@@ -296,7 +296,7 @@ class ForeignRollupNearZeroTests(TestCase):
             affects_balance=True,
         )
         deltas = _bulk_manual_balance_deltas([account.id])
-        self.assertEqual(deltas[account.id], Decimal("505.50"))
+        self.assertEqual(deltas[account.id], Decimal("0"))
 
 
 class PassBBackfillGateTests(SimpleTestCase):

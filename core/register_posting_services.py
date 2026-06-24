@@ -45,6 +45,8 @@ class RegisterSpec:
     home_egp: Decimal
     chart_account_id: int | None = None
     entry_name: str = ""
+    entry_currency_id: int | None = None
+    exchange_rate: Decimal | None = None
 
 
 def resolve_ap_account(currency_id: int) -> BankAccount:
@@ -170,6 +172,60 @@ def _append_fx_rounding(specs: list[RegisterSpec], base_memo: str) -> list[Regis
     return out
 
 
+def _register_fx_metadata(
+    *,
+    doc_code: str,
+    doc_rate: Decimal,
+    account: BankAccount,
+    currency_by_code: dict[str, int],
+) -> tuple[int | None, Decimal | None]:
+    """Snapshot entry currency + EGP-per-unit rate when document currency differs from account."""
+    acct_code = _account_currency_code(account)
+    doc_upper = (doc_code or HOME_CURRENCY_CODE).upper()
+    if doc_upper == acct_code.upper():
+        return None, None
+    currency_id = currency_by_code.get(doc_upper)
+    if currency_id is None:
+        return None, None
+    return currency_id, doc_rate
+
+
+def _currency_id_by_code() -> dict[str, int]:
+    return {row.code.upper(): row.id for row in Currency.objects.filter(is_active=True)}
+
+
+def _register_spec(
+    *,
+    bank_account: BankAccount,
+    side: str,
+    amount: Decimal,
+    memo: str,
+    home_egp: Decimal,
+    doc_code: str,
+    doc_rate: Decimal,
+    currency_by_code: dict[str, int],
+    chart_account_id: int | None = None,
+    entry_name: str = "",
+) -> RegisterSpec:
+    entry_cur, ex_rate = _register_fx_metadata(
+        doc_code=doc_code,
+        doc_rate=doc_rate,
+        account=bank_account,
+        currency_by_code=currency_by_code,
+    )
+    return RegisterSpec(
+        bank_account=bank_account,
+        side=side,
+        amount=amount,
+        memo=memo,
+        home_egp=home_egp,
+        chart_account_id=chart_account_id,
+        entry_name=entry_name,
+        entry_currency_id=entry_cur,
+        exchange_rate=ex_rate,
+    )
+
+
 def _account_currency_code(account: BankAccount) -> str:
     return account.currency.code if account.currency_id else HOME_CURRENCY_CODE
 
@@ -214,6 +270,7 @@ def build_expense_register_specs(expense: Expense) -> list[RegisterSpec]:
     table = _currency_rates_by_code()
     doc_code = expense.currency.code if expense.currency_id else HOME_CURRENCY_CODE
     doc_rate = document_rate_to_egp(doc_code, None, rates_by_code=table)
+    currency_by_code = _currency_id_by_code()
     base_memo = expense.memo or f"Expense #{expense.ref_no}"
     entry_name = f"Expense #{expense.ref_no}"
     specs: list[RegisterSpec] = []
@@ -227,12 +284,15 @@ def build_expense_register_specs(expense: Expense) -> list[RegisterSpec]:
         home = amount_to_egp(line_total, doc_code, doc_rate)
         line_memo = (line.description or base_memo)[:500]
         specs.append(
-            RegisterSpec(
+            _register_spec(
                 bank_account=account,
                 side=SIDE_DEBIT,
                 amount=reg_amount,
                 memo=f"{line_memo}{_fx_memo_note(doc_code, acct_code, line_total, doc_rate)}",
                 home_egp=home,
+                doc_code=doc_code,
+                doc_rate=doc_rate,
+                currency_by_code=currency_by_code,
                 entry_name=entry_name,
             )
         )
@@ -242,12 +302,15 @@ def build_expense_register_specs(expense: Expense) -> list[RegisterSpec]:
     pay_amount = convert_amount(expense.total, doc_code, pay_code, doc_rate, rates_by_code=table)
     home_pay = amount_to_egp(expense.total, doc_code, doc_rate)
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=pay_account,
             side=SIDE_CREDIT,
             amount=pay_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, pay_code, expense.total, doc_rate)}",
             home_egp=home_pay,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             chart_account_id=primary_chart_id,
             entry_name=entry_name,
         )
@@ -273,6 +336,7 @@ def build_bill_register_specs(bill: Bill) -> list[RegisterSpec]:
     doc_code = bill.currency.code if bill.currency_id else HOME_CURRENCY_CODE
     exchange_rate = Decimal(str(bill.exchange_rate)) if bill.exchange_rate else None
     doc_rate = document_rate_to_egp(doc_code, exchange_rate, rates_by_code=table)
+    currency_by_code = _currency_id_by_code()
     base_memo = bill.memo or f"Bill #{bill.bill_no or bill.id}"
     entry_name = f"Bill #{bill.bill_no or bill.id}"
     specs: list[RegisterSpec] = []
@@ -290,12 +354,15 @@ def build_bill_register_specs(bill: Bill) -> list[RegisterSpec]:
         home = amount_to_egp(line_total, doc_code, doc_rate)
         line_memo = (line.description or base_memo)[:500]
         specs.append(
-            RegisterSpec(
+            _register_spec(
                 bank_account=account,
                 side=SIDE_DEBIT,
                 amount=reg_amount,
                 memo=f"{line_memo}{_fx_memo_note(doc_code, acct_code, line_total, doc_rate)}",
                 home_egp=home,
+                doc_code=doc_code,
+                doc_rate=doc_rate,
+                currency_by_code=currency_by_code,
                 entry_name=entry_name,
             )
         )
@@ -312,12 +379,15 @@ def build_bill_register_specs(bill: Bill) -> list[RegisterSpec]:
         home = amount_to_egp(line_total, doc_code, doc_rate)
         line_memo = (line.description or base_memo)[:500]
         specs.append(
-            RegisterSpec(
+            _register_spec(
                 bank_account=account,
                 side=SIDE_DEBIT,
                 amount=reg_amount,
                 memo=f"{line_memo}{_fx_memo_note(doc_code, acct_code, line_total, doc_rate)}",
                 home_egp=home,
+                doc_code=doc_code,
+                doc_rate=doc_rate,
+                currency_by_code=currency_by_code,
                 entry_name=entry_name,
             )
         )
@@ -334,12 +404,15 @@ def build_bill_register_specs(bill: Bill) -> list[RegisterSpec]:
     if first_cat:
         primary_chart_id = first_cat.chart_account_id
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=ap_account,
             side=SIDE_CREDIT,
             amount=ap_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, ap_code, bill.total, doc_rate)}",
             home_egp=home_ap,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             chart_account_id=primary_chart_id,
             entry_name=entry_name,
         )
@@ -361,6 +434,7 @@ def build_bill_payment_register_specs(payment: BillPayment) -> list[RegisterSpec
     doc_code = payment.currency.code if payment.currency_id else HOME_CURRENCY_CODE
     exchange_rate = Decimal(str(payment.exchange_rate)) if payment.exchange_rate else None
     doc_rate = document_rate_to_egp(doc_code, exchange_rate, rates_by_code=table)
+    currency_by_code = _currency_id_by_code()
     base_memo = payment.memo or "Bill payment"
     entry_name = "Bill payment"
     specs: list[RegisterSpec] = []
@@ -370,12 +444,15 @@ def build_bill_payment_register_specs(payment: BillPayment) -> list[RegisterSpec
     ap_amount = convert_amount(payment.total_amount, doc_code, ap_code, doc_rate, rates_by_code=table)
     home_ap = amount_to_egp(payment.total_amount, doc_code, doc_rate)
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=ap_account,
             side=SIDE_DEBIT,
             amount=ap_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, ap_code, payment.total_amount, doc_rate)}",
             home_egp=home_ap,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             entry_name=entry_name,
         )
     )
@@ -385,12 +462,15 @@ def build_bill_payment_register_specs(payment: BillPayment) -> list[RegisterSpec
     pay_amount = convert_amount(payment.total_amount, doc_code, pay_code, doc_rate, rates_by_code=table)
     home_pay = amount_to_egp(payment.total_amount, doc_code, doc_rate)
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=pay_account,
             side=SIDE_CREDIT,
             amount=pay_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, pay_code, payment.total_amount, doc_rate)}",
             home_egp=home_pay,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             entry_name=entry_name,
         )
     )
@@ -407,6 +487,7 @@ def build_invoice_register_specs(invoice: Invoice) -> list[RegisterSpec]:
     doc_code = invoice.currency.code if invoice.currency_id else HOME_CURRENCY_CODE
     exchange_rate = Decimal(str(invoice.exchange_rate)) if invoice.exchange_rate else None
     doc_rate = document_rate_to_egp(doc_code, exchange_rate, rates_by_code=table)
+    currency_by_code = _currency_id_by_code()
     base_memo = invoice.memo or f"Invoice #{invoice.invoice_no or invoice.id}"
     entry_name = f"Invoice #{invoice.invoice_no or invoice.id}"
     specs: list[RegisterSpec] = []
@@ -416,12 +497,15 @@ def build_invoice_register_specs(invoice: Invoice) -> list[RegisterSpec]:
     ar_amount = convert_amount(invoice.total, doc_code, ar_code, doc_rate, rates_by_code=table)
     home_ar = amount_to_egp(invoice.total, doc_code, doc_rate)
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=ar_account,
             side=SIDE_DEBIT,
             amount=ar_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, ar_code, invoice.total, doc_rate)}",
             home_egp=home_ar,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             entry_name=entry_name,
         )
     )
@@ -431,12 +515,15 @@ def build_invoice_register_specs(invoice: Invoice) -> list[RegisterSpec]:
     income_amount = convert_amount(invoice.total, doc_code, income_code, doc_rate, rates_by_code=table)
     home_income = amount_to_egp(invoice.total, doc_code, doc_rate)
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=income_account,
             side=SIDE_CREDIT,
             amount=income_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, income_code, invoice.total, doc_rate)}",
             home_egp=home_income,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             entry_name=entry_name,
         )
     )
@@ -457,6 +544,7 @@ def build_invoice_payment_register_specs(payment: InvoicePayment) -> list[Regist
     doc_code = payment.currency.code if payment.currency_id else HOME_CURRENCY_CODE
     exchange_rate = Decimal(str(payment.exchange_rate)) if payment.exchange_rate else None
     doc_rate = document_rate_to_egp(doc_code, exchange_rate, rates_by_code=table)
+    currency_by_code = _currency_id_by_code()
     base_memo = payment.memo or "Invoice payment"
     entry_name = "Receive Payment"
     specs: list[RegisterSpec] = []
@@ -466,12 +554,15 @@ def build_invoice_payment_register_specs(payment: InvoicePayment) -> list[Regist
     dep_amount = convert_amount(payment.amount_received, doc_code, dep_code, doc_rate, rates_by_code=table)
     home_dep = amount_to_egp(payment.amount_received, doc_code, doc_rate)
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=deposit,
             side=SIDE_DEBIT,
             amount=dep_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, dep_code, payment.amount_received, doc_rate)}",
             home_egp=home_dep,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             entry_name=entry_name,
         )
     )
@@ -482,12 +573,15 @@ def build_invoice_payment_register_specs(payment: InvoicePayment) -> list[Regist
     ar_amount = convert_amount(ar_credit, doc_code, ar_code, doc_rate, rates_by_code=table)
     home_ar = amount_to_egp(ar_credit, doc_code, doc_rate)
     specs.append(
-        RegisterSpec(
+        _register_spec(
             bank_account=ar_account,
             side=SIDE_CREDIT,
             amount=ar_amount,
             memo=f"{base_memo}{_fx_memo_note(doc_code, ar_code, ar_credit, doc_rate)}",
             home_egp=home_ar,
+            doc_code=doc_code,
+            doc_rate=doc_rate,
+            currency_by_code=currency_by_code,
             entry_name=entry_name,
         )
     )
@@ -495,17 +589,55 @@ def build_invoice_payment_register_specs(payment: InvoicePayment) -> list[Regist
     unapplied = _quantize(payment.amount_received - ar_credit)
     if unapplied > 0:
         specs.append(
-            RegisterSpec(
+            _register_spec(
                 bank_account=ar_account,
                 side=SIDE_CREDIT,
                 amount=convert_amount(unapplied, doc_code, ar_code, doc_rate, rates_by_code=table),
                 memo=f"{base_memo} [Unapplied customer credit]",
                 home_egp=amount_to_egp(unapplied, doc_code, doc_rate),
+                doc_code=doc_code,
+                doc_rate=doc_rate,
+                currency_by_code=currency_by_code,
                 entry_name=entry_name,
             )
         )
 
     return _append_fx_rounding(specs, base_memo)
+
+
+def transfer_register_fx_fields(
+    *,
+    leg_account: BankAccount,
+    counter_account: BankAccount,
+    transfer_currency_code: str,
+    exchange_rate: Decimal | None,
+    currency_by_code: dict[str, int],
+) -> tuple[int | None, Decimal | None]:
+    """FX metadata for transfer register legs (display only)."""
+    leg_code = _account_currency_code(leg_account).upper()
+    counter_code = _account_currency_code(counter_account).upper()
+    transfer_code = (transfer_currency_code or HOME_CURRENCY_CODE).upper()
+    if leg_code == counter_code:
+        return None, None
+    if leg_code == HOME_CURRENCY_CODE and counter_code != HOME_CURRENCY_CODE:
+        counter_id = currency_by_code.get(counter_code)
+        if not counter_id:
+            return None, None
+        rate = document_rate_to_egp(
+            counter_code,
+            exchange_rate if transfer_code == counter_code else None,
+        )
+        return counter_id, rate
+    if leg_code != HOME_CURRENCY_CODE:
+        leg_id = currency_by_code.get(leg_code)
+        if not leg_id:
+            return None, None
+        rate = document_rate_to_egp(
+            leg_code,
+            exchange_rate if transfer_code == leg_code else None,
+        )
+        return leg_id, rate
+    return None, None
 
 
 def replace_source_register_entries(
@@ -537,6 +669,8 @@ def replace_source_register_entries(
                 chart_account_id=spec.chart_account_id,
                 side=side,
                 amount=_quantize(spec.amount),
+                entry_currency_id=spec.entry_currency_id,
+                exchange_rate=spec.exchange_rate,
                 source_type=source_type,
                 source_id=source_id,
                 ref_number=(ref_number or "")[:50],

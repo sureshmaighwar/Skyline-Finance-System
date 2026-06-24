@@ -480,6 +480,55 @@ class RegisterExportTests(TestCase):
         self.assertTrue(pdf_bytes.startswith(b"%PDF"))
         self.assertGreater(len(pdf_bytes), 500)
 
+    def test_register_export_extension_urls(self) -> None:
+        from unittest.mock import Mock
+
+        from rest_framework.test import APIRequestFactory, force_authenticate
+
+        from core.bank_views import (
+            BankAccountRegisterExportCsvView,
+            BankAccountRegisterExportPdfView,
+            BankAccountRegisterExportXlsxView,
+        )
+
+        factory = APIRequestFactory()
+        user = Mock(is_authenticated=True, effective_role="accounting_team")
+
+        for view_cls, content_type in (
+            (BankAccountRegisterExportCsvView, "text/csv"),
+            (BankAccountRegisterExportXlsxView, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            (BankAccountRegisterExportPdfView, "application/pdf"),
+        ):
+            request = factory.get(f"/api/bank-accounts/{self.account.id}/register/export")
+            force_authenticate(request, user=user)
+            response = view_cls.as_view()(request, account_id=self.account.id)
+            self.assertEqual(response.status_code, 200, view_cls.__name__)
+            self.assertIn(content_type, response["Content-Type"])
+
+
+class ReceptionistRegisterSerializationTests(TestCase):
+    def setUp(self) -> None:
+        from core.models import Currency
+
+        self.currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+
+    def test_11107_forces_receptionist_register_when_db_flag_off(self) -> None:
+        from core.bank_services import serialize_bank_account_list
+
+        account = BankAccount.objects.create(
+            code="11107",
+            name="Units Rental Revenue",
+            account_type="cash_and_equivalents",
+            currency=self.currency,
+            starting_balance=Decimal("0"),
+            receptionist_register=False,
+        )
+        payload = serialize_bank_account_list(account)
+        self.assertTrue(payload["receptionist_register"])
+
 
 class BankRegisterEntrySerializerTests(SimpleTestCase):
     def test_unit_label_null_coerced_to_empty(self) -> None:
@@ -620,3 +669,247 @@ class RegisterFxTests(TestCase):
         self.assertEqual(row.side, SIDE_CREDIT)
         self.assertEqual(row.source_type, BankRegisterEntry.SOURCE_EXPENSE)
         self.assertEqual(row.amount, Decimal("197.68"))
+
+
+class ForeignAccountCumulativeBalanceTests(TestCase):
+    databases = {"default"}
+
+    def setUp(self) -> None:
+        from core.models import BankTransactionType, Currency
+
+        self.egp, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": Decimal("1"), "is_fixed": True},
+        )
+        self.usd, _ = Currency.objects.get_or_create(
+            code="USD",
+            defaults={"name": "US Dollar", "conversion_rate_to_egp": Decimal("52"), "is_fixed": False},
+        )
+        stamp = date.today().strftime("%H%M%S%f")
+        self.egp_account = BankAccount.objects.create(
+            code=f"EGP{stamp}",
+            name="EGP Cash",
+            account_type="cash_and_equivalents",
+            currency=self.egp,
+            starting_balance=Decimal("100000"),
+        )
+        self.usd_account = BankAccount.objects.create(
+            code=f"USD{stamp}",
+            name="USD Cash",
+            account_type="cash_and_equivalents",
+            currency=self.usd,
+            starting_balance=Decimal("0.11"),
+            reference_balance=Decimal("0.11"),
+        )
+        self.tx_type, _ = BankTransactionType.objects.get_or_create(
+            name="Transfer Cum Test",
+            defaults={"kind": "transfer", "is_active": True},
+        )
+
+    def _register_balance(self, account: BankAccount) -> Decimal:
+        from core.bank_services import build_account_register
+
+        payload = build_account_register(account, filters={}, page=1, limit=500_000, paginate=False)
+        ending = payload.get("ending_balance")
+        if ending is not None:
+            return Decimal(str(ending))
+        rows = payload.get("results") or []
+        if not rows:
+            from core.bank_services import _quickbooks_reference_balance
+
+            return _quickbooks_reference_balance(account)
+        return Decimal(str(rows[0].get("balance") or "0"))
+
+    def test_gl_import_row_does_not_affect_foreign_balance(self) -> None:
+        from core.bank_services import compute_account_balance
+        from core.models import BankRegisterEntry, BankTransactionType, ImportRun
+
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="GL Freeze Test", defaults={"kind": "other"})
+        run = ImportRun.objects.create(
+            source_file_hash=f"fxtest{self.usd_account.code}",
+            source_file_name="test.xlsx",
+        )
+        BankRegisterEntry.objects.create(
+            bank_account=self.usd_account,
+            entry_date=date(2025, 1, 1),
+            transaction_type=tx_type,
+            side=SIDE_CREDIT,
+            amount=Decimal("32240.00"),
+            foreign_amount=Decimal("620.00"),
+            import_run_id=run.id,
+            affects_balance=True,
+            source_type=BankRegisterEntry.SOURCE_MANUAL,
+        )
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
+
+    def test_legacy_manual_mismatch_does_not_affect_foreign_balance(self) -> None:
+        from core.bank_services import compute_account_balance
+        from core.models import BankRegisterEntry, BankTransactionType
+
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="Legacy Mismatch Test", defaults={"kind": "other"})
+        BankRegisterEntry.objects.create(
+            bank_account=self.usd_account,
+            entry_date=date(2025, 2, 1),
+            transaction_type=tx_type,
+            side=SIDE_CREDIT,
+            amount=Decimal("32240.00"),
+            foreign_amount=Decimal("620.00"),
+            affects_balance=True,
+            source_type=BankRegisterEntry.SOURCE_MANUAL,
+        )
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
+
+    def test_register_import_fingerprint_does_not_affect_foreign_balance(self) -> None:
+        from core.bank_services import compute_account_balance
+        from core.models import BankRegisterEntry, BankTransactionType
+
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="Reg FP Test", defaults={"kind": "other"})
+        BankRegisterEntry.objects.create(
+            bank_account=self.usd_account,
+            entry_date=date(2025, 3, 1),
+            transaction_type=tx_type,
+            side=SIDE_DEBIT,
+            amount=Decimal("50000.00"),
+            affects_balance=True,
+            raw_row_fingerprint="QB-REG-deadbeef",
+            source_type=BankRegisterEntry.SOURCE_MANUAL,
+        )
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
+
+    def test_gl_routed_expense_duplicate_does_not_affect_foreign_balance(self) -> None:
+        from core.bank_services import compute_account_balance
+        from core.models import BankRegisterEntry, BankTransactionType, Expense, ImportRun
+
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="GL Dup Expense Test", defaults={"kind": "other"})
+        run = ImportRun.objects.create(
+            source_file_hash=f"gldup{self.usd_account.code}",
+            source_file_name="test.xlsx",
+        )
+        BankRegisterEntry.objects.create(
+            bank_account=self.usd_account,
+            entry_date=date(2025, 9, 10),
+            transaction_type=tx_type,
+            side=SIDE_CREDIT,
+            amount=Decimal("26000.00"),
+            foreign_amount=Decimal("520.00"),
+            import_run_id=run.id,
+            affects_balance=True,
+            source_type=BankRegisterEntry.SOURCE_MANUAL,
+        )
+        expense = Expense.objects.create(
+            ref_no=990001,
+            payment_account=self.usd_account,
+            payment_date=date(2025, 9, 10),
+            currency=self.usd,
+            total=Decimal("520.00"),
+            total_egp=Decimal("26000.00"),
+        )
+        BankRegisterEntry.objects.create(
+            bank_account=self.usd_account,
+            entry_date=date(2025, 9, 10),
+            transaction_type=tx_type,
+            side=SIDE_CREDIT,
+            amount=Decimal("520.00"),
+            affects_balance=True,
+            source_type=BankRegisterEntry.SOURCE_EXPENSE,
+            source_id=expense.id,
+        )
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
+
+    def test_live_transfers_net_to_quickbooks_plus_delta(self) -> None:
+        from core.accounting_docs_services import create_transfer
+        from core.bank_services import compute_account_balance
+
+        create_transfer(
+            {
+                "from_account_id": self.egp_account.id,
+                "to_account_id": self.usd_account.id,
+                "amount": "585",
+                "currency_id": self.usd.id,
+                "exchange_rate": "52",
+                "transfer_date": date(2026, 6, 20),
+            },
+            user=None,
+        )
+        create_transfer(
+            {
+                "from_account_id": self.usd_account.id,
+                "to_account_id": self.egp_account.id,
+                "amount": "100",
+                "currency_id": self.usd.id,
+                "exchange_rate": "52",
+                "transfer_date": date(2026, 6, 21),
+            },
+            user=None,
+        )
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("485.11"))
+
+    def test_transfer_register_row_shows_exchange_rate(self) -> None:
+        from core.accounting_docs_services import create_transfer
+        from core.models import BankRegisterEntry
+
+        create_transfer(
+            {
+                "from_account_id": self.egp_account.id,
+                "to_account_id": self.usd_account.id,
+                "amount": "585",
+                "currency_id": self.usd.id,
+                "exchange_rate": "52",
+                "transfer_date": date(2026, 6, 20),
+            },
+            user=None,
+        )
+        entry = BankRegisterEntry.objects.filter(
+            bank_account=self.usd_account,
+            source_type=BankRegisterEntry.SOURCE_TRANSFER,
+        ).latest("id")
+        payload = serialize_register_entry(entry)
+        self.assertEqual(payload["rate"], "1 USD = 52.00 EGP")
+        self.assertEqual(payload["exchange_rate"], "52.00")
+
+    def test_egp_to_usd_transfer_accumulates_usd_balance(self) -> None:
+        from core.accounting_docs_services import create_transfer
+
+        create_transfer(
+            {
+                "from_account_id": self.egp_account.id,
+                "to_account_id": self.usd_account.id,
+                "amount": "585",
+                "currency_id": self.usd.id,
+                "exchange_rate": "52",
+                "transfer_date": date(2026, 6, 20),
+                "memo": "EGP to USD transfer",
+            },
+            user=None,
+        )
+        balance = self._register_balance(self.usd_account)
+        self.assertEqual(balance, Decimal("585.11"))
+
+    def test_second_usd_entry_increases_cumulative_balance(self) -> None:
+        from core.accounting_docs_services import create_transfer
+
+        create_transfer(
+            {
+                "from_account_id": self.egp_account.id,
+                "to_account_id": self.usd_account.id,
+                "amount": "585",
+                "currency_id": self.usd.id,
+                "exchange_rate": "52",
+                "transfer_date": date(2026, 6, 20),
+            },
+            user=None,
+        )
+        create_register_entry(
+            self.usd_account,
+            {
+                "entry_date": date(2026, 6, 21),
+                "transaction_type_id": self.tx_type.id,
+                "side": SIDE_DEBIT,
+                "amount": "100",
+                "entry_currency_id": self.usd.id,
+                "chart_account_id": self.usd_account.id,
+            },
+            user=None,
+        )
+        balance = self._register_balance(self.usd_account)
+        self.assertEqual(balance, Decimal("685.11"))

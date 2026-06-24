@@ -265,10 +265,20 @@ def build_register_enrichment_map(entries: list[BankRegisterEntry]) -> dict[int,
 
     transfer_ids = [sid for (st, sid) in by_source if st == BankRegisterEntry.SOURCE_TRANSFER]
     if transfer_ids:
+        from decimal import Decimal
+
+        from core.fx_services import format_register_cross_rate_display, format_fx_rate_display
+        from core.register_posting_services import _currency_id_by_code, transfer_register_fx_fields
+
+        currency_by_code = _currency_id_by_code()
         transfers = {
             row.id: row
             for row in BankTransfer.objects.filter(pk__in=transfer_ids).select_related(
-                "from_account", "to_account"
+                "from_account",
+                "from_account__currency",
+                "to_account",
+                "to_account__currency",
+                "currency",
             )
         }
         for transfer_id, transfer in transfers.items():
@@ -284,6 +294,34 @@ def build_register_enrichment_map(entries: list[BankRegisterEntry]) -> dict[int,
                     fields["transfer_account_label"] = f"{counterparty.code} {counterparty.name}"
                 fields["linked_doc_label"] = f"Transfer #{transfer.id}"
                 fields["linked_doc_path"] = f"/dashboard/accounting-team/transfers/{transfer.id}"
+                account = entry.bank_account
+                account_code = account.currency.code if account.currency_id else "EGP"
+                ex_rate = Decimal(str(transfer.exchange_rate)) if transfer.exchange_rate else None
+                transfer_code = transfer.currency.code if transfer.currency_id else account_code
+                fx_cur, fx_rate = transfer_register_fx_fields(
+                    leg_account=account,
+                    counter_account=counterparty,
+                    transfer_currency_code=transfer_code,
+                    exchange_rate=ex_rate,
+                    currency_by_code=currency_by_code,
+                )
+                entry_code = account_code
+                if fx_cur:
+                    from core.models import Currency
+
+                    cur = Currency.objects.filter(pk=fx_cur).only("code").first()
+                    if cur:
+                        entry_code = cur.code
+                if fx_rate and fx_rate > 0:
+                    cross = format_register_cross_rate_display(
+                        entry_code=entry_code,
+                        account_code=account_code,
+                        exchange_rate=fx_rate,
+                    )
+                    if cross:
+                        fields["rate"] = cross
+                    elif entry_code == account_code:
+                        fields["rate"] = f"1 {account_code} = {format_fx_rate_display(fx_rate)} EGP"
                 merged = enrichment.get(entry.id, {})
                 if fields["transfer_account_label"]:
                     merged["transfer_account_label"] = fields["transfer_account_label"]
@@ -325,7 +363,7 @@ def build_register_enrichment_map(entries: list[BankRegisterEntry]) -> dict[int,
             row.id: row
             for row in InvoicePayment.objects.filter(pk__in=invoice_payment_ids)
             .select_related("customer_room")
-            .prefetch_related("lines__invoice__lines__product_service", "lines__invoice__lines__project")
+            .prefetch_related("lines__invoice__lines__product_service")
         }
         for payment_id, payment in invoice_payments.items():
             fields = _empty_display_fields()

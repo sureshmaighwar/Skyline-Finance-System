@@ -45,6 +45,12 @@ TWO = Decimal("0.01")
 HOME_CURRENCY = "EGP"
 _RECEPTIONIST_TOTAL_CACHE: dict[str, tuple[float, Decimal]] = {}
 _RECEPTIONIST_CACHE_TTL_SEC = 60.0
+_RECEPTIONIST_REGISTER_CODES = frozenset({"11107"})
+
+
+def _effective_receptionist_register(row: BankAccount) -> bool:
+    """Return receptionist-register flag, including hard-coded legacy account codes."""
+    return bool(row.receptionist_register or row.code in _RECEPTIONIST_REGISTER_CODES)
 
 
 def _user_label(user) -> str:
@@ -112,7 +118,7 @@ def serialize_bank_account(
         "starting_balance": str(starting),
         "reference_balance": str(qb_ref),
         "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
-        "receptionist_register": row.receptionist_register,
+        "receptionist_register": _effective_receptionist_register(row),
         "is_active": row.is_active,
         "quickbooks_balance": qb_balance_str,
         "bank_balance": register_balance_str,
@@ -178,6 +184,8 @@ def _register_entry_actions(row: BankRegisterEntry) -> dict[str, Any]:
     elif source_type == BankRegisterEntry.SOURCE_BILL_PAYMENT and source_id:
         source_edit_path = "/dashboard/accounting-team/pay-bills"
     elif source_type == BankRegisterEntry.SOURCE_INVOICE_PAYMENT and source_id:
+        can_delete = True
+        delete_action = "delete"
         source_edit_path = f"/dashboard/accounting-team/receive-payment/{source_id}"
 
     return {
@@ -197,7 +205,7 @@ def _format_register_rate_display(
     product_rate: str,
     foreign_amount: Decimal | None,
 ) -> str:
-    """Prefer per-entry FX cross-rate at 2dp; fall back to QB product line rate."""
+    """Prefer per-entry FX cross-rate at 2dp; hide meaningless same-currency 1:1 labels."""
     del foreign_amount
     entry_code = (entry_currency_code or account_currency_code or "EGP").upper()
     account_code = (account_currency_code or "EGP").upper()
@@ -211,6 +219,17 @@ def _format_register_rate_display(
         )
         if cross:
             return cross
+    if exchange_rate is not None and Decimal(str(exchange_rate)) > 0:
+        rate_display = format_fx_rate_display(exchange_rate)
+        if account_code != HOME_CURRENCY and account_code == entry_code:
+            return f"1 {account_code} = {rate_display} {HOME_CURRENCY}"
+        if account_code == HOME_CURRENCY and entry_code == HOME_CURRENCY:
+            if Decimal(str(exchange_rate)) == Decimal("1"):
+                return ""
+    if product_rate and "1 EGP = 1.00 EGP" in product_rate.replace(" ", ""):
+        return ""
+    if product_rate and entry_code == account_code and " = 1.00 " in product_rate:
+        return ""
     return product_rate
 
 
@@ -329,18 +348,100 @@ def _is_true_foreign_account(account: BankAccount) -> bool:
     return (account.currency.code or "").upper() != HOME_CURRENCY
 
 
+def _legacy_foreign_amount_mismatch(entry: BankRegisterEntry) -> bool:
+    """Legacy rows that stored EGP equivalent in ``amount`` while ``foreign_amount`` holds native units."""
+    foreign = entry.foreign_amount
+    if foreign is None:
+        return False
+    native = abs(Decimal(str(foreign))).quantize(TWO)
+    if native == Decimal("0"):
+        return False
+    amount = abs(Decimal(str(entry.amount or "0"))).quantize(TWO)
+    return amount != native
+
+
+GlImportRegisterKey = tuple[date, str, Decimal]
+
+
+def _gl_import_register_keys_for_accounts(account_ids: list[int]) -> dict[int, set[GlImportRegisterKey]]:
+    """Movement keys from GL-import register rows (date, side, native magnitude)."""
+    if not account_ids:
+        return {}
+    keys: dict[int, set[GlImportRegisterKey]] = {account_id: set() for account_id in account_ids}
+    qs = BankRegisterEntry.objects.filter(
+        bank_account_id__in=account_ids,
+        import_run_id__isnull=False,
+    ).only("bank_account_id", "entry_date", "side", "amount", "foreign_amount")
+    for row in qs.iterator(chunk_size=2000):
+        magnitude = abs(Decimal(str(row.amount or "0"))).quantize(TWO)
+        if magnitude != Decimal("0"):
+            keys[row.bank_account_id].add((row.entry_date, row.side, magnitude))
+        foreign = row.foreign_amount
+        if foreign is not None:
+            native = abs(Decimal(str(foreign))).quantize(TWO)
+            if native != Decimal("0"):
+                keys[row.bank_account_id].add((row.entry_date, row.side, native))
+    return keys
+
+
+def _entry_duplicates_gl_import_register(
+    entry: BankRegisterEntry,
+    gl_import_keys: set[GlImportRegisterKey] | None,
+) -> bool:
+    """Document-sourced rows that mirror a GL-import line are historical (QB reference already includes them)."""
+    source_type = getattr(entry, "source_type", BankRegisterEntry.SOURCE_MANUAL) or BankRegisterEntry.SOURCE_MANUAL
+    if source_type == BankRegisterEntry.SOURCE_MANUAL:
+        return False
+    magnitude = abs(Decimal(str(entry.amount or "0"))).quantize(TWO)
+    if magnitude == Decimal("0"):
+        return False
+    key = (entry.entry_date, entry.side, magnitude)
+    if gl_import_keys is not None:
+        return key in gl_import_keys
+    return BankRegisterEntry.objects.filter(
+        bank_account_id=entry.bank_account_id,
+        entry_date=entry.entry_date,
+        side=entry.side,
+        import_run_id__isnull=False,
+    ).filter(Q(amount=magnitude) | Q(foreign_amount=magnitude)).exists()
+
+
+def _is_foreign_live_register_row(
+    entry: BankRegisterEntry,
+    *,
+    gl_import_keys: set[GlImportRegisterKey] | None = None,
+) -> bool:
+    """True when a register row is a post-import app transaction (not GL/register file history)."""
+    if entry.import_run_id is not None:
+        return False
+    fingerprint = (getattr(entry, "raw_row_fingerprint", None) or "").strip()
+    if fingerprint:
+        return False
+    if _legacy_foreign_amount_mismatch(entry):
+        return False
+    if _entry_duplicates_gl_import_register(entry, gl_import_keys):
+        return False
+    return True
+
+
+def _register_entry_affects_display_balance(
+    entry: BankRegisterEntry,
+    account: BankAccount | None,
+    *,
+    gl_import_keys: set[GlImportRegisterKey] | None = None,
+) -> bool:
+    """Whether a register row should move the displayed running / list balance."""
+    if not getattr(entry, "affects_balance", True):
+        return False
+    if account is None or not _is_true_foreign_account(account):
+        return True
+    return _is_foreign_live_register_row(entry, gl_import_keys=gl_import_keys)
+
+
 def _entry_balance_magnitude(entry: BankRegisterEntry, account: BankAccount | None) -> Decimal:
-    """Unsigned magnitude for balance rollup (foreign account currency or EGP)."""
-    if account and _is_true_foreign_account(account):
-        foreign = entry.foreign_amount
-        if foreign is not None and Decimal(str(foreign)) != Decimal("0"):
-            return abs(Decimal(str(foreign))).quantize(TWO)
-        amount = abs(Decimal(str(entry.amount or "0")))
-        rate = entry.exchange_rate
-        if rate is not None and Decimal(str(rate)) > 0:
-            return (amount / Decimal(str(rate))).quantize(TWO)
-        return Decimal("0")
-    return Decimal(str(entry.amount or "0")).quantize(TWO)
+    """Unsigned magnitude for balance rollup — always the native ``amount`` column."""
+    del account
+    return abs(Decimal(str(entry.amount or "0"))).quantize(TWO)
 
 
 def _ledger_signed_delta(entry: BankRegisterEntry, account: BankAccount | None) -> Decimal:
@@ -364,6 +465,7 @@ def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
         for row in BankAccount.objects.filter(id__in=account_ids).select_related("currency")
     }
     out: dict[int, Decimal] = {account_id: Decimal("0") for account_id in account_ids}
+    gl_keys_by_account = _gl_import_register_keys_for_accounts(account_ids)
     qs = (
         BankRegisterEntry.objects.filter(bank_account_id__in=account_ids, affects_balance=True)
         .select_related("bank_account", "bank_account__currency")
@@ -373,11 +475,17 @@ def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
             "amount",
             "foreign_amount",
             "exchange_rate",
+            "import_run_id",
+            "affects_balance",
+            "raw_row_fingerprint",
             "bank_account__currency_id",
         )
     )
     for entry in qs.iterator(chunk_size=1000):
         account = accounts.get(entry.bank_account_id) or entry.bank_account
+        gl_keys = gl_keys_by_account.get(entry.bank_account_id, set())
+        if not _register_entry_affects_display_balance(entry, account, gl_import_keys=gl_keys):
+            continue
         out[entry.bank_account_id] = (
             out[entry.bank_account_id] + _ledger_signed_delta(entry, account)
         ).quantize(TWO)
@@ -449,8 +557,14 @@ def _receptionist_debit_total(*, date_from: date | None = None, date_to: date | 
 
 
 def _display_bank_balance(row: BankAccount, register_delta: Decimal) -> Decimal:
-    """Book balance for list display: starting snapshot plus register delta when set."""
+    """Book balance for list display.
+
+    Foreign-currency COA: QuickBooks reference snapshot + live app-transaction delta only.
+    EGP / home currency: starting_balance + full register delta (unchanged).
+    """
     delta = register_delta.quantize(TWO)
+    if _is_true_foreign_account(row):
+        return (_quickbooks_reference_balance(row) + delta).quantize(TWO)
     starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
     if starting != Decimal("0"):
         return (starting + delta).quantize(TWO)
@@ -485,7 +599,7 @@ def serialize_bank_account_list(
         "starting_balance": str(starting),
         "reference_balance": str(qb_ref),
         "balance_as_of_date": row.balance_as_of_date.isoformat() if row.balance_as_of_date else None,
-        "receptionist_register": row.receptionist_register,
+        "receptionist_register": _effective_receptionist_register(row),
         "is_active": row.is_active,
         "quickbooks_balance": str(qb_ref),
         "bank_balance": str(bank_balance),
@@ -545,7 +659,11 @@ def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any
 
 
 def compute_register_balance_delta(account: BankAccount) -> Decimal:
-    """Live register activity only (debits minus credits); excludes QuickBooks opening snapshot."""
+    """Signed register delta for balance display.
+
+    Foreign accounts: live app rows only (matches QB column when delta is zero).
+    EGP accounts: all balance-affecting register rows.
+    """
     return _bulk_manual_balance_deltas([account.id]).get(account.id, Decimal("0")).quantize(TWO)
 
 
@@ -861,11 +979,14 @@ def _row_net(row: dict[str, Any]) -> Decimal:
 
 
 def _period_opening_balance(account: BankAccount, date_from: date | None) -> Decimal:
-    starting = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+    if _is_true_foreign_account(account):
+        opening = _quickbooks_reference_balance(account)
+    else:
+        opening = Decimal(str(account.starting_balance or "0")).quantize(TWO)
     if not date_from:
-        return starting
+        return opening
     prior = _manual_balance_delta_before(account, before_date=date_from, before_id=0)
-    return (starting + prior).quantize(TWO)
+    return (opening + prior).quantize(TWO)
 
 
 def _merged_period_opening(account: BankAccount, date_from: date | None) -> Decimal:
@@ -902,9 +1023,14 @@ def _chronological_light_key(item: dict[str, Any]) -> tuple[Any, ...]:
     return (item.get("entry_date") or "", item.get("recorded_at") or "", tie or 0)
 
 
-def _manual_entry_to_light(entry: BankRegisterEntry) -> dict[str, Any]:
+def _manual_entry_to_light(
+    entry: BankRegisterEntry,
+    *,
+    gl_import_keys: set[GlImportRegisterKey] | None = None,
+) -> dict[str, Any]:
     account = getattr(entry, "bank_account", None)
     magnitude = _entry_balance_magnitude(entry, account).quantize(TWO)
+    affects = _register_entry_affects_display_balance(entry, account, gl_import_keys=gl_import_keys)
     return {
         "kind": "manual",
         "entry_id": entry.id,
@@ -912,7 +1038,7 @@ def _manual_entry_to_light(entry: BankRegisterEntry) -> dict[str, Any]:
         "recorded_at": entry.created_at.isoformat() if entry.created_at else "",
         "debit": str(magnitude) if entry.side == SIDE_DEBIT else "",
         "credit": str(magnitude) if entry.side == SIDE_CREDIT else "",
-        "affects_balance": getattr(entry, "affects_balance", True),
+        "affects_balance": affects,
     }
 
 
@@ -979,8 +1105,19 @@ def _manual_balance_delta_before(
         qs = qs.filter(entry_date__lte=date_to)
     if before_date:
         qs = qs.filter(Q(entry_date__lt=before_date) | Q(entry_date=before_date, id__lt=(before_id or 0)))
+    gl_keys = _gl_import_register_keys_for_accounts([account.id]).get(account.id, set())
     total = Decimal("0")
-    for entry in qs.only("side", "amount", "foreign_amount", "exchange_rate").iterator(chunk_size=1000):
+    for entry in qs.only(
+        "side",
+        "amount",
+        "foreign_amount",
+        "exchange_rate",
+        "import_run_id",
+        "affects_balance",
+        "raw_row_fingerprint",
+    ).iterator(chunk_size=1000):
+        if not _register_entry_affects_display_balance(entry, account, gl_import_keys=gl_keys):
+            continue
         total += _ledger_signed_delta(entry, account)
     return total.quantize(TWO)
 
@@ -1118,7 +1255,8 @@ def build_account_register(
     if not account.receptionist_register:
         all_entries = list(manual_qs.order_by("entry_date", "created_at", "id"))
         opening = _period_opening_balance(account, parsed_from)
-        chronological = [_manual_entry_to_light(entry) for entry in all_entries]
+        gl_keys = _gl_import_register_keys_for_accounts([account.id]).get(account.id, set())
+        chronological = [_manual_entry_to_light(entry, gl_import_keys=gl_keys) for entry in all_entries]
         balance_map, ending = _compute_balance_map_chronological(chronological, opening)
         display_entries = _sort_manual_entries(all_entries, ordering)
         total = len(display_entries)
@@ -1148,16 +1286,9 @@ def build_account_register(
         }
 
     manual_entries = list(manual_qs)
+    gl_keys = _gl_import_register_keys_for_accounts([account.id]).get(account.id, set())
     manual_light = [
-        {
-            "kind": "manual",
-            "entry_id": r.id,
-            "entry_date": r.entry_date.isoformat(),
-            "recorded_at": r.created_at.isoformat() if r.created_at else "",
-            "debit": str(r.amount.quantize(TWO)) if r.side == SIDE_DEBIT else "",
-            "credit": str(r.amount.quantize(TWO)) if r.side == SIDE_CREDIT else "",
-            "affects_balance": getattr(r, "affects_balance", True),
-        }
+        _manual_entry_to_light(r, gl_import_keys=gl_keys)
         for r in manual_entries
     ]
     if search:
@@ -1313,7 +1444,7 @@ def _resolve_register_fx(account: BankAccount, payload: dict) -> dict[str, Any]:
             "amount": foreign_amount,
             "foreign_amount": None,
             "entry_currency_id": None,
-            "exchange_rate": rate_snap,
+            "exchange_rate": None,
         }
 
     stored_amount = convert_amount(foreign_amount, entry_code, account_code, rate_snap)
@@ -1410,6 +1541,13 @@ def delete_register_entry(account: BankAccount, entry_id: int, user=None) -> Non
             docs.void_journal_entry(row.source_id, user)
             return
         docs.delete_journal_entry(row.source_id)
+        return
+    if row.source_type == BankRegisterEntry.SOURCE_INVOICE_PAYMENT and row.source_id:
+        if user is None:
+            raise ValueError("User required to delete receive-payment register entry.")
+        from core import invoice_services
+
+        invoice_services.delete_invoice_payment(row.source_id, user)
         return
     raise ValueError("Cannot delete system-posted register entries.")
 
