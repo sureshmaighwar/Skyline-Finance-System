@@ -47,26 +47,29 @@ def find_bill_for_missing_payment(
     ledger_amount: Decimal,
 ) -> Bill | None:
     """Find a bill to attach a missing workbook payment (open first, then paid-without-payment)."""
-    candidates: list[tuple[int, Bill]] = []
+    candidates: list[tuple[int, int, Bill]] = []
     amount_targets: set[Decimal] = set()
     if foreign_amount is not None:
         amount_targets.add(_quantize(abs(foreign_amount)))
     amount_targets.add(_quantize(abs(ledger_amount)))
 
-    for bill in Bill.objects.filter(supplier_id=supplier.id, bill_date=payment_date).order_by("id"):
+    # Bills are dated on/before their payment; match the closest one by date.
+    bills = Bill.objects.filter(supplier_id=supplier.id, bill_date__lte=payment_date).order_by("-bill_date", "id")
+    for bill in bills:
         total = _quantize(abs(Decimal(str(bill.total or "0"))))
         if total not in amount_targets:
             continue
         has_payment = BillPaymentLine.objects.filter(bill_id=bill.id).exists()
+        date_distance = (payment_date - bill.bill_date).days if bill.bill_date else 9999
         if bill.status in (Bill.STATUS_OPEN, Bill.STATUS_PARTIAL) and bill.balance_due > 0:
-            candidates.append((0, bill))
+            candidates.append((0, date_distance, bill))
         elif not has_payment:
-            candidates.append((1, bill))
+            candidates.append((1, date_distance, bill))
 
     if not candidates:
         return None
-    candidates.sort(key=lambda item: (item[0], item[1].id))
-    return candidates[0][1]
+    candidates.sort(key=lambda item: (item[0], item[1], item[2].id))
+    return candidates[0][2]
 
 
 def _quantize(value: Decimal) -> Decimal:
@@ -600,12 +603,26 @@ def _supplier_has_document_for_workbook_row(
         return False
 
     if category == "payment":
+        from datetime import timedelta
+
+        date_lo = entry_date - timedelta(days=5)
+        date_hi = entry_date + timedelta(days=5)
         payment_ids = BillPaymentLine.objects.filter(bill__supplier_id=supplier.id).values_list(
             "bill_payment_id", flat=True
         )
-        for payment in BillPayment.objects.filter(pk__in=payment_ids, payment_date=entry_date):
+        for payment in BillPayment.objects.filter(
+            pk__in=payment_ids, payment_date__gte=date_lo, payment_date__lte=date_hi
+        ):
             payment_total = _quantize(abs(Decimal(str(payment.total_amount or "0"))))
             if payment_total in unique_amounts:
+                return True
+        for line in BillPaymentLine.objects.filter(
+            bill__supplier_id=supplier.id,
+            bill_payment__payment_date__gte=date_lo,
+            bill_payment__payment_date__lte=date_hi,
+        ):
+            applied = _quantize(abs(Decimal(str(line.payment_amount or "0"))))
+            if applied in unique_amounts:
                 return True
         return False
 
