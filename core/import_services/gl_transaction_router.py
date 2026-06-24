@@ -269,6 +269,41 @@ def build_gl_row_fingerprint_from_row(row: dict[str, Any]) -> str:
     )
 
 
+REGISTER_ROW_FINGERPRINT_PREFIX = "QB-REG-"
+
+
+def build_register_row_fingerprint(row: dict[str, Any]) -> str:
+    """Full-row identity for register-page imports (every mapped column).
+
+    Namespaced ``QB-REG-`` so it never collides with the GL ``QB-GL-`` keys. Used
+    only to skip an exact re-import of the same register file: any new or changed
+    column yields a different fingerprint, so the row is created as a new
+    transaction. Register imports never dedup against GL data.
+    """
+    parts = [
+        str(row.get("bank_account_code") or ""),
+        str(row.get("entry_date") or ""),
+        str(row.get("transaction_type") or ""),
+        str(row.get("num") or row.get("number") or ""),
+        str(row.get("entry_name") or "").strip(),
+        str(row.get("memo") or "").strip(),
+        str(row.get("split_account_raw") or row.get("split_account") or "").strip(),
+        str(row.get("product_service") or "").strip(),
+        str(row.get("amount") or ""),
+        str(row.get("side") or ""),
+        str(row.get("recorded_at") or "").strip(),
+        str(row.get("supplier") or "").strip(),
+        str(row.get("customer") or "").strip(),
+        str(row.get("unit") or "").strip(),
+        str(row.get("project") or "").strip(),
+        str(row.get("quantity") or "").strip(),
+        str(row.get("rate") or "").strip(),
+    ]
+    digest = hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:24]
+    date_slug = re.sub(r"[^0-9]", "", str(row.get("entry_date") or ""))[:8] or "0"
+    return f"{REGISTER_ROW_FINGERPRINT_PREFIX}{date_slug}-{digest}"
+
+
 def build_idempotency_key(
     *,
     bank_code: str,
@@ -1023,6 +1058,8 @@ def route_gl_row(
     skip_duplicates: bool = False,
     deferred_payment_match: bool = False,
     post_register: bool = True,
+    supplier_fx_index=None,
+    register_import: bool = False,
 ) -> RouteResult:
     preview_meta = preview_route(
         row,
@@ -1034,6 +1071,16 @@ def route_gl_row(
     target = preview_meta["target_document"]
     key = preview_meta.get("idempotency_key") or ""
     match_action = preview_meta.get("match_action") or "create"
+
+    if register_import:
+        # Register-page import: every row is new data and must NOT be matched
+        # against GL transactions. Use the full-column register fingerprint as
+        # the idempotency key so payment/document imports stay unique, and the
+        # per-branch GL-collision guards below are bypassed.
+        register_key = str(row.get("register_row_fingerprint") or "") or build_register_row_fingerprint(row)
+        if register_key:
+            key = register_key
+        match_action = "create"
 
     if target == "skip":
         return RouteResult(status="skipped", document_type=target, message=preview_meta.get("linked_summary"))
@@ -1060,9 +1107,10 @@ def route_gl_row(
 
     side = str(row.get("side") or SIDE_DEBIT)
     raw_amount = Decimal(str(row.get("amount") or "0"))
-    amount = abs(raw_amount).quantize(Decimal("0.01"))
-    if amount <= 0:
+    ledger_amount = abs(raw_amount).quantize(Decimal("0.01"))
+    if ledger_amount <= 0:
         return RouteResult(status="skipped", document_type="skip", message="Zero amount row skipped")
+    amount = ledger_amount
 
     split_label = str(row.get("split_account_raw") or row.get("split_account") or "")
     split_account, _ = _resolve_row_split(row)
@@ -1071,6 +1119,19 @@ def route_gl_row(
     tx_type = str(row.get("transaction_type") or "")
     number = str(row.get("num") or row.get("number") or "")
 
+    from core.supplier_foreign_document_services import resolve_document_amounts_for_supplier
+
+    def _foreign_doc_amounts(supplier_obj) -> tuple[Decimal, int | None, Decimal | None]:
+        return resolve_document_amounts_for_supplier(
+            supplier_obj,
+            ledger_amount=ledger_amount,
+            entry_date=entry_date,
+            name=name,
+            tx_type=tx_type,
+            fingerprint_key=key,
+            index=supplier_fx_index,
+        )
+
     if target == "register_only":
         return RouteResult(status="error", message=f"No linked document route for transaction type: {tx_type}")
 
@@ -1078,14 +1139,14 @@ def route_gl_row(
         if target == "expense":
             if not split_account:
                 return RouteResult(status="error", message=f"Split account required for expense: {split_label}")
-            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="expense",
                     message="GL fingerprint already imported",
                 )
             supplier = resolve_supplier(name, str(row.get("supplier") or ""))
-            if supplier and is_gl_duplicate_of_supplier_transaction(
+            if not register_import and supplier and is_gl_duplicate_of_supplier_transaction(
                 supplier_id=supplier.id,
                 payment_date=entry_date,
                 amount=amount,
@@ -1096,7 +1157,7 @@ def route_gl_row(
                     document_type="expense",
                     message="Duplicate of Transaction List supplier import",
                 )
-            if supplier and find_supplier_bill_for_gl_expense_guard(
+            if not register_import and supplier and find_supplier_bill_for_gl_expense_guard(
                 supplier_id=supplier.id,
                 bill_date=entry_date,
                 amount=amount,
@@ -1106,7 +1167,7 @@ def route_gl_row(
                     document_type="expense",
                     message="Matching AP bill exists for vendor+date+amount",
                 )
-            if supplier and Expense.objects.filter(
+            if not register_import and supplier and Expense.objects.filter(
                 supplier_id=supplier.id,
                 payment_date=entry_date,
                 total=_quantize_amount(amount),
@@ -1134,11 +1195,19 @@ def route_gl_row(
             if project:
                 expense_line["project_id"] = project.id
                 expense_line["customer_id"] = project.customer_id
+            expense_currency_id = bank_account.currency_id
+            expense_amount = amount
+            if supplier:
+                doc_amount, doc_currency_id, _doc_rate = _foreign_doc_amounts(supplier)
+                if doc_currency_id:
+                    expense_currency_id = doc_currency_id
+                    expense_amount = doc_amount
+                expense_line["amount"] = str(expense_amount)
             detail = create_expense(
                 {
                     "payment_account_id": bank_account.id,
                     "payment_date": entry_date,
-                    "currency_id": bank_account.currency_id,
+                    "currency_id": expense_currency_id,
                     "supplier_id": supplier.id if supplier else None,
                     "memo": append_qb_gl_memo(memo or name, key),
                     "lines": [expense_line],
@@ -1213,7 +1282,7 @@ def route_gl_row(
                 amount=amount,
                 fingerprint_key=key,
             )
-            if open_match:
+            if open_match and not register_import:
                 if marker in (open_match.memo or ""):
                     return RouteResult(status="skipped", document_type="bill", message="Bill already imported")
                 link_gl_fingerprint_to_bill(open_match, key)
@@ -1229,7 +1298,7 @@ def route_gl_row(
                 fingerprint_key=key,
             )
             existing = Bill.objects.filter(supplier_id=supplier.id, bill_no=bill_no).first()
-            if existing:
+            if existing and not register_import:
                 if marker in (existing.memo or ""):
                     if existing.balance_due > 0:
                         return RouteResult(status="skipped", document_type="bill", message="Bill already imported")
@@ -1296,10 +1365,20 @@ def route_gl_row(
             if project:
                 category_line["project_id"] = project.id
                 category_line["customer_id"] = project.customer_id
+            bill_currency_id = supplier.currency_id
+            bill_amount = amount
+            bill_exchange_rate = None
+            doc_amount, doc_currency_id, doc_rate = _foreign_doc_amounts(supplier)
+            if doc_currency_id:
+                bill_currency_id = doc_currency_id
+                bill_amount = doc_amount
+                bill_exchange_rate = doc_rate
+                category_line["amount"] = str(bill_amount)
             detail = create_bill(
                 {
                     "supplier_id": supplier.id,
-                    "currency_id": supplier.currency_id,
+                    "currency_id": bill_currency_id,
+                    "exchange_rate": bill_exchange_rate,
                     "bill_date": entry_date,
                     "due_date": due,
                     "payment_term_id": supplier.payment_term_id,
@@ -1322,14 +1401,14 @@ def route_gl_row(
                     status="error",
                     message=f"Supplier not found for vendor credit: {name or row.get('supplier')}",
                 )
-            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="bill",
                     message="GL fingerprint already imported",
                 )
             credit_amount = -amount
-            if is_gl_duplicate_vendor_credit(
+            if not register_import and is_gl_duplicate_vendor_credit(
                 supplier_id=supplier.id,
                 bill_date=entry_date,
                 amount=credit_amount,
@@ -1349,11 +1428,20 @@ def route_gl_row(
             )
             from core.accounting_docs_services import create_vendor_credit_bill
 
+            credit_currency_id = supplier.currency_id
+            credit_amount_value = credit_amount
+            credit_exchange_rate = None
+            doc_amount, doc_currency_id, doc_rate = _foreign_doc_amounts(supplier)
+            if doc_currency_id:
+                credit_currency_id = doc_currency_id
+                credit_amount_value = -doc_amount
+                credit_exchange_rate = doc_rate
             credit_bill = create_vendor_credit_bill(
                 supplier=supplier,
                 bill_date=entry_date,
-                amount=credit_amount,
-                currency_id=supplier.currency_id,
+                amount=credit_amount_value,
+                currency_id=credit_currency_id,
+                exchange_rate=credit_exchange_rate,
                 bill_no=bill_no,
                 memo=append_qb_gl_memo(memo or name or "GL Supplier Credit", key),
                 chart_account_id=chart.id if chart else None,
@@ -1366,13 +1454,13 @@ def route_gl_row(
             supplier = resolve_supplier(name, str(row.get("supplier") or ""))
             if not supplier:
                 return RouteResult(status="error", message=f"Supplier not found for bill payment: {name}")
-            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="bill_payment",
                     message="GL fingerprint already imported",
                 )
-            if is_gl_duplicate_of_supplier_transaction(
+            if not register_import and is_gl_duplicate_of_supplier_transaction(
                 supplier_id=supplier.id,
                 payment_date=entry_date,
                 amount=amount,
@@ -1383,12 +1471,18 @@ def route_gl_row(
                     document_type="bill_payment",
                     message="Duplicate of Transaction List supplier import",
                 )
+            doc_amount, doc_currency_id, doc_rate = _foreign_doc_amounts(supplier)
+            pay_currency_id = bank_account.currency_id
+            pay_amount = amount
+            if doc_currency_id:
+                pay_currency_id = doc_currency_id
+                pay_amount = doc_amount
             result = import_bill_payment_from_qb(
                 supplier=supplier,
                 payment_date=entry_date,
-                signed_amount=amount if side == SIDE_CREDIT else -amount,
+                signed_amount=pay_amount if side == SIDE_CREDIT else -pay_amount,
                 payment_account_id=bank_account.id,
-                currency_id=bank_account.currency_id,
+                currency_id=pay_currency_id,
                 bill_no=number,
                 memo=append_qb_gl_memo(memo, key),
                 idempotency_key=key,
@@ -1406,6 +1500,11 @@ def route_gl_row(
                     message=result.get("reason") or "Duplicate or zero payment",
                 )
             payment_row = result.get("payment") or {}
+            payment_id = payment_row.get("id")
+            if payment_id and doc_rate is not None and doc_currency_id:
+                from core.models import BillPayment
+
+                BillPayment.objects.filter(pk=payment_id).update(exchange_rate=doc_rate)
             return RouteResult(status="created", document_type="bill_payment", document_id=payment_row.get("id"))
 
         if target == "invoice":
@@ -1441,7 +1540,7 @@ def route_gl_row(
             return RouteResult(status="created", document_type="invoice", document_id=detail.get("id"))
 
         if target == "invoice_payment":
-            if key and is_gl_import_duplicate(key, known_keys=known_keys):
+            if not register_import and key and is_gl_import_duplicate(key, known_keys=known_keys):
                 return RouteResult(
                     status="skipped",
                     document_type="invoice_payment",

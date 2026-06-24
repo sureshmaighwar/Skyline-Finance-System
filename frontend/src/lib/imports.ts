@@ -51,6 +51,7 @@ export type ImportPreviewResponse = {
   balance_reconciliation?: BalanceReconciliationRow[];
   is_general_ledger?: boolean;
   records_only_mode?: boolean;
+  register_import_mode?: boolean;
   supplier_import_health?: {
     duplicate_row_count?: number;
     payment_at_risk_count?: number;
@@ -187,8 +188,12 @@ export async function commitImport(
   return { ...data, message };
 }
 
-export async function downloadImportTemplate(entity: ImportEntity): Promise<void> {
-  const res = await api.get(`/api/imports/templates/${entity}/`, { responseType: "blob" });
+export async function downloadImportTemplate(entity: ImportEntity, bankAccountId?: number): Promise<void> {
+  const qs =
+    entity === "account_history" && bankAccountId != null && Number.isFinite(bankAccountId)
+      ? `?bank_account_id=${bankAccountId}`
+      : "";
+  const res = await api.get(`/api/imports/templates/${entity}/${qs}`, { responseType: "blob" });
   downloadBlob(res.data as Blob, `${entity}-import-template.csv`);
 }
 
@@ -303,6 +308,13 @@ export const ENTITY_IMPORT_GUIDES: Record<ImportEntity, ImportGuide> = {
     expectedFile: "Both accounts must exist in Chart of Accounts.",
     importOrder: 5,
   },
+};
+
+export const REGISTER_IMPORT_GUIDE: ImportGuide = {
+  qbExport:
+    "QuickBooks → open the account register → export raw data (Excel/CSV) with Date, Transaction Type, Unit, Memo, Category, Product, Debit, Credit, Amount.",
+  expectedFile:
+    "Per-account register export such as 11107 Units Rental Revenues-rawdata.xlsx. Columns should match the New entry form on this register page.",
 };
 
 export function parseImportMismatch(error: unknown): { message: string; mismatch: ImportMismatchDetails | null } {

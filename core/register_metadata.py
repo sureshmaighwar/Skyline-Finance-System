@@ -105,6 +105,9 @@ def register_create_kwargs_from_import_row(row: dict[str, Any]) -> dict[str, Any
         out["unit_label"] = unit_label
     if qb_extra:
         out["qb_extra"] = qb_extra
+    raw_row_fingerprint = str(row.get("raw_row_fingerprint") or "").strip()
+    if raw_row_fingerprint:
+        out["raw_row_fingerprint"] = raw_row_fingerprint[:64]
     return out
 
 
@@ -124,6 +127,9 @@ def sync_register_import_metadata(row: dict[str, Any], source_type: str, source_
     if meta_kwargs.get("qb_extra"):
         register.qb_extra = merge_qb_extra(getattr(register, "qb_extra", None), meta_kwargs["qb_extra"])
         update_fields.append("qb_extra")
+    if meta_kwargs.get("raw_row_fingerprint") and not getattr(register, "raw_row_fingerprint", ""):
+        register.raw_row_fingerprint = meta_kwargs["raw_row_fingerprint"]
+        update_fields.append("raw_row_fingerprint")
     if update_fields:
         register.save(update_fields=update_fields)
 

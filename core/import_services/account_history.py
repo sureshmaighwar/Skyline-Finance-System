@@ -20,6 +20,8 @@ from core.import_services.base import (
     fuzzy_find_header,
     normalize_header,
     parse_decimal,
+    parse_import_date,
+    parse_register_import_date,
     preview_error_rows,
     preview_slice,
     row_value,
@@ -28,9 +30,11 @@ from core.import_services.base import (
 )
 from core.import_services.gl_transaction_router import (
     LINKED_DOCUMENT_TARGETS,
+    REGISTER_ROW_FINGERPRINT_PREFIX,
     allows_register_only_receipt,
     build_gl_row_fingerprint,
     build_gl_row_fingerprint_from_row,
+    build_register_row_fingerprint,
     effective_gl_options,
     find_gl_import_match,
     is_ap_section_account,
@@ -38,6 +42,7 @@ from core.import_services.gl_transaction_router import (
     is_beginning_balance_type,
     is_expense_mirror_section,
     is_general_ledger,
+    is_register_historical_import,
     prefetch_gl_import_duplicate_keys,
     prefetch_gl_import_state,
     preview_route,
@@ -46,7 +51,7 @@ from core.import_services.gl_transaction_router import (
     route_gl_row,
 )
 from core.import_services.qb_label_maps import qb_transaction_kind
-from core.models import BankAccount, BankRegisterEntry, BankTransactionType
+from core.models import BankAccount, BankProductService, BankRegisterEntry, BankTransactionType
 from core.register_metadata import register_create_kwargs_from_import_row, sync_register_import_metadata
 
 ENTITY = "account_history"
@@ -69,6 +74,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "product_service": ("product/service", "product service", "product"),
     "quantity": ("quantity", "qty"),
     "rate": ("rate",),
+    "exchange_rate": ("exchange rate", "currency rate", "fx rate"),
     "sales_rep": ("sales rep", "sales representative"),
     "service_date": ("service date",),
     "tax_code": ("tax code",),
@@ -88,6 +94,94 @@ SYSTEM_FIELDS = [
     {"key": "balance", "label": "Balance (reference)", "required": False},
 ]
 
+REGISTER_SYSTEM_FIELDS = [
+    {"key": "entry_date", "label": "Date", "required": True},
+    {"key": "transaction_type", "label": "Transaction type", "required": True},
+    {"key": "unit", "label": "Unit", "required": False},
+    {"key": "memo", "label": "Memo / description", "required": False},
+    {"key": "split", "label": "Category", "required": False},
+    {"key": "debit", "label": "Debit", "required": False},
+    {"key": "credit", "label": "Credit", "required": False},
+    {"key": "amount", "label": "Amount", "required": False},
+    {"key": "product_service", "label": "Product / service", "required": False},
+    {"key": "recorded_at", "label": "Recorded at", "required": False},
+]
+
+
+def is_register_scoped_import(options: dict[str, Any] | None) -> bool:
+    """True when import is opened from a single bank register page."""
+    return is_register_historical_import(options)
+
+
+def effective_register_import_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Apply GL defaults, then register-page rules.
+
+    Register-page imports ALWAYS create the linked accounting documents
+    (Expense/Bill/Transfer/Invoice/Payment) on their own pages and treat every
+    file row as NEW data: they never match/dedup against GL transactions. We
+    therefore disable the GL upsert paths (``skip_duplicates=False``,
+    ``update_existing=False``) and flag ``register_full_row_dedup=True`` so the
+    importer skips only an exact full-column re-import of the same register file.
+    ``update_coa_balances`` stays True so the page reflects live balances.
+    """
+    merged = effective_gl_options(options)
+    if is_register_scoped_import(merged):
+        merged = dict(merged)
+        merged["update_coa_balances"] = True
+        merged["create_linked_documents"] = True
+        merged["skip_duplicates"] = False
+        merged["update_existing"] = False
+        merged["register_full_row_dedup"] = True
+    return merged
+
+
+def _account_has_gl_register_rows(bank_account_id: int) -> bool:
+    """True when account already has balance-affecting rows from a GL import run."""
+    return BankRegisterEntry.objects.filter(
+        bank_account_id=bank_account_id,
+        affects_balance=True,
+        import_run_id__isnull=False,
+    ).exists()
+
+
+def _guard_supplemental_register_import(parsed_rows: list[dict[str, Any]], options: dict[str, Any]) -> str | None:
+    """Block supplemental rawdata that would add *raw* register rows on top of GL import.
+
+    Only the raw register-row path is unsafe (it cannot dedup against existing GL
+    documents). When ``create_linked_documents`` is enabled the rows are routed
+    through ``route_gl_row`` whose ``_register_row_exists`` / ``skip_duplicates``
+    guards already prevent double-counting, so the block is unnecessary.
+    """
+    if not is_register_scoped_import(options):
+        return None
+    if options.get("create_linked_documents"):
+        return None
+    if not options.get("update_coa_balances"):
+        return None
+    if options.get("allow_supplemental_register_import"):
+        return None
+    bank_id = options.get("bank_account_id")
+    if not bank_id or not _account_has_gl_register_rows(int(bank_id)):
+        return None
+    would_create = sum(
+        1
+        for row in parsed_rows
+        if row.get("action") == "create" and not row.get("errors") and not row.get("skip_reason")
+    )
+    if would_create > 0:
+        return (
+            "Account already has GL import register rows. Supplemental rawdata with "
+            "'Update COA balances' is blocked. Use records-only mode or set "
+            "allow_supplemental_register_import=true."
+        )
+    return None
+
+
+def system_fields_for_options(options: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if is_register_scoped_import(options):
+        return REGISTER_SYSTEM_FIELDS
+    return SYSTEM_FIELDS
+
 _SECTION_COLUMNS = (
     "Date",
     "Transaction Type",
@@ -100,8 +194,28 @@ _SECTION_COLUMNS = (
 )
 
 
-def suggested_mapping(headers: list[str]) -> dict[str, str | None]:
+def suggested_mapping(headers: list[str], options: dict[str, Any] | None = None) -> dict[str, str | None]:
     mapping = build_suggested_mapping(headers, FIELD_ALIASES)
+    for header in headers:
+        if normalize_header(header) == "date":
+            mapping["entry_date"] = header
+            break
+    recorded_hdr = fuzzy_find_header(headers, ("recorded at", "created at"))
+    if recorded_hdr and mapping.get("entry_date") == recorded_hdr:
+        mapping["entry_date"] = fuzzy_find_header(
+            headers,
+            ("date", "transaction date"),
+            exclude_recorded_date_headers=True,
+        )
+    if is_register_scoped_import(options):
+        entry_hdr = mapping.get("entry_date")
+        if entry_hdr and normalize_header(entry_hdr) in {"recorded_at", "created_at"}:
+            mapping["entry_date"] = fuzzy_find_header(
+                headers,
+                ("date", "transaction date"),
+                exclude_recorded_date_headers=True,
+            )
+        return mapping
     if not mapping.get("name") and len(headers) >= 3:
         date_header = mapping.get("entry_date") or fuzzy_find_header(headers, ("date",))
         tx_header = mapping.get("transaction_type")
@@ -115,6 +229,34 @@ def suggested_mapping(headers: list[str]) -> dict[str, str | None]:
             except ValueError:
                 pass
     return mapping
+
+
+def _resolve_entry_name(name: str, unit_col: str) -> str:
+    """Build register NAME column from explicit name or unit column text."""
+    explicit = (name or "").strip()
+    if explicit:
+        return explicit[:500]
+    unit_text = (unit_col or "").strip()
+    if not unit_text:
+        return ""
+    if unit_text.lower().startswith("cash customer"):
+        return unit_text[:500]
+    return unit_text[:500]
+
+
+def _resolve_product_service(label: str, user) -> BankProductService | None:
+    name = (label or "").strip()
+    if not name:
+        return None
+    existing = BankProductService.objects.filter(name__iexact=name).first()
+    if existing:
+        return existing
+    return BankProductService.objects.create(
+        name=name[:255],
+        is_active=True,
+        created_by=user,
+        updated_by=user,
+    )
 
 
 def _default_bank_account(options: dict[str, Any]) -> BankAccount | None:
@@ -138,21 +280,11 @@ def _default_bank_account(options: dict[str, Any]) -> BankAccount | None:
     return None
 
 
-def _parse_date(raw: str) -> date | None:
-    value = (raw or "").strip()
-    if not value:
-        return None
-    if re.fullmatch(r"\d+\.?\d*", value):
-        return None
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%m-%d-%Y"):
-        try:
-            return datetime.strptime(value, fmt).date()
-        except ValueError:
-            continue
-    try:
-        return date.fromisoformat(value[:10])
-    except ValueError:
-        return None
+def _parse_date(raw: str, *, options: dict[str, Any] | None = None) -> date | None:
+    opts = options or {}
+    if is_register_scoped_import(opts) or not is_general_ledger(opts):
+        return parse_register_import_date(raw)
+    return parse_import_date(raw)
 
 
 def _is_footer_or_total_row(*, date_raw: str, amount_raw: Decimal | None, tx_type: str, memo: str) -> bool:
@@ -225,6 +357,11 @@ def _entry_fingerprint(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _normalize_register_memo(memo: str) -> str:
+    """Collapse whitespace for stable register dedup keys."""
+    return re.sub(r"\s+", " ", (memo or "").strip())
+
+
 def _register_dedup_key(
     bank_account_id: int,
     entry_date: date,
@@ -233,7 +370,7 @@ def _register_dedup_key(
     split_account_id: int | None,
     side: str,
 ) -> tuple[int, date, Decimal, str, int | None, str]:
-    return (bank_account_id, entry_date, abs_amount, memo or "", split_account_id, side)
+    return (bank_account_id, entry_date, abs_amount, _normalize_register_memo(memo), split_account_id, side)
 
 
 def _register_dedup_key_loose(
@@ -262,9 +399,60 @@ def _load_existing_register_dedup_keys(
         "side",
     )
     for bank_id, entry_date, amount, memo, chart_id, side in rows:
-        full_keys.add(_register_dedup_key(int(bank_id), entry_date, amount, memo or "", chart_id, side))
+        full_keys.add(
+            _register_dedup_key(int(bank_id), entry_date, amount, memo or "", chart_id, side)
+        )
         loose_keys.add(_register_dedup_key_loose(int(bank_id), entry_date, amount, side))
     return full_keys, loose_keys
+
+
+def _load_gl_register_fingerprints(bank_account_ids: set[int]) -> set[str]:
+    """Fingerprints of register rows created by GL import runs (for re-import dedup)."""
+    if not bank_account_ids:
+        return set()
+    return set(
+        BankRegisterEntry.objects.filter(
+            bank_account_id__in=bank_account_ids,
+            import_run_id__isnull=False,
+        )
+        .exclude(raw_row_fingerprint__isnull=True)
+        .exclude(raw_row_fingerprint="")
+        .values_list("raw_row_fingerprint", flat=True)
+    )
+
+
+def _load_register_full_fingerprints(bank_account_ids: set[int]) -> set[str]:
+    """Full-column fingerprints from prior register-page imports (exact re-import dedup).
+
+    Only ``QB-REG-`` namespaced fingerprints are considered, so register imports
+    never match against GL-imported rows.
+    """
+    if not bank_account_ids:
+        return set()
+    return set(
+        BankRegisterEntry.objects.filter(
+            bank_account_id__in=bank_account_ids,
+            raw_row_fingerprint__startswith=REGISTER_ROW_FINGERPRINT_PREFIX,
+        ).values_list("raw_row_fingerprint", flat=True)
+    )
+
+
+def _register_row_matches_gl_import(
+    bank_account: BankAccount,
+    *,
+    entry_date: date,
+    abs_amount: Decimal,
+    side: str,
+) -> bool:
+    """True when a GL-imported register row already exists for this movement."""
+    return BankRegisterEntry.objects.filter(
+        bank_account=bank_account,
+        entry_date=entry_date,
+        amount=abs_amount,
+        side=side,
+        import_run_id__isnull=False,
+        affects_balance=True,
+    ).exists()
 
 
 def _register_row_exists(
@@ -312,12 +500,25 @@ def _preview_apply_upsert_match(
     fp: str,
     gl_known_keys: frozenset[str] | set[str] | None,
     gl_doc_index: dict[str, tuple[str, int, str]] | None = None,
+    options: dict[str, Any] | None = None,
+    register_full_row_dedup: bool = False,
+    register_fingerprints: set[str] | None = None,
 ) -> None:
     """Set create/update/skip based on full fingerprint upsert rules."""
     if row.get("action") not in {"create", "update"}:
         return
-    entry_date = _parse_date(str(row.get("entry_date") or ""))
+    entry_date = _parse_date(str(row.get("entry_date") or ""), options=options)
     if entry_date is None:
+        return
+    if register_full_row_dedup:
+        # Register-page import: never consult GL data. Skip ONLY an exact
+        # full-column re-import of a row from a prior register import; every
+        # new or changed row is created as its own transaction.
+        register_fp = build_register_row_fingerprint(row)
+        row["register_row_fingerprint"] = register_fp
+        if register_fingerprints and register_fp in register_fingerprints:
+            row["action"] = "skip"
+            row["skip_reason"] = "reimport_duplicate"
         return
     if fp in existing_hashes:
         if update_existing:
@@ -358,6 +559,28 @@ def _preview_apply_upsert_match(
         ):
             row["action"] = "skip"
             row["skip_reason"] = "already_exists"
+            return
+
+    if skip_duplicates and not create_linked_documents:
+        if _register_row_exists(
+            bank_account,
+            entry_date=entry_date,
+            abs_amount=amount_raw,
+            memo=str(row.get("memo") or ""),
+            side=side,
+            split_account_id=row.get("split_account_id"),
+        ):
+            row["action"] = "skip"
+            row["skip_reason"] = "already_exists"
+            return
+        if is_register_scoped_import(options) and _register_row_matches_gl_import(
+            bank_account,
+            entry_date=entry_date,
+            abs_amount=amount_raw,
+            side=side,
+        ):
+            row["action"] = "skip"
+            row["skip_reason"] = "gl_register_exists"
 
 
 def _side_and_amount(raw_amount: Decimal) -> tuple[str, Decimal]:
@@ -483,7 +706,7 @@ def preview_rows(
     mapping: dict[str, str | None],
     options: dict[str, Any],
 ) -> dict[str, Any]:
-    options = effective_gl_options(options)
+    options = effective_register_import_options(options)
     skip_duplicates = options.get("skip_duplicates", True) is not False
     update_existing = options.get("update_existing", True) is not False
     update_coa_balances = options.get("update_coa_balances", False) is True
@@ -556,12 +779,14 @@ def preview_rows(
         product_col = row_value(row, effective_mapping, "product_service")
         quantity_col = row_value(row, effective_mapping, "quantity")
         rate_col = row_value(row, effective_mapping, "rate")
+        exchange_rate_col = row_value(row, effective_mapping, "exchange_rate")
         sales_rep_col = row_value(row, effective_mapping, "sales_rep")
         service_date_col = row_value(row, effective_mapping, "service_date")
         tax_code_col = row_value(row, effective_mapping, "tax_code")
         tax_amount_col = row_value(row, effective_mapping, "tax_amount")
         unit_col = row_value(row, effective_mapping, "unit")
         project_col = row_value(row, effective_mapping, "project")
+        resolved_name = _resolve_entry_name(name, unit_col)
 
         if _is_gl_section_or_noise_row(
             row=row,
@@ -591,7 +816,7 @@ def preview_rows(
         warnings: list[str] = []
         action = "create"
 
-        entry_date = _parse_date(entry_date_raw)
+        entry_date = _parse_date(entry_date_raw, options=options)
         bank_account = get_account(section)
         used_default_account = False
         if not bank_account and default_account:
@@ -617,6 +842,8 @@ def preview_rows(
                 continue
 
         split_account, split_warning = resolve_split_account(split_raw)
+        if not split_account and default_account and is_register_scoped_import(options):
+            split_account = default_account
         ref_balance = parse_decimal(row_value(row, effective_mapping, "balance"))
 
         if is_beginning_balance_type(tx_type_name):
@@ -663,13 +890,14 @@ def preview_rows(
             "number": num,
             "split_account_id": split_account.id if split_account else None,
             "split_account_raw": split_raw,
-            "entry_name": name,
+            "entry_name": resolved_name,
             "memo": memo,
             "supplier": supplier_col,
             "customer": customer_col,
             "product_service": product_col,
             "quantity": quantity_col,
             "rate": rate_col,
+            "exchange_rate": exchange_rate_col,
             "sales_rep": sales_rep_col,
             "service_date": service_date_col,
             "tax_code": tax_code_col,
@@ -685,7 +913,7 @@ def preview_rows(
             number=num,
             amount=str(amount_raw) if amount_raw is not None else "",
             side=side or "",
-            entry_name=name,
+            entry_name=resolved_name,
             memo=memo,
             split_account_raw=split_raw,
         )
@@ -767,13 +995,14 @@ def preview_rows(
             "entry_date": entry_date.isoformat() if entry_date else entry_date_raw,
             "transaction_type": tx_type_name,
             "num": num,
-            "entry_name": name,
+            "entry_name": resolved_name,
             "memo": memo,
             "supplier": supplier_col,
             "customer": customer_col,
             "product_service": product_col,
             "quantity": quantity_col,
             "rate": rate_col,
+            "exchange_rate": exchange_rate_col,
             "sales_rep": sales_rep_col,
             "service_date": service_date_col,
             "tax_code": tax_code_col,
@@ -821,6 +1050,17 @@ def preview_rows(
     running_by_section: dict[str, Decimal] = {}
     qb_ending_by_section: dict[str, Decimal] = {}
     existing_hashes: set[str] = set()
+    register_full_row_dedup = options.get("register_full_row_dedup", False) is True
+    register_fingerprints: set[str] = set()
+    if register_full_row_dedup:
+        reg_bank_ids: set[int] = set()
+        for staged_row in staged:
+            acct = get_account(str(staged_row.get("section_account") or ""))
+            if not acct and staged_row.get("bank_account_id"):
+                acct = get_account(str(staged_row.get("bank_account_code") or ""))
+            if acct:
+                reg_bank_ids.add(acct.id)
+        register_fingerprints = _load_register_full_fingerprints(reg_bank_ids)
     doc_summary = {
         "expenses": 0,
         "journal_entries": 0,
@@ -900,6 +1140,9 @@ def preview_rows(
                 fp=fp,
                 gl_known_keys=gl_known_keys,
                 gl_doc_index=gl_doc_index,
+                options=options,
+                register_full_row_dedup=register_full_row_dedup,
+                register_fingerprints=register_fingerprints,
             )
             existing_hashes.add(fp)
 
@@ -953,10 +1196,14 @@ def preview_rows(
     if missing_accounts:
         summary["missing_accounts"] = len(missing_accounts)
 
+    supplemental_block = _guard_supplemental_register_import(preview, options)
+    if supplemental_block:
+        summary["supplemental_import_blocked"] = supplemental_block
+
     return {
         "entity": ENTITY,
-        "system_fields": SYSTEM_FIELDS,
-        "suggested_mapping": suggested_mapping(headers),
+        "system_fields": system_fields_for_options(options),
+        "suggested_mapping": suggested_mapping(headers, options),
         "column_mapping": effective_mapping,
         "rows": preview_slice(preview),
         "error_rows": preview_error_rows(preview),
@@ -967,6 +1214,7 @@ def preview_rows(
         "balance_reconciliation": balance_reconciliation,
         "is_general_ledger": is_general_ledger(options),
         "records_only_mode": not update_coa_balances,
+        "register_import_mode": is_register_scoped_import(options),
     }
 
 
@@ -1022,7 +1270,10 @@ def _build_balance_reconciliation(account_ids: set[int], qb_ending_by_account: d
 
 @transaction.atomic
 def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user) -> dict[str, Any]:
-    options = effective_gl_options(options)
+    options = effective_register_import_options(options)
+    supplemental_block = _guard_supplemental_register_import(parsed_rows, options)
+    if supplemental_block:
+        raise ValueError(supplemental_block)
     skip_duplicates = options.get("skip_duplicates", True) is not False
     update_existing = options.get("update_existing", True) is not False
     create_linked_documents = options.get("create_linked_documents", False) is not False
@@ -1036,6 +1287,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
 
     register_full_keys: set[tuple[int, date, Decimal, str, int | None, str]] | None = None
     register_loose_keys: set[tuple[int, date, Decimal, str]] | None = None
+    gl_register_fingerprints: set[str] | None = None
     if skip_duplicates:
         bank_ids = {
             int(row["bank_account_id"])
@@ -1043,6 +1295,22 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             if row.get("bank_account_id") is not None
         }
         register_full_keys, register_loose_keys = _load_existing_register_dedup_keys(bank_ids)
+        if is_register_scoped_import(options):
+            gl_register_fingerprints = _load_gl_register_fingerprints(bank_ids)
+
+    # Register-page import: treat every row as new data. Pass an EMPTY known-keys
+    # set to route_gl_row so it never short-circuits on GL duplicate markers, and
+    # dedup only against full-column fingerprints from prior register imports.
+    register_full_row_dedup = options.get("register_full_row_dedup", False) is True
+    register_fingerprints: set[str] = set()
+    if register_full_row_dedup:
+        gl_duplicate_keys = set()
+        reg_bank_ids = {
+            int(row["bank_account_id"])
+            for row in parsed_rows
+            if row.get("bank_account_id") is not None
+        }
+        register_fingerprints = _load_register_full_fingerprints(reg_bank_ids)
 
     tx_type_cache: dict[str, BankTransactionType] = {}
 
@@ -1094,6 +1362,16 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             skipped += 1
             continue
 
+        if register_full_row_dedup:
+            register_fp = str(row.get("register_row_fingerprint") or "") or build_register_row_fingerprint(row)
+            if register_fp in register_fingerprints:
+                skipped += 1
+                continue
+            # Stamp so the created register row persists its full-column identity
+            # for exact re-import dedup. Do NOT add to register_fingerprints here:
+            # identical lines within the same fresh import must all be created.
+            row["raw_row_fingerprint"] = register_fp
+
         tx_type_name = str(row.get("transaction_type") or "")
         if row.get("action") == "update" and create_linked_documents and not allows_register_only_receipt(tx_type_name, options) and row.get("target_document") != "register_only":
             result = route_gl_row(
@@ -1103,6 +1381,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 doc_index=gl_doc_index,
                 update_existing=update_existing,
                 skip_duplicates=skip_duplicates,
+                register_import=register_full_row_dedup,
             )
             if result.status == "updated":
                 updated += 1
@@ -1135,7 +1414,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 bank_account = BankAccount.objects.filter(pk=int(bank_account_id)).first()
             if not bank_account:
                 bank_account = resolve_bank_account(str(row.get("section_account") or row.get("bank_account_code") or ""))
-            entry_date = _parse_date(str(row.get("entry_date") or ""))
+            entry_date = _parse_date(str(row.get("entry_date") or ""), options=options)
             side = str(row.get("side") or SIDE_DEBIT)
             abs_amount = parse_decimal(str(row.get("amount") or ""))
             if (
@@ -1164,6 +1443,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 doc_index=gl_doc_index,
                 update_existing=update_existing,
                 skip_duplicates=skip_duplicates,
+                register_import=register_full_row_dedup,
             )
             if result.status == "skipped":
                 skipped += 1
@@ -1224,7 +1504,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             errors += 1
             error_rows.append({**row, "errors": ["Bank account not found on commit."]})
             continue
-        entry_date = _parse_date(str(row.get("entry_date") or ""))
+        entry_date = _parse_date(str(row.get("entry_date") or ""), options=options)
         side = str(row.get("side") or SIDE_DEBIT)
         abs_amount = parse_decimal(str(row.get("amount") or ""))
         if not entry_date or abs_amount is None:
@@ -1234,6 +1514,8 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
 
         split_label = str(row.get("split_account_raw") or row.get("split_account") or "")
         split_account, _ = resolve_split_account(split_label)
+        if not split_account and is_register_scoped_import(options):
+            split_account = bank_account
         memo = str(row.get("memo") or "")
         fp = _entry_fingerprint(
             bank_account.id,
@@ -1269,7 +1551,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 updated += 1
                 seen.add(fp)
                 continue
-        if skip_duplicates and not update_existing and (
+        if skip_duplicates and (
             fp in seen
             or _register_row_exists(
                 bank_account,
@@ -1281,27 +1563,65 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
                 existing_full_keys=register_full_keys,
                 existing_loose_keys=register_loose_keys,
             )
+            or (
+                is_register_scoped_import(options)
+                and _register_row_matches_gl_import(
+                    bank_account,
+                    entry_date=entry_date,
+                    abs_amount=abs_amount,
+                    side=side,
+                )
+            )
         ):
             skipped += 1
             seen.add(fp)
             continue
+        if (
+            skip_duplicates
+            and is_register_scoped_import(options)
+            and gl_register_fingerprints is not None
+        ):
+            gl_fp = build_gl_row_fingerprint_from_row(
+                {
+                    "bank_account_code": bank_account.code,
+                    "entry_date": str(entry_date),
+                    "transaction_type": str(row.get("transaction_type") or ""),
+                    "num": str(row.get("num") or row.get("number") or ""),
+                    "amount": str(abs_amount if side == SIDE_DEBIT else -abs_amount),
+                    "side": side,
+                    "entry_name": str(row.get("entry_name") or ""),
+                    "memo": memo,
+                    "split_account_raw": split_label,
+                }
+            )
+            if gl_fp in gl_register_fingerprints:
+                skipped += 1
+                seen.add(fp)
+                continue
         seen.add(fp)
 
         tx_type = cached_tx_type(str(row.get("transaction_type") or "Other"))
         meta_kwargs = register_create_kwargs_from_import_row(row)
-        BankRegisterEntry.objects.create(
-            bank_account=bank_account,
-            entry_date=entry_date,
-            transaction_type=tx_type,
-            entry_name=str(row.get("entry_name") or "")[:500],
-            memo=memo,
-            chart_account=split_account,
-            side=side,
-            amount=abs_amount,
-            source_type=BankRegisterEntry.SOURCE_MANUAL,
-            created_by=user,
+        product_service = _resolve_product_service(str(row.get("product_service") or ""), user)
+        create_kwargs: dict[str, Any] = {
+            "bank_account": bank_account,
+            "entry_date": entry_date,
+            "transaction_type": tx_type,
+            "entry_name": str(row.get("entry_name") or "")[:500],
+            "memo": memo,
+            "chart_account": split_account,
+            "side": side,
+            "amount": abs_amount,
+            "source_type": BankRegisterEntry.SOURCE_MANUAL,
+            "created_by": user,
             **meta_kwargs,
-        )
+        }
+        if product_service:
+            create_kwargs["product_service"] = product_service
+        import_rate = parse_decimal(str(row.get("exchange_rate") or ""))
+        if import_rate is not None and import_rate > 0:
+            create_kwargs["exchange_rate"] = import_rate
+        BankRegisterEntry.objects.create(**create_kwargs)
         if register_full_keys is not None and register_loose_keys is not None:
             register_full_keys.add(
                 _register_dedup_key(
@@ -1343,4 +1663,10 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
 def template_csv() -> str:
     return """Account,Date,Transaction Type,Num,Name,Memo/Description,Split,Amount,Balance
 11201 NBE EGP,2026-01-15,Deposit,,Guest payment,Opening deposit,Opening balance equity,1000.00,1000.00
+"""
+
+
+def register_template_csv() -> str:
+    return """Date,Transaction Type,unit 5,Memo/Description,Category,Product,Debit,Credit,Amount,Recorded At
+02/06/2026,Payment,Cash customer EGP: Unit8,Booking payment,,,800,,800,07/06/2026 11:32:07
 """

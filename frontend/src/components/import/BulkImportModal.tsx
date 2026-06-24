@@ -18,6 +18,7 @@ import {
   IMPORT_ENTITY_LABELS,
   parseImportMismatch,
   previewImport,
+  REGISTER_IMPORT_GUIDE,
   type ImportCommitResponse,
   type ImportEntity,
   type ImportMismatchDetails,
@@ -140,14 +141,16 @@ export function BulkImportModal({
   const [supplierResetConfirmed, setSupplierResetConfirmed] = useState(false);
 
   const label = IMPORT_ENTITY_LABELS[entity];
-  const guide = ENTITY_IMPORT_GUIDES[entity];
+  const registerImportMode =
+    entity === "account_history" && bankAccountId != null && Number.isFinite(bankAccountId);
+  const guide = registerImportMode ? REGISTER_IMPORT_GUIDE : ENTITY_IMPORT_GUIDES[entity];
 
   useEffect(() => {
     setOptions(defaultImportOptions(entity));
   }, [entity]);
 
   useEffect(() => {
-    if (entity !== "account_history" || !file) return;
+    if (entity !== "account_history" || !file || registerImportMode) return;
     const isGl = isGeneralLedgerFile(file);
     setOptions((prev) => ({
       ...prev,
@@ -162,7 +165,7 @@ export function BulkImportModal({
           }
         : {}),
     }));
-  }, [entity, file]);
+  }, [entity, file, registerImportMode]);
 
   const uploadFile = (): File | null => {
     if (!file || !fileBytes) return null;
@@ -232,9 +235,14 @@ export function BulkImportModal({
     () => ({
       ...options,
       ...(bankAccountId != null && Number.isFinite(bankAccountId) ? { bank_account_id: bankAccountId } : {}),
-      ...(entity === "account_history" && isGeneralLedgerFile(file) ? { is_general_ledger: true } : {}),
+      ...(registerImportMode
+        ? { create_linked_documents: true, update_coa_balances: true }
+        : {}),
+      ...(entity === "account_history" && !registerImportMode && isGeneralLedgerFile(file)
+        ? { is_general_ledger: true }
+        : {}),
     }),
-    [options, bankAccountId, entity, file],
+    [options, bankAccountId, entity, file, registerImportMode],
   );
 
   const previewMutation = useMutation({
@@ -317,8 +325,11 @@ export function BulkImportModal({
   const recordsOnlyMode =
     options.update_coa_balances !== true || preview?.records_only_mode === true;
   const isGlAccountHistory =
-    entity === "account_history" && (preview?.is_general_ledger || isGeneralLedgerFile(file));
-  const showGlSectionHelp = isGlAccountHistory || (entity === "account_history" && isGeneralLedgerFile(file));
+    !registerImportMode &&
+    entity === "account_history" &&
+    (preview?.is_general_ledger || isGeneralLedgerFile(file));
+  const showGlSectionHelp =
+    !registerImportMode && (isGlAccountHistory || (entity === "account_history" && isGeneralLedgerFile(file)));
   const previewStale =
     step === "preview" &&
     previewOptionsSnapshot !== "" &&
@@ -328,7 +339,19 @@ export function BulkImportModal({
     entity === "supplier_transactions" && supplierImportHealth?.requires_clean_reset === true;
   const supplierCommitBlocked = supplierRequiresReset && !supplierResetConfirmed;
 
-  const renderTransactionImportOptions = () => (
+  const renderTransactionImportOptions = () => {
+    if (registerImportMode) {
+      return (
+        <p className="rounded-lg border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-600">
+          Register import treats every file row as new data: it creates a new transaction and its linked document
+          (Expense, Bill, Transfer, Invoice, Payment) on the matching page, and posts to this account&apos;s register
+          so the Chart of Accounts balance updates live. There is <strong>no</strong> duplicate check against the
+          ledger (GL) transactions. Only an exact re-import of the same row (all columns identical to a row already
+          imported here) is skipped.
+        </p>
+      );
+    }
+    return (
     <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/80 p-4 sm:grid-cols-2">
       {TRANSACTION_IMPORT_ENTITIES.includes(entity) ? (
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
@@ -438,7 +461,8 @@ export function BulkImportModal({
         </>
       ) : null}
     </div>
-  );
+    );
+  };
 
   useEffect(() => {
     if (step !== "preview" || !previewStale || previewMutation.isPending) return;
@@ -481,8 +505,12 @@ export function BulkImportModal({
     <Modal
       open={open}
       onClose={handleClose}
-      title={`Import ${label}`}
-      description="Upload a QuickBooks export, map columns, preview rows, then confirm."
+      title={`Import ${registerImportMode ? "register" : label}`}
+      description={
+        registerImportMode
+          ? "Upload QuickBooks register rawdata for this account, map columns to the manual entry form, then confirm."
+          : "Upload a QuickBooks export, map columns, preview rows, then confirm."
+      }
       maxWidthClass="max-w-4xl"
     >
       <div className="space-y-5 px-4 pb-5 sm:px-6 sm:pb-6">
@@ -513,8 +541,9 @@ export function BulkImportModal({
                 <span className="font-medium">Expected file:</span> {guide.expectedFile}
               </p>
               <p className="text-xs text-slate-500">
-                Import order: (1) Currencies (manual) → (2) Chart of Accounts (reference balances) → (3) Projects →
-                (4) Suppliers (reference balances) → (5) GL All Accounts workbook (live register + documents).
+                {registerImportMode
+                  ? "Rows import as manual register entries on this account. Category defaults to this account when empty."
+                  : "Import order: (1) Currencies (manual) → (2) Chart of Accounts (reference balances) → (3) Projects → (4) Suppliers (reference balances) → (5) GL All Accounts workbook (live register + documents)."}
               </p>
             </div>
           ) : null}
@@ -540,7 +569,11 @@ export function BulkImportModal({
               <button
                 type="button"
                 className="inline-flex items-center gap-1 text-sm text-sky-700 hover:underline"
-                onClick={() => void downloadImportTemplate(entity).catch((err) => toast.error(err instanceof Error ? err.message : "Download failed."))}
+                onClick={() =>
+                  void downloadImportTemplate(entity, registerImportMode ? bankAccountId : undefined).catch((err) =>
+                    toast.error(err instanceof Error ? err.message : "Download failed."),
+                  )
+                }
               >
                 <Download className="h-4 w-4" />
                 Download template

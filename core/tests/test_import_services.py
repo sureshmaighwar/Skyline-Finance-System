@@ -10,9 +10,10 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from core.bank_constants import SIDE_DEBIT
 from core.import_services import account_history, chart_of_accounts, journal, qb_label_maps, supplier_transactions, suppliers
 from core.import_services.account_resolve import resolve_bank_account
-from core.import_services.base import load_tabular_rows, normalize_header, resolve_tabular_extension
+from core.import_services.base import fuzzy_find_header, load_tabular_rows, normalize_header, parse_import_date, parse_register_import_date, resolve_tabular_extension
 from core.import_services.file_detection import (
     EXPORT_CHART_OF_ACCOUNTS,
     analyze_export_match,
@@ -457,7 +458,9 @@ class AccountHistoryBalanceTests(SimpleTestCase):
         mock_resolve.return_value = SimpleNamespace(
             id=1, code="11201", name="NBE EGP", starting_balance=Decimal("0"), receptionist_register=False
         )
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         rows = [
             {
@@ -486,7 +489,9 @@ class AccountHistoryBalanceTests(SimpleTestCase):
             account_type="cash_and_equivalents",
             receptionist_register=False,
         )
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         rows = [
             {
@@ -525,7 +530,9 @@ class AccountHistoryBalanceTests(SimpleTestCase):
             receptionist_register=False,
         )
         mock_resolve.return_value = bank
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_bank_services.compute_account_balance.return_value = Decimal("500.00")
 
         rows = [
@@ -582,7 +589,9 @@ class AccountResolveTests(SimpleTestCase):
     def test_preview_returns_error_rows(self, mock_split, mock_resolve, mock_register) -> None:
         mock_resolve.return_value = None
         mock_split.return_value = (None, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         raw = (FIXTURES / "sample_account_history.csv").read_bytes()
         headers, rows = load_tabular_rows(raw, "sample_account_history.csv")
@@ -597,7 +606,9 @@ class AccountResolveTests(SimpleTestCase):
     def test_preview_csv_with_resolved_account(self, mock_split, mock_resolve, mock_register) -> None:
         mock_resolve.return_value = SimpleNamespace(id=1, code="11201", starting_balance=Decimal("0"))
         mock_split.return_value = (None, "Split account not found: Opening balance equity")
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         raw = (FIXTURES / "sample_account_history.csv").read_bytes()
         headers, rows = load_tabular_rows(raw, "sample_account_history.csv")
@@ -636,7 +647,9 @@ class AccountResolveTests(SimpleTestCase):
         mock_resolve.return_value = bank
         mock_split.return_value = (None, None)
         mock_tx_type.return_value = SimpleNamespace(id=10)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_register.create.return_value = SimpleNamespace(id=100)
 
         parsed = [
@@ -666,6 +679,100 @@ class AccountResolveTests(SimpleTestCase):
         self.assertEqual(expanded, [])
 
 
+class ParseImportDateTests(SimpleTestCase):
+    def test_dd_mm_yyyy_june_second(self) -> None:
+        self.assertEqual(parse_import_date("02/06/2026"), date(2026, 6, 2))
+
+    def test_register_date_single_digit_june(self) -> None:
+        self.assertEqual(parse_register_import_date("2/6/2026"), date(2026, 6, 2))
+
+    def test_register_date_not_us_feb_six(self) -> None:
+        self.assertNotEqual(parse_register_import_date("2/6/2026"), date(2026, 2, 6))
+
+    def test_strips_recorded_at_time_suffix(self) -> None:
+        self.assertEqual(parse_import_date("07/06/2026 11:32:07"), date(2026, 6, 7))
+
+    def test_register_parser_strips_recorded_at_time_suffix(self) -> None:
+        self.assertEqual(parse_register_import_date("07/06/2026 11:32:07"), date(2026, 6, 7))
+
+    def test_iso_datetime_string(self) -> None:
+        self.assertEqual(parse_import_date("2026-06-02 00:00:00"), date(2026, 6, 2))
+
+    def test_register_iso_datetime_string(self) -> None:
+        self.assertEqual(parse_register_import_date("2026-06-02 00:00:00"), date(2026, 6, 2))
+
+    def test_fuzzy_date_skips_recorded_at_header(self) -> None:
+        headers = ["Recorded At", "Transaction Type", "Amount"]
+        matched = fuzzy_find_header(headers, ("date", "transaction date"), exclude_recorded_date_headers=True)
+        self.assertIsNone(matched)
+
+    def test_suggested_mapping_prefers_date_over_recorded_at(self) -> None:
+        headers = ["Date", "Transaction Type", "Recorded At", "Amount"]
+        mapping = account_history.suggested_mapping(headers, {"bank_account_id": 7})
+        self.assertEqual(mapping.get("entry_date"), "Date")
+        self.assertEqual(mapping.get("recorded_at"), "Recorded At")
+
+    def test_register_scoped_mapping_rejects_recorded_at_as_entry_date(self) -> None:
+        headers = ["Recorded At", "Transaction Type", "Amount"]
+        mapping = account_history.suggested_mapping(headers, {"bank_account_id": 7})
+        self.assertIsNone(mapping.get("entry_date"))
+
+
+class RegisterXlsxImportTests(SimpleTestCase):
+    def _build_xlsx(self, headers: list[str], data_rows: list[list[object]]) -> bytes:
+        import io
+
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(headers)
+        for row in data_rows:
+            ws.append(row)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_xlsx_account_history_preserves_text_date(self) -> None:
+        raw = self._build_xlsx(["Date", "Amount", "Memo"], [["2/6/2026", "100", "test"]])
+        headers, rows = load_tabular_rows(raw, "register.xlsx", entity="account_history")
+        self.assertIn("Date", headers)
+        self.assertEqual(rows[0]["Date"], "2/6/2026")
+
+    def test_xlsx_account_history_formats_datetime_as_dd_mm(self) -> None:
+        from datetime import datetime
+
+        raw = self._build_xlsx(["Date", "Memo"], [[datetime(2026, 6, 2), "note"]])
+        headers, rows = load_tabular_rows(raw, "register.xlsx", entity="account_history")
+        self.assertEqual(rows[0]["Date"], "02/06/2026")
+
+    def test_xlsx_without_transaction_type_header_still_uses_dd_mm(self) -> None:
+        from datetime import datetime
+
+        raw = self._build_xlsx(["Date", "Memo", "Amount"], [[datetime(2026, 6, 2), "note", "50"]])
+        _headers, rows = load_tabular_rows(raw, "register.xlsx", entity="account_history")
+        self.assertEqual(rows[0]["Date"], "02/06/2026")
+
+    def test_xlsx_us_mm_dd_format_swaps_to_egyptian_june(self) -> None:
+        import io
+        from datetime import datetime
+
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Date", "Transaction Type", "Amount"])
+        date_cell = ws.cell(row=2, column=1, value=datetime(2026, 2, 6))
+        date_cell.number_format = "mm-dd-yy"
+        ws.cell(row=2, column=2, value="Payment")
+        ws.cell(row=2, column=3, value=800)
+        buf = io.BytesIO()
+        wb.save(buf)
+        _headers, rows = load_tabular_rows(buf.getvalue(), "11107-rawdata.xlsx", entity="account_history")
+        self.assertEqual(rows[0]["Date"], "02/06/2026")
+        self.assertEqual(parse_register_import_date(rows[0]["Date"]), date(2026, 6, 2))
+
+
 class RegisterCsvImportTests(SimpleTestCase):
     def test_load_csv_register_style_headers(self) -> None:
         raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
@@ -691,7 +798,9 @@ class RegisterCsvImportTests(SimpleTestCase):
         mock_default.return_value = bank
         mock_resolve.return_value = bank
         mock_split.return_value = (None, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
         headers, rows = load_tabular_rows(raw, "11107 Units Rental Revenues - rawdata.csv", entity="account_history")
@@ -709,6 +818,7 @@ class RegisterCsvImportTests(SimpleTestCase):
         self.assertEqual(payment["entry_name"], "Cash customer EGP: Unit8")
         self.assertEqual(payment["side"], "debit")
         self.assertEqual(payment["target_document"], "register_only")
+        self.assertEqual(payment["entry_date"], "2026-06-02")
 
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.BankRegisterEntry.objects")
@@ -723,7 +833,9 @@ class RegisterCsvImportTests(SimpleTestCase):
         mock_default.return_value = bank
         mock_resolve.return_value = bank
         mock_split.return_value = (split, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
         headers, rows = load_tabular_rows(raw, "11107 rawdata.csv", entity="account_history")
@@ -732,7 +844,9 @@ class RegisterCsvImportTests(SimpleTestCase):
         expense = preview["parsed_rows"][1]
         self.assertEqual(expense["transaction_type"], "Expense")
         self.assertEqual(expense["action"], "create")
-        self.assertEqual(expense["target_document"], "register_only")
+        # Register-page imports now always create the linked document (Expense page),
+        # so an Expense row routes to the expense target rather than a raw register row.
+        self.assertEqual(expense["target_document"], "expense")
         self.assertEqual(expense["side"], "credit")
 
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
@@ -749,7 +863,9 @@ class RegisterCsvImportTests(SimpleTestCase):
         mock_default.return_value = bank
         mock_resolve.return_value = bank
         mock_split.return_value = (split, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
         headers, rows = load_tabular_rows(raw, "11107 rawdata.csv", entity="account_history")
@@ -784,7 +900,9 @@ class RegisterCsvImportTests(SimpleTestCase):
         mock_default.return_value = bank
         mock_resolve.return_value = bank
         mock_split.return_value = (split, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
         headers, rows = load_tabular_rows(raw, "11107 rawdata.csv", entity="account_history")
@@ -807,6 +925,180 @@ class RegisterCsvImportTests(SimpleTestCase):
         side, amount = account_history._resolve_amount_and_side(row, mapping)
         self.assertEqual(side, "debit")
         self.assertEqual(amount, Decimal("800"))
+
+    def test_register_system_fields_when_bank_account_scoped(self) -> None:
+        fields = account_history.system_fields_for_options({"bank_account_id": 7})
+        keys = [field["key"] for field in fields]
+        self.assertIn("unit", keys)
+        self.assertIn("product_service", keys)
+        self.assertIn("debit", keys)
+        self.assertNotIn("balance", keys)
+
+    def test_suggested_mapping_register_skips_name_inference(self) -> None:
+        headers = ["Date", "Transaction Type", "unit 5", "Memo/Description", "Category"]
+        mapping = account_history.suggested_mapping(headers, {"bank_account_id": 7})
+        self.assertEqual(mapping.get("unit"), "unit 5")
+        self.assertIsNone(mapping.get("name"))
+
+    @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
+    @patch("core.import_services.account_history.BankRegisterEntry.objects")
+    @patch("core.import_services.account_history.resolve_split_account")
+    @patch("core.import_services.account_history.resolve_bank_account")
+    @patch("core.import_services.account_history._default_bank_account")
+    def test_register_payment_defaults_category_and_entry_name(
+        self, mock_default, mock_resolve, mock_split, mock_register, _mock_dup
+    ) -> None:
+        bank = SimpleNamespace(id=7, code="11107", name="Units Rental Revenues", starting_balance=Decimal("0"))
+        mock_default.return_value = bank
+        mock_resolve.return_value = bank
+        mock_split.return_value = (None, None)
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
+
+        raw = (FIXTURES / "sample_register_rawdata.csv").read_bytes()
+        headers, rows = load_tabular_rows(raw, "11107 rawdata.csv", entity="account_history")
+        mapping = account_history.suggested_mapping(headers, {"bank_account_id": 7})
+        preview = account_history.preview_rows(rows, headers, mapping, {"bank_account_id": 7})
+        payment = preview["parsed_rows"][0]
+        self.assertEqual(payment["entry_name"], "Cash customer EGP: Unit8")
+        self.assertEqual(payment["split_account_id"], 7)
+        self.assertTrue(preview["register_import_mode"])
+        self.assertFalse(preview["records_only_mode"])
+
+    def test_register_scoped_import_forces_live_coa_balances(self) -> None:
+        from core.import_services.base import apply_import_balance_policy
+
+        options = account_history.effective_register_import_options({"bank_account_id": 7})
+        self.assertTrue(options["update_coa_balances"])
+        # Register-page imports always create linked documents (Expense/Bill/
+        # Transfer/Invoice/Payment) and treat every row as new data: no GL dedup,
+        # only an exact full-column re-import is skipped.
+        self.assertTrue(options["create_linked_documents"])
+        self.assertFalse(options["skip_duplicates"])
+        self.assertFalse(options["update_existing"])
+        self.assertTrue(options["register_full_row_dedup"])
+        with patch("core.models.BankRegisterEntry") as mock_entry:
+            mock_entry.objects.aggregate.return_value = {"m": 0}
+            _, freeze_balances = apply_import_balance_policy(options)
+        self.assertFalse(freeze_balances)
+
+    def test_register_scoped_import_not_blocked_when_account_has_gl_rows(self) -> None:
+        # With linked-document creation on, the supplemental-import guard must NOT
+        # block a register import even if the account already has GL rows -- the
+        # router's row-level dedup prevents double-counting instead.
+        options = account_history.effective_register_import_options({"bank_account_id": 7})
+        parsed_rows = [{"action": "create", "errors": [], "skip_reason": None}]
+        with patch(
+            "core.import_services.account_history._account_has_gl_register_rows",
+            return_value=True,
+        ):
+            block = account_history._guard_supplemental_register_import(parsed_rows, options)
+        self.assertIsNone(block)
+
+
+class RegisterFullRowDedupTests(SimpleTestCase):
+    """Register-page imports: full-column dedup only, never against GL data."""
+
+    def _row(self, **overrides: object) -> dict:
+        row: dict = {
+            "action": "create",
+            "bank_account_code": "11107",
+            "entry_date": "2025-01-15",
+            "transaction_type": "Expense",
+            "num": "100",
+            "entry_name": "ACME Travel",
+            "memo": "Hotel block",
+            "split_account_raw": "51101 Cost of Tours",
+            "product_service": "",
+            "amount": "1500.00",
+            "side": SIDE_DEBIT,
+        }
+        row.update(overrides)
+        return row
+
+    def test_register_fingerprint_namespaced_and_sensitive(self) -> None:
+        from core.import_services.gl_transaction_router import (
+            REGISTER_ROW_FINGERPRINT_PREFIX,
+            build_gl_row_fingerprint_from_row,
+            build_register_row_fingerprint,
+        )
+
+        base = self._row()
+        fp = build_register_row_fingerprint(base)
+        self.assertTrue(fp.startswith(REGISTER_ROW_FINGERPRINT_PREFIX))
+        # Never collides with the GL fingerprint namespace.
+        self.assertNotEqual(fp, build_gl_row_fingerprint_from_row(base))
+        # Stable for an identical row.
+        self.assertEqual(fp, build_register_row_fingerprint(self._row()))
+        # Any changed column yields a different fingerprint -> created as new.
+        self.assertNotEqual(fp, build_register_row_fingerprint(self._row(memo="Different memo")))
+        self.assertNotEqual(fp, build_register_row_fingerprint(self._row(amount="1500.01")))
+
+    def test_gl_colliding_row_still_creates(self) -> None:
+        # A row whose loose key matches an existing GL row (existing_hashes hit)
+        # must NOT be skipped under register full-row dedup.
+        row = self._row()
+        account_history._preview_apply_upsert_match(
+            row,
+            bank_account=SimpleNamespace(id=7, code="11107"),
+            amount_raw=Decimal("1500.00"),
+            side=SIDE_DEBIT,
+            update_existing=False,
+            skip_duplicates=False,
+            create_linked_documents=True,
+            existing_hashes={"some-gl-entry-fingerprint"},
+            fp="some-gl-entry-fingerprint",
+            gl_known_keys=frozenset(),
+            register_full_row_dedup=True,
+            register_fingerprints=set(),
+        )
+        self.assertEqual(row["action"], "create")
+        self.assertTrue(str(row.get("register_row_fingerprint", "")).startswith("QB-REG-"))
+
+    def test_exact_reimport_skips(self) -> None:
+        from core.import_services.gl_transaction_router import build_register_row_fingerprint
+
+        row = self._row()
+        existing = {build_register_row_fingerprint(self._row())}
+        account_history._preview_apply_upsert_match(
+            row,
+            bank_account=SimpleNamespace(id=7, code="11107"),
+            amount_raw=Decimal("1500.00"),
+            side=SIDE_DEBIT,
+            update_existing=False,
+            skip_duplicates=False,
+            create_linked_documents=True,
+            existing_hashes=set(),
+            fp="entry-fp",
+            gl_known_keys=frozenset(),
+            register_full_row_dedup=True,
+            register_fingerprints=existing,
+        )
+        self.assertEqual(row["action"], "skip")
+        self.assertEqual(row["skip_reason"], "reimport_duplicate")
+
+    def test_changed_column_creates(self) -> None:
+        from core.import_services.gl_transaction_router import build_register_row_fingerprint
+
+        # Prior import had the original row; a row with a changed column is new.
+        existing = {build_register_row_fingerprint(self._row())}
+        row = self._row(memo="Updated memo", amount="2000.00")
+        account_history._preview_apply_upsert_match(
+            row,
+            bank_account=SimpleNamespace(id=7, code="11107"),
+            amount_raw=Decimal("2000.00"),
+            side=SIDE_DEBIT,
+            update_existing=False,
+            skip_duplicates=False,
+            create_linked_documents=True,
+            existing_hashes=set(),
+            fp="entry-fp",
+            gl_known_keys=frozenset(),
+            register_full_row_dedup=True,
+            register_fingerprints=existing,
+        )
+        self.assertEqual(row["action"], "create")
 
 
 from core.models import Bill
@@ -1140,7 +1432,9 @@ class GlLinkedImportTests(SimpleTestCase):
 
         mock_resolve.side_effect = resolve_side
         mock_split.return_value = (SimpleNamespace(id=3, code="61011"), None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_balance.return_value = Decimal("46147.50")
 
         raw = (FIXTURES / "sample_general_ledger_bank.csv").read_bytes()
@@ -1183,7 +1477,9 @@ class GlLinkedImportTests(SimpleTestCase):
 
         mock_resolve.side_effect = resolve_side
         mock_split.return_value = (SimpleNamespace(id=4, code="61011"), None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_balance.return_value = Decimal("46147.50")
 
         raw = (FIXTURES / "sample_general_ledger_bank.csv").read_bytes()
@@ -1262,7 +1558,9 @@ class GlLinkedImportTests(SimpleTestCase):
 
         mock_resolve.side_effect = resolve_side
         mock_split.return_value = (expense_acct, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_balance.return_value = Decimal("0")
         mock_preview_route.return_value = {
             "target_document": "expense",
@@ -1308,7 +1606,9 @@ class GlLinkedImportTests(SimpleTestCase):
         bank = SimpleNamespace(id=1, code="11101", name="NBE EGP", account_type="cash_and_equivalents", starting_balance=Decimal("46147.50"))
         mock_resolve.return_value = bank
         mock_split.return_value = (SimpleNamespace(id=3, code="61011"), None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_balance.return_value = Decimal("46147.50")
         mock_preview_route.return_value = {
             "target_document": "expense",
@@ -1548,7 +1848,9 @@ class TransactionRoutingTests(SimpleTestCase):
                         account_type="cash_and_equivalents",
                         receptionist_register=False,
                     )
-                    mock_register.filter.return_value.exists.return_value = False
+                    filtered = mock_register.filter.return_value
+                    filtered.filter.return_value = filtered
+                    filtered.exists.return_value = False
                     rows = [
                         {
                             "__section_account__": "11201 NBE EGP",
@@ -2694,7 +2996,9 @@ class TransferPreviewStrictTests(SimpleTestCase):
         mock_default.return_value = bank
         mock_resolve.return_value = bank
         mock_split.return_value = (None, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         rows = [
             {
@@ -2741,7 +3045,9 @@ class TransferPreviewStrictTests(SimpleTestCase):
         mock_default.return_value = bank
         mock_resolve.return_value = bank
         mock_split.return_value = (equity, None)
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
 
         rows = [
             {
@@ -2905,7 +3211,9 @@ class GlUpsertFingerprintTests(SimpleTestCase):
             receptionist_register=False,
         )
         mock_resolve.return_value = bank
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_bank_services.compute_account_balance.return_value = Decimal("0")
 
         rows = [
@@ -3045,7 +3353,9 @@ class GlUpsertFingerprintTests(SimpleTestCase):
             receptionist_register=False,
         )
         mock_resolve.return_value = bank
-        mock_register.filter.return_value.exists.return_value = False
+        filtered = mock_register.filter.return_value
+        filtered.filter.return_value = filtered
+        filtered.exists.return_value = False
         mock_bank_services.compute_account_balance.return_value = Decimal("0")
 
         rows = [
@@ -4178,3 +4488,19 @@ class SupplierMasterBannerIsolationTests(TestCase):
         supplier = Supplier.objects.filter(display_name="Banner Test Vendor Unique").first()
         self.assertIsNotNone(supplier)
         self.assertEqual(Bill.objects.filter(supplier=supplier, balance_due__gt=0).count(), 0)
+
+
+class RegisterDedupHelperTests(SimpleTestCase):
+    def test_normalize_register_memo_collapses_whitespace(self) -> None:
+        self.assertEqual(account_history._normalize_register_memo("  rent   june  "), "rent june")
+
+    def test_register_dedup_key_uses_normalized_memo(self) -> None:
+        key = account_history._register_dedup_key(
+            1,
+            date(2025, 1, 1),
+            Decimal("10.00"),
+            "  rent   june  ",
+            None,
+            SIDE_DEBIT,
+        )
+        self.assertEqual(key[3], "rent june")
