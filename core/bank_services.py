@@ -431,11 +431,8 @@ def _register_entry_affects_display_balance(
     gl_import_keys: set[GlImportRegisterKey] | None = None,
 ) -> bool:
     """Whether a register row should move the displayed running / list balance."""
-    if not getattr(entry, "affects_balance", True):
-        return False
-    if account is None or not _is_true_foreign_account(account):
-        return True
-    return _is_foreign_live_register_row(entry, gl_import_keys=gl_import_keys)
+    del account, gl_import_keys
+    return bool(getattr(entry, "affects_balance", True))
 
 
 def _entry_balance_magnitude(entry: BankRegisterEntry, account: BankAccount | None) -> Decimal:
@@ -465,7 +462,6 @@ def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
         for row in BankAccount.objects.filter(id__in=account_ids).select_related("currency")
     }
     out: dict[int, Decimal] = {account_id: Decimal("0") for account_id in account_ids}
-    gl_keys_by_account = _gl_import_register_keys_for_accounts(account_ids)
     qs = (
         BankRegisterEntry.objects.filter(bank_account_id__in=account_ids, affects_balance=True)
         .select_related("bank_account", "bank_account__currency")
@@ -473,18 +469,12 @@ def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
             "bank_account_id",
             "side",
             "amount",
-            "foreign_amount",
-            "exchange_rate",
-            "import_run_id",
             "affects_balance",
-            "raw_row_fingerprint",
-            "bank_account__currency_id",
         )
     )
     for entry in qs.iterator(chunk_size=1000):
         account = accounts.get(entry.bank_account_id) or entry.bank_account
-        gl_keys = gl_keys_by_account.get(entry.bank_account_id, set())
-        if not _register_entry_affects_display_balance(entry, account, gl_import_keys=gl_keys):
+        if not _register_entry_affects_display_balance(entry, account):
             continue
         out[entry.bank_account_id] = (
             out[entry.bank_account_id] + _ledger_signed_delta(entry, account)
@@ -557,18 +547,10 @@ def _receptionist_debit_total(*, date_from: date | None = None, date_to: date | 
 
 
 def _display_bank_balance(row: BankAccount, register_delta: Decimal) -> Decimal:
-    """Book balance for list display.
-
-    Foreign-currency COA: QuickBooks reference snapshot + live app-transaction delta only.
-    EGP / home currency: starting_balance + full register delta (unchanged).
-    """
+    """Book balance: starting_balance + cumulative signed register delta (all account currencies)."""
     delta = register_delta.quantize(TWO)
-    if _is_true_foreign_account(row):
-        return (_quickbooks_reference_balance(row) + delta).quantize(TWO)
     starting = Decimal(str(row.starting_balance or "0")).quantize(TWO)
-    if starting != Decimal("0"):
-        return (starting + delta).quantize(TWO)
-    return delta
+    return (starting + delta).quantize(TWO)
 
 
 def serialize_bank_account_list(
@@ -659,16 +641,12 @@ def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any
 
 
 def compute_register_balance_delta(account: BankAccount) -> Decimal:
-    """Signed register delta for balance display.
-
-    Foreign accounts: live app rows only (matches QB column when delta is zero).
-    EGP accounts: all balance-affecting register rows.
-    """
+    """Signed cumulative register delta from all balance-affecting rows."""
     return _bulk_manual_balance_deltas([account.id]).get(account.id, Decimal("0")).quantize(TWO)
 
 
 def compute_account_balance(account: BankAccount) -> Decimal:
-    """Full book balance: QuickBooks opening snapshot plus live register delta (import validation)."""
+    """Full book balance: starting_balance + cumulative register delta."""
     manual_delta = compute_register_balance_delta(account)
     total = _display_bank_balance(account, manual_delta)
     if getattr(account, "receptionist_register", False):
@@ -979,10 +957,7 @@ def _row_net(row: dict[str, Any]) -> Decimal:
 
 
 def _period_opening_balance(account: BankAccount, date_from: date | None) -> Decimal:
-    if _is_true_foreign_account(account):
-        opening = _quickbooks_reference_balance(account)
-    else:
-        opening = Decimal(str(account.starting_balance or "0")).quantize(TWO)
+    opening = Decimal(str(account.starting_balance or "0")).quantize(TWO)
     if not date_from:
         return opening
     prior = _manual_balance_delta_before(account, before_date=date_from, before_id=0)
@@ -1105,18 +1080,9 @@ def _manual_balance_delta_before(
         qs = qs.filter(entry_date__lte=date_to)
     if before_date:
         qs = qs.filter(Q(entry_date__lt=before_date) | Q(entry_date=before_date, id__lt=(before_id or 0)))
-    gl_keys = _gl_import_register_keys_for_accounts([account.id]).get(account.id, set())
     total = Decimal("0")
-    for entry in qs.only(
-        "side",
-        "amount",
-        "foreign_amount",
-        "exchange_rate",
-        "import_run_id",
-        "affects_balance",
-        "raw_row_fingerprint",
-    ).iterator(chunk_size=1000):
-        if not _register_entry_affects_display_balance(entry, account, gl_import_keys=gl_keys):
+    for entry in qs.only("side", "amount", "affects_balance").iterator(chunk_size=1000):
+        if not _register_entry_affects_display_balance(entry, account):
             continue
         total += _ledger_signed_delta(entry, account)
     return total.quantize(TWO)
@@ -1152,7 +1118,19 @@ def _register_row_matches_search(row: dict[str, Any], search: str) -> bool:
 def _register_entry_search_q(search: str) -> Q:
     """Build OR filter for register row text search (DB layer)."""
     from core.import_services.gl_transaction_router import resolve_supplier
-    from core.models import BillPayment, Expense
+    from core.models import (
+        Bill,
+        BillCategoryLine,
+        BillPayment,
+        BankTransfer,
+        CustomerProject,
+        Expense,
+        ExpenseLine,
+        Invoice,
+        InvoicePayment,
+        JournalEntry,
+        JournalEntryLine,
+    )
 
     q = (
         Q(memo__icontains=search)
@@ -1168,10 +1146,76 @@ def _register_entry_search_q(search: str) -> Q:
         | Q(unit_room__room_number__icontains=search)
         | Q(product_service__name__icontains=search)
         | Q(qb_extra__icontains=search)
+        | Q(source_type__icontains=search.replace(" ", "_"))
     )
     compact = search.replace(" ", "")
     if compact and compact != search:
         q |= Q(memo__icontains=compact) | Q(entry_name__icontains=compact)
+
+    invoice_payment_ids = (
+        InvoicePayment.objects.filter(
+            Q(reference_no__icontains=search)
+            | Q(customer_unit_label__icontains=search)
+            | Q(lines__invoice__invoice_no__icontains=search)
+        )
+        .values_list("id", flat=True)
+        .distinct()
+    )
+    if invoice_payment_ids:
+        q |= Q(source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT, source_id__in=invoice_payment_ids)
+
+    invoice_ids = Invoice.objects.filter(invoice_no__icontains=search).values_list("id", flat=True)
+    if invoice_ids:
+        q |= Q(source_type=BankRegisterEntry.SOURCE_INVOICE, source_id__in=invoice_ids)
+
+    journal_ids = (
+        JournalEntry.objects.filter(
+            Q(journal_no__icontains=search)
+            | Q(lines__customer__display_name__icontains=search)
+            | Q(lines__project__name__icontains=search)
+        )
+        .values_list("id", flat=True)
+        .distinct()
+    )
+    if journal_ids:
+        q |= Q(source_type=BankRegisterEntry.SOURCE_JOURNAL, source_id__in=journal_ids)
+
+    transfer_ids = (
+        BankTransfer.objects.filter(
+            Q(from_account__name__icontains=search)
+            | Q(from_account__code__icontains=search)
+            | Q(to_account__name__icontains=search)
+            | Q(to_account__code__icontains=search)
+        )
+        .values_list("id", flat=True)
+        .distinct()
+    )
+    if transfer_ids:
+        q |= Q(source_type=BankRegisterEntry.SOURCE_TRANSFER, source_id__in=transfer_ids)
+
+    bill_ids = Bill.objects.filter(bill_no__icontains=search).values_list("id", flat=True)
+    if bill_ids:
+        q |= Q(source_type=BankRegisterEntry.SOURCE_BILL, source_id__in=bill_ids)
+
+    project_ids = CustomerProject.objects.filter(name__icontains=search).values_list("id", flat=True)
+    if project_ids:
+        expense_ids = (
+            ExpenseLine.objects.filter(project_id__in=project_ids).values_list("expense_id", flat=True).distinct()
+        )
+        if expense_ids:
+            q |= Q(source_type=BankRegisterEntry.SOURCE_EXPENSE, source_id__in=expense_ids)
+        bill_ids_for_project = (
+            BillCategoryLine.objects.filter(project_id__in=project_ids).values_list("bill_id", flat=True).distinct()
+        )
+        if bill_ids_for_project:
+            q |= Q(source_type=BankRegisterEntry.SOURCE_BILL, source_id__in=bill_ids_for_project)
+        journal_ids_for_project = (
+            JournalEntryLine.objects.filter(project_id__in=project_ids)
+            .values_list("journal_entry_id", flat=True)
+            .distinct()
+        )
+        if journal_ids_for_project:
+            q |= Q(source_type=BankRegisterEntry.SOURCE_JOURNAL, source_id__in=journal_ids_for_project)
 
     supplier = resolve_supplier(search, search)
     if supplier:
@@ -1198,6 +1242,25 @@ def _register_entry_search_q(search: str) -> Q:
         if payment_ids:
             q |= Q(source_type=BankRegisterEntry.SOURCE_BILL_PAYMENT, source_id__in=payment_ids)
     return q
+
+
+def _filter_register_entries_by_search(
+    entries: list[BankRegisterEntry],
+    search: str,
+) -> list[BankRegisterEntry]:
+    """Match register rows on DB fields and enriched linked-document display fields."""
+    term = (search or "").strip()
+    if not term or not entries:
+        return entries
+    enrichment_map = build_register_enrichment_map(entries)
+    return [
+        entry
+        for entry in entries
+        if _register_row_matches_search(
+            serialize_register_entry(entry, enrichment=enrichment_map.get(entry.id)),
+            term,
+        )
+    ]
 
 
 def build_account_register(
@@ -1247,13 +1310,13 @@ def build_account_register(
         manual_qs = manual_qs.filter(entry_date__gte=parsed_from)
     if parsed_to:
         manual_qs = manual_qs.filter(entry_date__lte=parsed_to)
-    if search:
-        manual_qs = manual_qs.filter(_register_entry_search_q(search))
 
     ordering = _resolve_register_ordering(filters)
 
     if not account.receptionist_register:
         all_entries = list(manual_qs.order_by("entry_date", "created_at", "id"))
+        if search:
+            all_entries = _filter_register_entries_by_search(all_entries, search)
         opening = _period_opening_balance(account, parsed_from)
         gl_keys = _gl_import_register_keys_for_accounts([account.id]).get(account.id, set())
         chronological = [_manual_entry_to_light(entry, gl_import_keys=gl_keys) for entry in all_entries]
@@ -1286,25 +1349,14 @@ def build_account_register(
         }
 
     manual_entries = list(manual_qs)
+    if search:
+        manual_entries = _filter_register_entries_by_search(manual_entries, search)
     gl_keys = _gl_import_register_keys_for_accounts([account.id]).get(account.id, set())
     manual_light = [
         _manual_entry_to_light(r, gl_import_keys=gl_keys)
         for r in manual_entries
     ]
     if search:
-        manual_by_id = {r.id: r for r in manual_entries}
-        enrichment_map = build_register_enrichment_map(manual_entries)
-        manual_light = [
-            item
-            for item in manual_light
-            if _register_row_matches_search(
-                serialize_register_entry(
-                    manual_by_id[item["entry_id"]],
-                    enrichment=enrichment_map.get(item["entry_id"]),
-                ),
-                search,
-            )
-        ]
         rec_light = []
         for row in _receptionist_register_rows(date_from=None, date_to=None):
             if _register_row_matches_search(row, search):

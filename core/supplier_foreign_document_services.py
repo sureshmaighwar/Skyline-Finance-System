@@ -116,6 +116,13 @@ def extract_gl_fingerprint_from_memo(memo: str) -> str | None:
 
 def default_fx_workbook_path() -> Path:
     base = Path(getattr(settings, "PROJECT_GL_CSV_DIR", "QB-Data"))
+    for name in (
+        "SkyLine_Tours_Foreign_Currency_GL_v2.xlsx",
+        "SkyLine_Tours_Foreign_Currency_GL.xlsx",
+    ):
+        candidate = base / name
+        if candidate.is_file():
+            return candidate
     return base / "SkyLine_Tours_Foreign_Currency_GL_v2.xlsx"
 
 

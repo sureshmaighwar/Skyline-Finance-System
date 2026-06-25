@@ -87,6 +87,83 @@ class RegisterSearchFilterTests(TestCase):
         )
         self.assertGreaterEqual(filtered["count"], 1)
 
+    def test_build_register_search_finds_invoice_payment_by_invoice_no(self) -> None:
+        from core.bank_constants import SIDE_DEBIT
+        from core.bank_services import build_account_register
+        from core.models import (
+            BankRegisterEntry,
+            BankTransactionType,
+            Currency,
+            Invoice,
+            InvoiceLine,
+            InvoicePayment,
+            InvoicePaymentLine,
+        )
+
+        currency, _ = Currency.objects.get_or_create(
+            code="EGP",
+            defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
+        )
+        account = BankAccount.objects.create(
+            code=f"INV{date.today().strftime('%Y%m%d%H%M%S%f')}",
+            name="Invoice Payment Search Test",
+            account_type="cash_and_equivalents",
+            currency=currency,
+            starting_balance=Decimal("0"),
+            receptionist_register=False,
+        )
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="Payment")
+        invoice = Invoice.objects.create(
+            invoice_no="INV-SEARCH-99",
+            customer_unit_label="Unit 9",
+            invoice_date=date(2018, 3, 1),
+            currency=currency,
+            total=Decimal("100.00"),
+            subtotal=Decimal("100.00"),
+            balance_due=Decimal("0.00"),
+            status=Invoice.STATUS_PAID,
+        )
+        InvoiceLine.objects.create(
+            invoice=invoice,
+            description="Rental",
+            qty=Decimal("1"),
+            rate=Decimal("100.00"),
+            amount=Decimal("100.00"),
+        )
+        payment = InvoicePayment.objects.create(
+            customer_unit_label="Unit 9",
+            payment_date=date(2018, 3, 2),
+            deposit_account=account,
+            currency=currency,
+            reference_no="RCPT-SEARCH",
+            amount_received=Decimal("100.00"),
+            amount_applied=Decimal("100.00"),
+        )
+        InvoicePaymentLine.objects.create(
+            invoice_payment=payment,
+            invoice=invoice,
+            payment_amount=Decimal("100.00"),
+        )
+        BankRegisterEntry.objects.create(
+            bank_account=account,
+            entry_date=date(2018, 3, 2),
+            transaction_type=tx_type,
+            side=SIDE_DEBIT,
+            amount=Decimal("100.00"),
+            source_type=BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+            source_id=payment.id,
+            entry_name="Receive Payment",
+        )
+
+        filtered = build_account_register(
+            account,
+            filters={"search": "INV-SEARCH-99", "date_from": "2025-01-01", "date_to": "2025-12-31"},
+            page=1,
+            limit=50,
+        )
+        self.assertGreaterEqual(filtered["count"], 1)
+        self.assertEqual(filtered["results"][0].get("invoice_no"), "INV-SEARCH-99")
+
 
 class DefaultSideForKindTests(SimpleTestCase):
     def test_expense_is_credit(self):
@@ -698,7 +775,7 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             name="USD Cash",
             account_type="cash_and_equivalents",
             currency=self.usd,
-            starting_balance=Decimal("0.11"),
+            starting_balance=Decimal("0"),
             reference_balance=Decimal("0.11"),
         )
         self.tx_type, _ = BankTransactionType.objects.get_or_create(
@@ -715,16 +792,14 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             return Decimal(str(ending))
         rows = payload.get("results") or []
         if not rows:
-            from core.bank_services import _quickbooks_reference_balance
-
-            return _quickbooks_reference_balance(account)
+            return Decimal(str(account.starting_balance or "0"))
         return Decimal(str(rows[0].get("balance") or "0"))
 
-    def test_gl_import_row_does_not_affect_foreign_balance(self) -> None:
+    def test_egp_equivalent_amount_inflates_balance(self) -> None:
         from core.bank_services import compute_account_balance
         from core.models import BankRegisterEntry, BankTransactionType, ImportRun
 
-        tx_type, _ = BankTransactionType.objects.get_or_create(name="GL Freeze Test", defaults={"kind": "other"})
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="GL EGP Amount Test", defaults={"kind": "other"})
         run = ImportRun.objects.create(
             source_file_hash=f"fxtest{self.usd_account.code}",
             source_file_name="test.xlsx",
@@ -740,43 +815,31 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             affects_balance=True,
             source_type=BankRegisterEntry.SOURCE_MANUAL,
         )
-        self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("-32240.00"))
 
-    def test_legacy_manual_mismatch_does_not_affect_foreign_balance(self) -> None:
+    def test_native_amount_cumulative_balance(self) -> None:
         from core.bank_services import compute_account_balance
-        from core.models import BankRegisterEntry, BankTransactionType
+        from core.models import BankRegisterEntry, BankTransactionType, ImportRun
 
-        tx_type, _ = BankTransactionType.objects.get_or_create(name="Legacy Mismatch Test", defaults={"kind": "other"})
-        BankRegisterEntry.objects.create(
-            bank_account=self.usd_account,
-            entry_date=date(2025, 2, 1),
-            transaction_type=tx_type,
-            side=SIDE_CREDIT,
-            amount=Decimal("32240.00"),
-            foreign_amount=Decimal("620.00"),
-            affects_balance=True,
-            source_type=BankRegisterEntry.SOURCE_MANUAL,
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="GL Native Amount Test", defaults={"kind": "other"})
+        run = ImportRun.objects.create(
+            source_file_hash=f"fxnative{self.usd_account.code}",
+            source_file_name="test.xlsx",
         )
-        self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
-
-    def test_register_import_fingerprint_does_not_affect_foreign_balance(self) -> None:
-        from core.bank_services import compute_account_balance
-        from core.models import BankRegisterEntry, BankTransactionType
-
-        tx_type, _ = BankTransactionType.objects.get_or_create(name="Reg FP Test", defaults={"kind": "other"})
         BankRegisterEntry.objects.create(
             bank_account=self.usd_account,
-            entry_date=date(2025, 3, 1),
+            entry_date=date(2025, 1, 1),
             transaction_type=tx_type,
             side=SIDE_DEBIT,
-            amount=Decimal("50000.00"),
+            amount=Decimal("0.11"),
+            foreign_amount=Decimal("0.11"),
+            import_run_id=run.id,
             affects_balance=True,
-            raw_row_fingerprint="QB-REG-deadbeef",
             source_type=BankRegisterEntry.SOURCE_MANUAL,
         )
         self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
 
-    def test_gl_routed_expense_duplicate_does_not_affect_foreign_balance(self) -> None:
+    def test_duplicate_expense_flagged_no_double_count(self) -> None:
         from core.bank_services import compute_account_balance
         from core.models import BankRegisterEntry, BankTransactionType, Expense, ImportRun
 
@@ -790,7 +853,7 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             entry_date=date(2025, 9, 10),
             transaction_type=tx_type,
             side=SIDE_CREDIT,
-            amount=Decimal("26000.00"),
+            amount=Decimal("520.00"),
             foreign_amount=Decimal("520.00"),
             import_run_id=run.id,
             affects_balance=True,
@@ -810,16 +873,33 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             transaction_type=tx_type,
             side=SIDE_CREDIT,
             amount=Decimal("520.00"),
-            affects_balance=True,
+            affects_balance=False,
             source_type=BankRegisterEntry.SOURCE_EXPENSE,
             source_id=expense.id,
         )
-        self.assertEqual(compute_account_balance(self.usd_account), Decimal("0.11"))
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("-520.00"))
 
-    def test_live_transfers_net_to_quickbooks_plus_delta(self) -> None:
+    def test_history_plus_live_transfers_matches_excel_scenario(self) -> None:
         from core.accounting_docs_services import create_transfer
         from core.bank_services import compute_account_balance
+        from core.models import BankRegisterEntry, BankTransactionType, ImportRun
 
+        tx_type, _ = BankTransactionType.objects.get_or_create(name="GL History Net Test", defaults={"kind": "other"})
+        run = ImportRun.objects.create(
+            source_file_hash=f"hist{self.usd_account.code}",
+            source_file_name="test.xlsx",
+        )
+        BankRegisterEntry.objects.create(
+            bank_account=self.usd_account,
+            entry_date=date(2025, 1, 1),
+            transaction_type=tx_type,
+            side=SIDE_DEBIT,
+            amount=Decimal("0.11"),
+            foreign_amount=Decimal("0.11"),
+            import_run_id=run.id,
+            affects_balance=True,
+            source_type=BankRegisterEntry.SOURCE_MANUAL,
+        )
         create_transfer(
             {
                 "from_account_id": self.egp_account.id,
@@ -883,7 +963,7 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             user=None,
         )
         balance = self._register_balance(self.usd_account)
-        self.assertEqual(balance, Decimal("585.11"))
+        self.assertEqual(balance, Decimal("585.00"))
 
     def test_second_usd_entry_increases_cumulative_balance(self) -> None:
         from core.accounting_docs_services import create_transfer
@@ -912,4 +992,4 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             user=None,
         )
         balance = self._register_balance(self.usd_account)
-        self.assertEqual(balance, Decimal("685.11"))
+        self.assertEqual(balance, Decimal("685.00"))
