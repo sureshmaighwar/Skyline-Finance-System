@@ -36,7 +36,9 @@ export type RegisterEntryRow = {
     | "expense"
     | "journal"
     | "transfer"
+    | "bill"
     | "bill_payment"
+    | "invoice"
     | "invoice_payment";
   editable?: boolean;
   can_edit?: boolean;

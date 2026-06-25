@@ -24,6 +24,7 @@ export type RegisterColumnId =
   | "invoice_no"
   | "attachments"
   | "source"
+  | "linked_doc"
   | "debit"
   | "credit"
   | "amount"
@@ -50,13 +51,14 @@ const ALL_COLUMNS: { id: RegisterColumnId; label: string; default: boolean }[] =
   { id: "invoice_no", label: "Invoice No.", default: false },
   { id: "attachments", label: "Files", default: false },
   { id: "source", label: "Source", default: true },
+  { id: "linked_doc", label: "Linked document", default: true },
   { id: "debit", label: "Debit", default: true },
   { id: "credit", label: "Credit", default: true },
   { id: "amount", label: "Amount", default: true },
   { id: "balance", label: "Balance", default: true },
 ];
 
-const STORAGE_KEY = "skyline_bank_register_columns_v2";
+const STORAGE_KEY = "skyline_bank_register_columns_v3";
 
 function loadVisibleColumns(): Set<RegisterColumnId> {
   try {

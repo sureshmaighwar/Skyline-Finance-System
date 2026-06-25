@@ -55,6 +55,8 @@ const REGISTER_SOURCE_LABELS: Record<string, { label: string; className: string 
   manual: { label: "Manual", className: "bg-sky-100 text-sky-800" },
   receptionist: { label: "Receptionist", className: "bg-amber-100 text-amber-900" },
   bill_payment: { label: "Bill Payment", className: "bg-violet-100 text-violet-900" },
+  bill: { label: "Bill", className: "bg-orange-100 text-orange-900" },
+  invoice: { label: "Invoice", className: "bg-rose-100 text-rose-900" },
   expense: { label: "Expense", className: "bg-emerald-100 text-emerald-900" },
   journal: { label: "Journal", className: "bg-indigo-100 text-indigo-900" },
   transfer: { label: "Transfer", className: "bg-cyan-100 text-cyan-900" },
@@ -131,6 +133,7 @@ export function BankRegisterTable({
               {col("invoice_no") ? <th className="px-3 py-2 font-semibold">Invoice No.</th> : null}
               {col("attachments") ? <th className="px-3 py-2 font-semibold">Files</th> : null}
               {col("source") ? <th className="px-3 py-2 font-semibold">Source</th> : null}
+              {col("linked_doc") ? <th className="px-3 py-2 font-semibold">Linked document</th> : null}
               {col("debit") ? <th className="px-3 py-2 font-semibold text-right">Debit</th> : null}
               {col("credit") ? <th className="px-3 py-2 font-semibold text-right">Credit</th> : null}
               {col("amount") ? <th className="px-3 py-2 font-semibold text-right">Amount</th> : null}
@@ -204,6 +207,21 @@ export function BankRegisterTable({
                     {col("source") ? (
                       <td className="px-3 py-2">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${src.className}`}>{src.label}</span>
+                      </td>
+                    ) : null}
+                    {col("linked_doc") ? (
+                      <td className="px-3 py-2">
+                        {linkedPath && row.linked_doc_label ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(linkedPath)}
+                            className="text-left text-indigo-700 hover:underline"
+                          >
+                            {row.linked_doc_label}
+                          </button>
+                        ) : (
+                          cell(row.linked_doc_label)
+                        )}
                       </td>
                     ) : null}
                     {col("debit") ? (

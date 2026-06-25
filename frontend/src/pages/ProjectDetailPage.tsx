@@ -33,16 +33,16 @@ const SOURCE_LABELS: Record<string, string> = {
   expense: "Expense",
   bill: "Bill",
   journal: "Journal",
+  invoice: "Invoice",
+  invoice_payment: "Receive payment",
 };
-
-function formatTxSource(source: string): string {
-  return SOURCE_LABELS[source.toLowerCase()] ?? source;
-}
 
 const SOURCE_PATHS: Record<string, (id: number) => string> = {
   expense: (id) => `/dashboard/accounting-team/expenses/${id}`,
   bill: (id) => `/dashboard/accounting-team/bills/${id}`,
   journal: (id) => `/dashboard/accounting-team/journal-entries/${id}`,
+  invoice: (id) => `/dashboard/accounting-team/invoices/${id}`,
+  invoice_payment: (id) => `/dashboard/accounting-team/receive-payments/${id}`,
 };
 
 const TX_TYPE_FILTERS = [
@@ -50,7 +50,13 @@ const TX_TYPE_FILTERS = [
   ["expense", "Expense"],
   ["bill", "Bill"],
   ["journal", "Journal"],
+  ["invoice", "Invoice"],
+  ["invoice_payment", "Receive payment"],
 ] as const;
+
+function formatTxSource(source: string): string {
+  return SOURCE_LABELS[source.toLowerCase()] ?? source;
+}
 
 function transactionHref(row: ProjectTransactionRow): string | null {
   const builder = SOURCE_PATHS[row.source];

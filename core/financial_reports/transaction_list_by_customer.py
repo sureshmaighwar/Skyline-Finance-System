@@ -1,4 +1,4 @@
-"""Transaction list filtered by customer."""
+"""Transaction list grouped by customer and project (QuickBooks-style hierarchy)."""
 
 from __future__ import annotations
 
@@ -6,26 +6,24 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
-from core.financial_reports.ledger_rows import apply_ledger_sort, strip_ledger_sort_keys
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
-from core.models import Customer, ExpenseLine, Invoice, JournalEntryLine
+from core.models import Customer, CustomerProject, ExpenseLine, JournalEntryLine
+from core.project_services import _posting_flag, list_project_transactions
 
+REPORT_ID = "transaction_list_by_customer"
 TWO = Decimal("0.01")
-DEFAULT_COLUMNS: list[dict[str, Any]] = [
-    {"id": "entry_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
-    {"id": "customer", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"},
-    {"id": "source", "label": "Type", "default_visible": True, "sortable": True, "align": "left"},
-    {"id": "reference", "label": "Num", "default_visible": True, "sortable": True, "align": "left"},
-    {"id": "account_code", "label": "Account", "default_visible": True, "sortable": True, "align": "left"},
-    {"id": "description", "label": "Memo/Description", "default_visible": True, "sortable": True, "align": "left"},
-    {"id": "debit", "label": "Debit", "default_visible": True, "sortable": True, "align": "right"},
-    {"id": "credit", "label": "Credit", "default_visible": True, "sortable": True, "align": "right"},
-]
 
 
 def _quantize(value: Decimal) -> Decimal:
     return value.quantize(TWO, rounding=ROUND_HALF_UP)
+
+
+def _amount_decimal(raw: Any) -> Decimal:
+    try:
+        return Decimal(str(raw or "0"))
+    except Exception:
+        return Decimal("0")
 
 
 def _customer_filter(params: BaseReportParams) -> tuple[int | None, str]:
@@ -36,109 +34,70 @@ def _customer_filter(params: BaseReportParams) -> tuple[int | None, str]:
     return None, search
 
 
-def _resolve_customer_label(customer_id: int | None, fallback: str = "") -> str:
-    if not customer_id:
-        return fallback or "Unknown customer"
-    row = Customer.objects.filter(pk=customer_id).values_list("display_name", flat=True).first()
-    return row or fallback or f"Customer {customer_id}"
-
-
-def _collect_customer_rows(params: BaseReportParams) -> list[dict[str, Any]]:
-    customer_id, search = _customer_filter(params)
+def _collect_orphan_customer_rows(
+    customer_id: int,
+    *,
+    from_date,
+    to_date,
+    search: str,
+) -> list[dict[str, Any]]:
+    """Journal/expense lines tied to customer but not to a project."""
     rows: list[dict[str, Any]] = []
 
-    invoice_qs = Invoice.objects.filter(
-        invoice_date__gte=params.from_date,
-        invoice_date__lte=params.to_date,
-    )
-    if customer_id:
-        label = _resolve_customer_label(customer_id)
-        invoice_qs = invoice_qs.filter(customer_unit_label__iexact=label)
-    elif search:
-        invoice_qs = invoice_qs.filter(customer_unit_label__icontains=search)
-
-    for invoice in invoice_qs.order_by("invoice_date", "id"):
-        customer_label = invoice.customer_unit_label or "Unknown customer"
-        total = _quantize(Decimal(str(invoice.total or "0")))
-        rows.append(
-            {
-                "entry_date": invoice.invoice_date.isoformat(),
-                "customer": customer_label,
-                "source": "invoice",
-                "reference": invoice.invoice_no or str(invoice.id),
-                "account_code": "AR",
-                "account_name": "Accounts Receivable",
-                "description": invoice.memo or invoice.statement_memo or "Invoice",
-                "debit": str(total),
-                "credit": str(Decimal("0")),
-                "balance": "",
-                "_sort_date": invoice.invoice_date,
-                "_sort_id": invoice.id,
-                "_sort_source": 0,
-            }
-        )
-
     journal_qs = JournalEntryLine.objects.filter(
-        journal_entry__journal_date__gte=params.from_date,
-        journal_entry__journal_date__lte=params.to_date,
+        customer_id=customer_id,
+        project_id__isnull=True,
+        journal_entry__journal_date__gte=from_date,
+        journal_entry__journal_date__lte=to_date,
         journal_entry__voided_at__isnull=True,
-        customer_id__isnull=False,
-    ).select_related("journal_entry", "bank_account", "customer")
-    if customer_id:
-        journal_qs = journal_qs.filter(customer_id=customer_id)
-    elif search:
-        journal_qs = journal_qs.filter(customer__display_name__icontains=search)
+    ).select_related("journal_entry", "bank_account")
+    if search:
+        journal_qs = journal_qs.filter(journal_entry__memo__icontains=search)
 
     for line in journal_qs.order_by("journal_entry__journal_date", "line_no", "id"):
         je = line.journal_entry
         debit = _quantize(Decimal(str(line.debit or "0")))
         credit = _quantize(Decimal(str(line.credit or "0")))
+        amount = debit if debit > 0 else -credit
         rows.append(
             {
-                "entry_date": je.journal_date.isoformat(),
-                "customer": line.customer.display_name if line.customer_id else "",
-                "source": "journal",
-                "reference": f"JE-{je.journal_no}",
-                "account_code": line.bank_account.code if line.bank_account_id else "",
-                "account_name": line.bank_account.name if line.bank_account_id else "",
-                "description": line.description or je.memo or "",
-                "debit": str(debit),
-                "credit": str(credit),
-                "balance": "",
-                "_sort_date": je.journal_date,
-                "_sort_id": line.id,
-                "_sort_source": 1,
+                "date": je.journal_date.isoformat(),
+                "type": "Journal",
+                "number": f"JE-{je.journal_no}",
+                "posting": _posting_flag(je.status or ""),
+                "memo": line.description or je.memo or "",
+                "account_full_name": (
+                    f"{line.bank_account.code} {line.bank_account.name}" if line.bank_account_id else ""
+                ),
+                "amount": str(_quantize(amount)),
+                "id": f"journal:{line.id}",
             }
         )
 
     expense_line_qs = ExpenseLine.objects.filter(
-        expense__payment_date__gte=params.from_date,
-        expense__payment_date__lte=params.to_date,
-        customer_id__isnull=False,
-    ).select_related("expense", "chart_account", "customer")
-    if customer_id:
-        expense_line_qs = expense_line_qs.filter(customer_id=customer_id)
-    elif search:
-        expense_line_qs = expense_line_qs.filter(customer__display_name__icontains=search)
+        customer_id=customer_id,
+        project_id__isnull=True,
+        expense__payment_date__gte=from_date,
+        expense__payment_date__lte=to_date,
+    ).select_related("expense", "chart_account")
+    if search:
+        expense_line_qs = expense_line_qs.filter(description__icontains=search)
 
     for line in expense_line_qs.order_by("expense__payment_date", "id"):
         expense = line.expense
         amount = _quantize(Decimal(str(line.amount or "0")))
         rows.append(
             {
-                "entry_date": expense.payment_date.isoformat(),
-                "customer": line.customer.display_name if line.customer_id else "",
-                "source": "expense",
-                "reference": str(expense.ref_no or expense.id),
-                "account_code": line.chart_account.code if line.chart_account_id else "",
-                "account_name": line.chart_account.name if line.chart_account_id else "",
-                "description": line.description or expense.memo or "",
-                "debit": str(amount),
-                "credit": str(Decimal("0")),
-                "balance": "",
-                "_sort_date": expense.payment_date,
-                "_sort_id": line.id,
-                "_sort_source": 2,
+                "date": expense.payment_date.isoformat(),
+                "type": "Expense",
+                "number": str(expense.ref_no or expense.id),
+                "posting": "Yes",
+                "memo": line.description or expense.memo or "",
+                "account_full_name": (
+                    f"{line.chart_account.code} {line.chart_account.name}" if line.chart_account_id else ""
+                ),
+                "amount": str(amount),
+                "id": f"expense:{line.id}",
             }
         )
 
@@ -146,38 +105,198 @@ def _collect_customer_rows(params: BaseReportParams) -> list[dict[str, Any]]:
 
 
 def run_transaction_list_by_customer(params: BaseReportParams) -> dict[str, Any]:
-    """List customer-linked invoices, journal lines, and expense lines."""
-    rows = _collect_customer_rows(params)
-    rows = apply_ledger_sort(rows, params.sort_by, params.sort_dir)
+    """Build customer → project hierarchy with transaction counts."""
+    customer_id_filter, search = _customer_filter(params)
+    date_from = params.from_date.isoformat() if params.from_date else ""
+    date_to = params.to_date.isoformat() if params.to_date else ""
 
-    total_debit = _quantize(sum(Decimal(row["debit"] or "0") for row in rows))
-    total_credit = _quantize(sum(Decimal(row["credit"] or "0") for row in rows))
+    customers_qs = Customer.objects.filter(is_active=True).order_by("display_name", "name")
+    if customer_id_filter:
+        customers_qs = customers_qs.filter(pk=customer_id_filter)
+    elif search:
+        customers_qs = customers_qs.filter(display_name__icontains=search)
 
-    if not params.export_all:
-        start = (params.page - 1) * params.limit
-        end = start + params.limit
-        page_rows = rows[start:end]
-    else:
-        page_rows = rows
+    rows: list[dict[str, Any]] = []
+    grand_total = Decimal("0")
 
-    strip_ledger_sort_keys(page_rows)
-    columns = resolve_columns("transaction_list_by_customer", params.columns) or DEFAULT_COLUMNS
-    page_rows = apply_number_format_to_rows(page_rows, columns, params.number_format)
-    total_pages = max((len(rows) + params.limit - 1) // params.limit, 1)
+    for customer in customers_qs:
+        customer_label = customer.display_name or customer.name or f"Customer {customer.id}"
+        projects = list(
+            CustomerProject.objects.filter(customer_id=customer.id, is_active=True).order_by("name")
+        )
+
+        section_rows: list[dict[str, Any]] = []
+        customer_tx_count = 0
+        customer_total = Decimal("0")
+
+        for project in projects:
+            tx = list_project_transactions(
+                project.id,
+                search=search,
+                date_from=date_from,
+                date_to=date_to,
+                ordering="date",
+                page=1,
+                limit=100000,
+            )
+            project_rows = tx.get("results", [])
+            if not project_rows:
+                continue
+
+            txn_count = len(project_rows)
+            customer_tx_count += txn_count
+            header_label = project.name or ""
+            if customer_label and customer_label != project.name:
+                header_label = f"{project.name} — {customer_label}"
+
+            section_rows.append(
+                {
+                    "row_type": "group_header",
+                    "indent_level": 1,
+                    "label": f"{header_label} ({txn_count})",
+                    "section": str(customer.id),
+                    "row_key": f"group:{customer.id}:{project.id}",
+                    "count": txn_count,
+                    "amount": "",
+                }
+            )
+            project_total = Decimal("0")
+            for tx_row in project_rows:
+                amount = _amount_decimal(tx_row.get("amount"))
+                project_total += amount
+                section_rows.append(
+                    {
+                        "row_type": "detail",
+                        "indent_level": 2,
+                        "label": tx_row.get("date") or "",
+                        "section": str(customer.id),
+                        "row_key": f"detail:{customer.id}:{project.id}:{tx_row.get('id')}",
+                        "type": tx_row.get("type") or "",
+                        "number": tx_row.get("number") or "",
+                        "posting": tx_row.get("posting") or _posting_flag(tx_row.get("status") or ""),
+                        "memo": tx_row.get("memo") or "",
+                        "account_full_name": tx_row.get("account_full_name") or "",
+                        "amount": str(_quantize(amount)),
+                    }
+                )
+            project_total = _quantize(project_total)
+            customer_total += project_total
+            section_rows.append(
+                {
+                    "row_type": "group_total",
+                    "indent_level": 1,
+                    "label": f"Total for {project.name}",
+                    "section": str(customer.id),
+                    "row_key": f"group_total:{customer.id}:{project.id}",
+                    "amount": str(project_total),
+                }
+            )
+
+        orphan_rows = _collect_orphan_customer_rows(
+            customer.id,
+            from_date=params.from_date,
+            to_date=params.to_date,
+            search=search,
+        )
+        if orphan_rows:
+            txn_count = len(orphan_rows)
+            customer_tx_count += txn_count
+            section_rows.append(
+                {
+                    "row_type": "group_header",
+                    "indent_level": 1,
+                    "label": f"General ({txn_count})",
+                    "section": str(customer.id),
+                    "row_key": f"group:{customer.id}:general",
+                    "count": txn_count,
+                    "amount": "",
+                }
+            )
+            group_total = Decimal("0")
+            for tx_row in orphan_rows:
+                amount = _amount_decimal(tx_row.get("amount"))
+                group_total += amount
+                section_rows.append(
+                    {
+                        "row_type": "detail",
+                        "indent_level": 2,
+                        "label": tx_row.get("date") or "",
+                        "section": str(customer.id),
+                        "row_key": f"detail:{customer.id}:general:{tx_row.get('id')}",
+                        "type": tx_row.get("type") or "",
+                        "number": tx_row.get("number") or "",
+                        "posting": tx_row.get("posting") or "",
+                        "memo": tx_row.get("memo") or "",
+                        "account_full_name": tx_row.get("account_full_name") or "",
+                        "amount": str(_quantize(amount)),
+                    }
+                )
+            group_total = _quantize(group_total)
+            customer_total += group_total
+            section_rows.append(
+                {
+                    "row_type": "group_total",
+                    "indent_level": 1,
+                    "label": "Total for General",
+                    "section": str(customer.id),
+                    "row_key": f"group_total:{customer.id}:general",
+                    "amount": str(group_total),
+                }
+            )
+
+        if customer_tx_count == 0:
+            continue
+
+        rows.append(
+            {
+                "row_type": "section_header",
+                "indent_level": 0,
+                "label": f"{customer_label} ({customer_tx_count})",
+                "section": str(customer.id),
+                "row_key": f"section:{customer.id}",
+                "count": customer_tx_count,
+                "amount": "",
+            }
+        )
+        rows.extend(section_rows)
+        customer_total = _quantize(customer_total)
+        grand_total += customer_total
+        rows.append(
+            {
+                "row_type": "section_total",
+                "indent_level": 0,
+                "label": f"Total for {customer_label}",
+                "section": str(customer.id),
+                "row_key": f"section_total:{customer.id}",
+                "amount": str(customer_total),
+            }
+        )
+
+    grand_total = _quantize(grand_total)
+    rows.append(
+        {
+            "row_type": "grand_total",
+            "indent_level": 0,
+            "label": "TOTAL",
+            "row_key": "grand:total",
+            "amount": str(grand_total),
+        }
+    )
+
+    columns = resolve_columns(REPORT_ID, params.columns)
+    rows = apply_number_format_to_rows(rows, columns, params.number_format)
 
     return {
         "meta": {
             **letterhead_meta_dict(),
-            "title": REPORT_TITLES["transaction_list_by_customer"],
-            "report_id": "transaction_list_by_customer",
+            "title": REPORT_TITLES[REPORT_ID],
+            "report_id": REPORT_ID,
             "from_date": params.from_date.isoformat(),
             "to_date": params.to_date.isoformat(),
-            "render_mode": "table",
+            "render_mode": "hierarchy",
         },
         "columns": columns,
-        "rows": page_rows,
-        "count": len(rows),
-        "page": params.page,
-        "total_pages": total_pages,
-        "totals": {"total_debit": str(total_debit), "total_credit": str(total_credit)},
+        "rows": rows,
+        "count": len([row for row in rows if row.get("row_type") == "detail"]),
+        "totals": {"grand_total": str(grand_total)},
     }

@@ -112,7 +112,6 @@ TABULAR_PAGINATED = frozenset(
     {
         "general_ledger",
         "transaction_list_by_date",
-        "transaction_list_by_customer",
         "transaction_list_by_supplier",
         "transaction_detail_by_account",
         "open_invoices",

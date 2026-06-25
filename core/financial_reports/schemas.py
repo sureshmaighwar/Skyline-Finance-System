@@ -274,7 +274,7 @@ REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     "profit_loss_comparison": PROFIT_LOSS_COMPARISON_COLUMNS,
     "general_ledger": GENERAL_LEDGER_COLUMNS,
     "transaction_list_by_date": TRANSACTION_LIST_COLUMNS,
-    "transaction_list_by_customer": TRANSACTION_BY_PARTY_COLUMNS
+    "transaction_list_by_customer": TRANSACTION_LIST_BY_CUSTOMER_UNITS_FILES_COLUMNS
     + [{"id": "customer", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"}],
     "transaction_list_by_supplier": TRANSACTION_BY_PARTY_COLUMNS
     + [{"id": "supplier", "label": "Supplier", "default_visible": True, "sortable": True, "align": "left"}],
@@ -352,7 +352,7 @@ REPORT_DESCRIPTIONS: dict[str, str] = {
     "profit_loss_by_month": "Income and expenses by month (coming soon).",
     "general_ledger": "Detailed register and journal activity for a period.",
     "transaction_list_by_date": "All transactions sorted by date.",
-    "transaction_list_by_customer": "Customer invoices, journal lines, and expenses.",
+    "transaction_list_by_customer": "Customer/project transactions with expand/collapse groups.",
     "transaction_list_by_supplier": "Supplier bills, payments, and expenses.",
     "transaction_detail_by_account": "Detailed activity for one account.",
     "trial_balance": "Debit and credit balances with tie-out validation.",
@@ -445,7 +445,7 @@ RENDER_MODES: dict[str, str] = {
     "profit_loss_comparison": "hierarchy",
     "general_ledger": "table",
     "transaction_list_by_date": "table",
-    "transaction_list_by_customer": "table",
+    "transaction_list_by_customer": "hierarchy",
     "transaction_list_by_supplier": "table",
     "transaction_detail_by_account": "table",
     "trial_balance": "table",
