@@ -174,7 +174,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--file",
             default="",
-            help="FX workbook path (default: QB-Data/SkyLine_Tours_Foreign_Currency_GL_v2.xlsx).",
+            help="FX workbook path (default: QB-Data/SkyLine_Tours_Foreign_Currency_GL.xlsx).",
         )
         parser.add_argument("--account-code", type=str, default="", help="Limit to one COA code.")
         parser.add_argument(

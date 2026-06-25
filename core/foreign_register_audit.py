@@ -374,10 +374,10 @@ def resolve_fx_workbook_path(explicit: str = "") -> Path:
 
     candidates = [
         default_fx_workbook_path(),
-        Path(getattr(settings, "BASE_DIR", ".")) / "QB-Data" / "SkyLine_Tours_Foreign_Currency_GL_v2.xlsx",
         Path(getattr(settings, "BASE_DIR", ".")) / "QB-Data" / "SkyLine_Tours_Foreign_Currency_GL.xlsx",
-        Path("QB-Data") / "SkyLine_Tours_Foreign_Currency_GL_v2.xlsx",
+        Path(getattr(settings, "BASE_DIR", ".")) / "QB-Data" / "SkyLine_Tours_Foreign_Currency_GL_v2.xlsx",
         Path("QB-Data") / "SkyLine_Tours_Foreign_Currency_GL.xlsx",
+        Path("QB-Data") / "SkyLine_Tours_Foreign_Currency_GL_v2.xlsx",
     ]
     seen: set[str] = set()
     for candidate in candidates:
@@ -389,7 +389,7 @@ def resolve_fx_workbook_path(explicit: str = "") -> Path:
             return candidate
     raise FileNotFoundError(
         "Foreign currency GL workbook not found "
-        "(tried SkyLine_Tours_Foreign_Currency_GL_v2.xlsx and SkyLine_Tours_Foreign_Currency_GL.xlsx)"
+        "(tried SkyLine_Tours_Foreign_Currency_GL.xlsx and SkyLine_Tours_Foreign_Currency_GL_v2.xlsx)"
     )
 
 
