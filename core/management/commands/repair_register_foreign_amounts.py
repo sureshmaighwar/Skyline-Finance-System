@@ -315,34 +315,36 @@ class Command(BaseCommand):
                         )
 
             for account in foreign_accounts:
-                for entry in BankRegisterEntry.objects.filter(bank_account=account).iterator():
-                    if entry.id in updated_entry_ids:
-                        continue
-                    foreign = entry.foreign_amount
-                    if foreign is None:
-                        continue
-                    native = abs(Decimal(str(foreign))).quantize(TWO)
-                    if native == Decimal("0"):
-                        continue
-                    current = abs(Decimal(str(entry.amount or "0"))).quantize(TWO)
-                    if current == native:
-                        continue
-                    if is_gl_import_row(entry):
-                        pass
-                    elif not _is_history_row(entry) and entry.source_type not in (
-                        BankRegisterEntry.SOURCE_MANUAL,
-                        BankRegisterEntry.SOURCE_TRANSFER,
-                    ):
-                        continue
-                    self.stdout.write(
-                        f"  SWEEP {account.code} entry {entry.id}: amount {current} -> {native} (from foreign_amount)"
-                    )
-                    if not dry_run:
-                        _apply_native_amount(entry, native)
-                        entry.save(
-                            update_fields=["amount", "foreign_amount", "foreign_debit", "foreign_credit"]
+                if not duplicates_only:
+                    for entry in BankRegisterEntry.objects.filter(bank_account=account).iterator():
+                        if entry.id in updated_entry_ids:
+                            continue
+                        if is_gl_import_row(entry):
+                            continue
+                        foreign = entry.foreign_amount
+                        if foreign is None:
+                            continue
+                        native = abs(Decimal(str(foreign))).quantize(TWO)
+                        if native == Decimal("0"):
+                            continue
+                        current = abs(Decimal(str(entry.amount or "0"))).quantize(TWO)
+                        if current == native:
+                            continue
+                        if not _is_history_row(entry) and entry.source_type not in (
+                            BankRegisterEntry.SOURCE_MANUAL,
+                            BankRegisterEntry.SOURCE_TRANSFER,
+                        ):
+                            continue
+                        self.stdout.write(
+                            f"  SWEEP {account.code} entry {entry.id}: "
+                            f"amount {current} -> {native} (from foreign_amount)"
                         )
-                    stats["swept_from_foreign_amount"] += 1
+                        if not dry_run:
+                            _apply_native_amount(entry, native)
+                            entry.save(
+                                update_fields=["amount", "foreign_amount", "foreign_debit", "foreign_credit"]
+                            )
+                        stats["swept_from_foreign_amount"] += 1
 
                 restored = restore_gl_import_affects_balance(
                     account,
