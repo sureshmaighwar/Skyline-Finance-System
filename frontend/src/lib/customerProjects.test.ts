@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildProjectOptions, type ProjectDropdownRow } from "./customerProjects";
+import { buildBillProjectOptions, buildProjectOptions, type ProjectDropdownRow } from "./customerProjects";
 import { filterGroupedUnitOptions, normalizeSearchText } from "./rentalUnits";
 
 function project(partial: Partial<ProjectDropdownRow> & { id: number; name: string }): ProjectDropdownRow {
@@ -26,6 +26,17 @@ describe("buildProjectOptions", () => {
   it("encodes a project as unit:{name} so the label linkage matches", () => {
     const [opt] = buildProjectOptions([project({ id: 7, name: "Unit 5", is_unit: true })]);
     expect(opt.value).toBe("unit:Unit 5");
+    expect(opt.subLabel).toBe("Unit");
+  });
+});
+
+describe("buildBillProjectOptions", () => {
+  it("encodes a project as p:{id} for bill line project_id linkage", () => {
+    const [opt] = buildBillProjectOptions([
+      project({ id: 42, name: "Unit 5", is_unit: true, customer_name: "NDC" }),
+    ]);
+    expect(opt.value).toBe("p:42");
+    expect(opt.label).toBe("Unit 5");
     expect(opt.subLabel).toBe("Unit");
   });
 });

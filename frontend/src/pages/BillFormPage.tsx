@@ -31,7 +31,7 @@ import {
   type BillCategoryLine,
   type BillItemLine,
 } from "../lib/accountingDocs";
-import { deskTodayIso, formatExpenseMoney } from "../lib/expenses";
+import { deskTodayIso } from "../lib/expenses";
 import { buildTaxRatesById, computeBillLiveTotals } from "../lib/taxTotals";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -251,17 +251,13 @@ export default function BillFormPage() {
   });
 
   return (
-    <DashboardLayout role="accounting_team" contentWidth="wide" title={isNew ? "New Bill" : `Bill ${billNo || id}`} subtitle="Accounts payable bill entry.">
+    <DashboardLayout role="accounting_team" contentWidth="full" title={isNew ? "New Bill" : `Bill ${billNo || id}`} subtitle="Accounts payable bill entry.">
       <QbBackButton fallbackPath="/dashboard/accounting-team/bills" />
       <QbPageShell title={isNew ? "New Bill" : `Bill ${billNo || id}`} className="qb-page-compact qb-bill-form">
         <div className="qb-bill-layout">
           <QbCard className="qb-bill-main-card space-y-6 p-4 sm:p-6">
             <div className="qb-bill-hero">
               <h2 className="qb-bill-hero-title">Bill</h2>
-              <div className="qb-bill-balance xl:hidden">
-                <p className="qb-bill-balance-label">Total ({currencyCode})</p>
-                <p className="qb-bill-balance-value">{formatExpenseMoney(liveTotals.total, currencyCode)}</p>
-              </div>
             </div>
 
             {!headerCollapsed ? (
@@ -361,9 +357,7 @@ export default function BillFormPage() {
             {!isNew ? (
               <QbAttachmentZone attachments={detailQuery.data?.attachments ?? []} onUpload={() => toast.message("Upload when bill is saved.")} onDelete={() => undefined} />
             ) : null}
-            <div className="xl:hidden">
-              <QbDocumentTaxSummary {...liveTotals} currencyCode={currencyCode} />
-            </div>
+            <QbDocumentTaxSummary {...liveTotals} currencyCode={currencyCode} />
             {!isNew ? (
               <div className="mt-2">
                 <button type="button" className="text-sm text-red-600 hover:underline" onClick={() => setDeleteOpen(true)}>
@@ -387,9 +381,6 @@ export default function BillFormPage() {
               onSaveAndClose={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/bills") })}
               saving={saveMutation.isPending}
             />
-          </QbCard>
-          <QbCard className="qb-bill-totals-card hidden h-fit min-w-0 p-4 xl:block">
-            <QbDocumentTaxSummary {...liveTotals} currencyCode={currencyCode} variant="sidebar" />
           </QbCard>
         </div>
       </QbPageShell>

@@ -1,6 +1,7 @@
 import type { BillCategoryLine } from "../../../lib/accountingDocs";
 import { QbChartAccountSelect } from "../../bank/QbChartAccountSelect";
-import { formatNameSelection, parseNameSelection, QbNameSelect } from "./QbNameSelect";
+import { formatNameSelection, parseNameSelection } from "./QbNameSelect";
+import { QbBillCustomerProjectSelect } from "./QbBillCustomerProjectSelect";
 import { QbTaxModeSelect } from "./QbTaxModeSelect";
 import { QbEditableLineTable } from "./QbEditableLineTable";
 import { QbTaxSelect } from "./QbTaxSelect";
@@ -82,7 +83,7 @@ function BillCategoryLineFields({
   );
 
   const nameField = (
-    <QbNameSelect
+    <QbBillCustomerProjectSelect
       value={formatNameSelection(line.customer_id, line.project_id)}
       onChange={(v) => {
         const parsed = parseNameSelection(v);

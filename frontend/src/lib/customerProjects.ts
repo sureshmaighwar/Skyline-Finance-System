@@ -24,22 +24,36 @@ function unitSortKey(row: ProjectDropdownRow): number {
   return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
-/**
- * Project options for the customer dropdown. A project is stored as
- * `unit:{name}` so the existing customer-unit-label linkage matches it.
- * Unit-type projects are listed first (numeric order), then the rest by name.
- */
-export function buildProjectOptions(projects: ProjectDropdownRow[]): QbSelectOption[] {
+function sortProjectsForDropdown(projects: ProjectDropdownRow[]): ProjectDropdownRow[] {
   const units = projects.filter((p) => p.is_unit).slice();
   const others = projects.filter((p) => !p.is_unit).slice();
   units.sort((a, b) => unitSortKey(a) - unitSortKey(b) || a.name.localeCompare(b.name));
   others.sort((a, b) => a.name.localeCompare(b.name));
-  const toOption = (p: ProjectDropdownRow): QbSelectOption => ({
+  return [...units, ...others];
+}
+
+/**
+ * Project options for the invoice/receive-payment customer dropdown. A project is stored as
+ * `unit:{name}` so the existing customer-unit-label linkage matches it.
+ */
+export function buildProjectOptions(projects: ProjectDropdownRow[]): QbSelectOption[] {
+  return sortProjectsForDropdown(projects).map((p) => ({
     value: `${RENTAL_UNIT_PREFIX}${p.name}`,
     label: p.name,
     subLabel: p.is_unit ? "Unit" : "Project",
-  });
-  return [...units.map(toOption), ...others.map(toOption)];
+  }));
+}
+
+/**
+ * Project options for bill/expense/journal line Name columns. Values use `p:{id}` so
+ * `parseNameSelection` / `formatNameSelection` round-trip with numeric `project_id`.
+ */
+export function buildBillProjectOptions(projects: ProjectDropdownRow[]): QbSelectOption[] {
+  return sortProjectsForDropdown(projects).map((p) => ({
+    value: `p:${p.id}`,
+    label: p.name,
+    subLabel: p.is_unit ? "Unit" : p.customer_name ? `Project · ${p.customer_name}` : "Project",
+  }));
 }
 
 export function buildRoomOptions(rooms: { id: number; label: string }[]): QbSelectOption[] {

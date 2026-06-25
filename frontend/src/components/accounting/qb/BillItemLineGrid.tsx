@@ -4,7 +4,8 @@ import api from "../../../api";
 import { apiData } from "../../../envelope";
 import type { BillItemLine } from "../../../lib/accountingDocs";
 import { QbEditableLineTable } from "./QbEditableLineTable";
-import { formatNameSelection, parseNameSelection, QbNameSelect } from "./QbNameSelect";
+import { formatNameSelection, parseNameSelection } from "./QbNameSelect";
+import { QbBillCustomerProjectSelect } from "./QbBillCustomerProjectSelect";
 import { QbTaxSelect } from "./QbTaxSelect";
 import { QbAmountInput, QbLineActions, QbSearchableSelect } from "../../expenses/qb/QbShell";
 
@@ -106,7 +107,7 @@ function BillItemLineFields({
   );
 
   const nameField = (
-    <QbNameSelect
+    <QbBillCustomerProjectSelect
       value={formatNameSelection(line.customer_id, line.project_id)}
       onChange={(v) => {
         const parsed = parseNameSelection(v);

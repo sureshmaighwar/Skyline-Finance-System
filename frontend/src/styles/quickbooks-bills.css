@@ -10,16 +10,9 @@
 }
 
 .qb-bill-form .qb-bill-layout {
-  display: grid;
-  gap: 1.5rem;
+  display: block;
   min-width: 0;
   width: 100%;
-}
-
-@media (min-width: 1280px) {
-  .qb-bill-form .qb-bill-layout {
-    grid-template-columns: minmax(0, 1fr) 280px;
-  }
 }
 
 .qb-bill-form .qb-bill-main-card {
@@ -131,7 +124,7 @@
 }
 
 .qb-bill-form .qb-line-grid-desktop table {
-  min-width: 720px;
+  min-width: 960px;
 }
 
 .qb-bill-form .qb-line-grid-desktop tbody tr:nth-child(even) {
