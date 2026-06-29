@@ -147,6 +147,36 @@ class RegisterManualRouterIntegrationTests(TestCase):
         self.assertTrue(rows.filter(bank_account=self.cash_account, side=SIDE_CREDIT).exists())
         self.assertTrue(rows.filter(bank_account=self.other_cash, side=SIDE_DEBIT).exists())
 
+    def test_transfer_with_non_bank_account_raises_instead_of_journal(self) -> None:
+        with self.assertRaisesMessage(ValueError, "Transfer requires another bank/cash account"):
+            create_register_entry(
+                self.cash_account,
+                self._payload(
+                    transaction_type_id=self.transfer_type.id,
+                    side=SIDE_CREDIT,
+                    chart_account_id=self.expense_account.id,
+                    amount=Decimal("40.00"),
+                ),
+                self.user,
+            )
+        self.assertFalse(JournalEntry.objects.exists())
+        self.assertFalse(BankRegisterEntry.objects.filter(source_type=BankRegisterEntry.SOURCE_TRANSFER).exists())
+
+    def test_transfer_with_same_register_account_raises(self) -> None:
+        with self.assertRaisesMessage(ValueError, "must be different"):
+            create_register_entry(
+                self.cash_account,
+                self._payload(
+                    transaction_type_id=self.transfer_type.id,
+                    side=SIDE_CREDIT,
+                    chart_account_id=self.cash_account.id,
+                    amount=Decimal("40.00"),
+                ),
+                self.user,
+            )
+        self.assertFalse(JournalEntry.objects.exists())
+        self.assertFalse(BankRegisterEntry.objects.filter(source_type=BankRegisterEntry.SOURCE_TRANSFER).exists())
+
     def test_bill_payment_creates_payment_and_cash_row(self) -> None:
         create_register_entry(
             self.cash_account,

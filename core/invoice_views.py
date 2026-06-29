@@ -25,7 +25,7 @@ def _parse_invoice_filters(request: Request) -> dict:
     params = request.query_params
     customer_room_id = params.get("customer_room_id")
     return {
-        "search": params.get("search") or "",
+        "search": params.get("search") or params.get("q") or "",
         "invoice_no": params.get("invoice_no") or "",
         "date_from": params.get("date_from") or None,
         "date_to": params.get("date_to") or None,

@@ -141,6 +141,11 @@ export default function BankRegisterEntryPage() {
     () => manualRegisterTxTypes.map((t) => ({ value: String(t.id), label: t.name, kind: t.kind })),
     [manualRegisterTxTypes],
   );
+  const selectedTxType = useMemo(
+    () => txTypesQuery.data?.find((t) => String(t.id) === transactionTypeId),
+    [transactionTypeId, txTypesQuery.data],
+  );
+  const isTransferType = (selectedTxType?.name || "").trim().toLowerCase() === "transfer";
 
   useEffect(() => {
     if (!transactionTypeId || !txTypesQuery.data) return;
@@ -183,6 +188,16 @@ export default function BankRegisterEntryPage() {
         toast.error("Date, transaction type, side, and amount are required.");
       }
       return false;
+    }
+    if (isTransferType) {
+      if (!chartAccountId) {
+        toast.error("Choose the other bank/cash account in Category for a transfer.");
+        return false;
+      }
+      if (chartAccountId === String(account?.id)) {
+        toast.error("Transfer Category must be a different bank/cash account.");
+        return false;
+      }
     }
     return true;
   };
@@ -254,17 +269,19 @@ export default function BankRegisterEntryPage() {
   }, [amount, exchangeRate, entryCurrencyCode, accountCurrencyCode, currenciesQuery.data]);
 
   useEffect(() => {
-    if (account?.id && !categoryTouchedRef.current) {
-      setChartAccountId(String(account.id));
+    if (!isTransferType) return;
+    if (chartAccountId && chartAccountId === String(account?.id)) {
+      setChartAccountId("");
+      categoryTouchedRef.current = true;
     }
-  }, [account?.id]);
+  }, [account?.id, chartAccountId, isTransferType]);
 
   const clearForm = () => {
     setMemo("");
     setAmount("");
     setUnitValue("");
     categoryTouchedRef.current = false;
-    setChartAccountId(account?.id ? String(account.id) : "");
+    setChartAccountId("");
     setProductServiceId("");
     setFieldErrors({});
   };
@@ -543,13 +560,15 @@ export default function BankRegisterEntryPage() {
                   />
                 </div>
                 <QbChartAccountSelect
-                  label="Category"
+                  label={isTransferType ? "Transfer account" : "Category"}
                   value={chartAccountId}
+                  accountType={isTransferType ? "cash_and_equivalents" : undefined}
                   pickerContext="register_line"
                   onChange={(value) => {
                     categoryTouchedRef.current = true;
                     setChartAccountId(value);
                   }}
+                  placeholder={isTransferType ? "Select other bank/cash account..." : undefined}
                 />
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Debit or Credit</label>

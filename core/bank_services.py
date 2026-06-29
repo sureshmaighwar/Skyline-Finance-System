@@ -265,8 +265,12 @@ def serialize_register_entry(
     if transfer_label and source_type == BankRegisterEntry.SOURCE_TRANSFER:
         display_category = transfer_label
     ref_no = extra.get("ref_no") or getattr(row, "ref_number", "") or ""
+    bank_account = getattr(row, "bank_account", None)
+    bank_account_id = getattr(row, "bank_account_id", None)
     account_currency_code = (
-        row.bank_account.currency.code if row.bank_account_id and row.bank_account.currency_id else "EGP"
+        bank_account.currency.code
+        if bank_account_id and bank_account and getattr(bank_account, "currency_id", None)
+        else "EGP"
     )
     entry_currency = getattr(row, "entry_currency", None)
     entry_currency_code = entry_currency.code if entry_currency else account_currency_code
@@ -556,7 +560,7 @@ def _display_bank_balance(row: BankAccount, register_delta: Decimal) -> Decimal:
 def serialize_bank_account_list(
     row: BankAccount,
     *,
-    manual_delta: Decimal,
+    manual_delta: Decimal = Decimal("0"),
     receptionist_total: Decimal | None = None,
 ) -> dict[str, Any]:
     del receptionist_total
@@ -594,7 +598,16 @@ def list_bank_accounts(*, filters: dict, page: int, limit: int) -> dict[str, Any
     qs = BankAccount.objects.select_related("currency", "parent", "updated_by").order_by("code")
     search = (filters.get("search") or "").strip()
     if search:
-        qs = qs.filter(Q(code__icontains=search) | Q(name__icontains=search))
+        qs = qs.filter(
+            Q(code__icontains=search)
+            | Q(name__icontains=search)
+            | Q(description__icontains=search)
+            | Q(detail_type__icontains=search)
+            | Q(account_type__icontains=search)
+            | Q(currency__code__icontains=search)
+            | Q(parent__code__icontains=search)
+            | Q(parent__name__icontains=search)
+        )
     account_type = (filters.get("account_type") or "").strip()
     if account_type:
         qs = qs.filter(account_type=account_type)

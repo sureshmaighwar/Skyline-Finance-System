@@ -7,6 +7,7 @@ import api from "../api";
 import { apiData } from "../envelope";
 import { DashboardLayout, DashboardPageActions } from "../components/dashboard-layout";
 import { Badge, Button, Card, CompactFilterBar, DataTable, Field, Input, Pagination, SectionHeader } from "../components/ui";
+import { downloadBlob } from "../lib/utils";
 
 type AuditRow = {
   id: number;
@@ -116,6 +117,16 @@ export default function AdminSecurityPage() {
     [],
   );
 
+  async function exportAuditCsv() {
+    try {
+      const res = await api.get("/api/admin/security/audit-logs/export", { responseType: "blob" });
+      downloadBlob(res.data as Blob, `security-audit-log-${new Date().toISOString().slice(0, 10)}.csv`);
+      toast.success("Audit export downloaded.");
+    } catch {
+      toast.error("Audit export failed.");
+    }
+  }
+
   return (
     <DashboardLayout
       role="admin"
@@ -131,7 +142,7 @@ export default function AdminSecurityPage() {
           <Button
             variant="ghost"
             className="border border-slate-200 bg-white"
-            onClick={() => window.open("/api/admin/security/audit-logs/export.csv", "_blank")}
+            onClick={exportAuditCsv}
           >
             Export audit CSV
           </Button>

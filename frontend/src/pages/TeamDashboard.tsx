@@ -568,7 +568,7 @@ export default function TeamDashboard() {
 
   async function exportCsv() {
     try {
-      const res = await api.get("/api/transactions/clearance/export.csv", {
+      const res = await api.get("/api/transactions/clearance/export", {
         responseType: "blob",
         params: {
           date_from: reportFilters.date_from || undefined,

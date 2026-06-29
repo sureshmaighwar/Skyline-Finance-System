@@ -48,7 +48,7 @@ export function QbDocumentFooter({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {splitOptions.length > 0 ? (
-          <QbSplitButton label={saveLabel} onPrimary={onSave} options={splitOptions} />
+          <QbSplitButton label={saving ? "Saving..." : saveLabel} onPrimary={onSave} options={splitOptions} disabled={saving} />
         ) : (
           <button type="button" disabled={saving} onClick={onSave} className="qb-btn-primary rounded px-6 py-2 text-sm font-semibold disabled:opacity-60">
             {saving ? "Saving…" : saveLabel}

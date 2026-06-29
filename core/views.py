@@ -925,6 +925,8 @@ def _payment_clearance_queryset(request: Request):
             "transaction_type",
             "reservation",
             "reservation__room",
+            "reservation__user",
+            "reservation__platform",
             "accounting_rate",
         )
         .order_by("-processed_at", "-id")
@@ -942,6 +944,16 @@ def _payment_clearance_queryset(request: Request):
             | Q(transaction_status__icontains=search)
             | Q(created_by__icontains=search)
             | Q(payment_reference__icontains=search)
+            | Q(transaction_type__type__icontains=search)
+            | Q(reservation__ota_source__icontains=search)
+            | Q(reservation__ota_reservation_id__icontains=search)
+            | Q(reservation__user__firstname__icontains=search)
+            | Q(reservation__user__lastname__icontains=search)
+            | Q(reservation__user__email__icontains=search)
+            | Q(reservation__user__mobile__icontains=search)
+            | Q(reservation__room__room_number__icontains=search)
+            | Q(reservation__room__room_name__icontains=search)
+            | Q(reservation__platform__name__icontains=search)
             | Q(clearance_records__payer_name__icontains=search)
             | Q(clearance_records__payee_name__icontains=search)
             | Q(clearance_records__head_received_from_name__icontains=search)
@@ -1899,9 +1911,14 @@ class CustomRoomTotalReportView(APIView):
 
 def _ceo_clearance_queryset(request: Request, *, mode: str):
     """mode: 'review' (pending CEO) or 'history' (CEO acted)."""
-    qs = PaymentClearance.objects.select_related("transaction_log", "transaction_log__transaction_type").order_by(
-        "-transaction_log__processed_at", "-id"
-    )
+    qs = PaymentClearance.objects.select_related(
+        "transaction_log",
+        "transaction_log__transaction_type",
+        "transaction_log__reservation",
+        "transaction_log__reservation__room",
+        "transaction_log__reservation__user",
+        "transaction_log__reservation__platform",
+    ).order_by("-transaction_log__processed_at", "-id")
     if mode == "review":
         qs = qs.filter(
             clearance_status=PaymentClearance.APPROVED_HEAD,
@@ -1928,6 +1945,16 @@ def _ceo_clearance_queryset(request: Request, *, mode: str):
             qs = qs.filter(
                 Q(transaction_log__payment_method__icontains=search)
                 | Q(transaction_log__transaction_type__type__icontains=search)
+                | Q(transaction_log__payment_reference__icontains=search)
+                | Q(transaction_log__reservation__ota_source__icontains=search)
+                | Q(transaction_log__reservation__ota_reservation_id__icontains=search)
+                | Q(transaction_log__reservation__user__firstname__icontains=search)
+                | Q(transaction_log__reservation__user__lastname__icontains=search)
+                | Q(transaction_log__reservation__user__email__icontains=search)
+                | Q(transaction_log__reservation__user__mobile__icontains=search)
+                | Q(transaction_log__reservation__room__room_number__icontains=search)
+                | Q(transaction_log__reservation__room__room_name__icontains=search)
+                | Q(transaction_log__reservation__platform__name__icontains=search)
                 | Q(payer_name__icontains=search)
                 | Q(payee_name__icontains=search)
                 | Q(head_received_from_name__icontains=search)

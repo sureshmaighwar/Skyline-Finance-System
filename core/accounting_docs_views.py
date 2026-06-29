@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 def _parse_doc_filters(request: Request) -> dict:
     params = request.query_params
     return {
-        "search": params.get("search") or "",
+        "search": params.get("search") or params.get("q") or "",
         "date_from": params.get("date_from") or None,
         "date_to": params.get("date_to") or None,
         "is_posted": params.get("is_posted"),
@@ -60,7 +60,7 @@ def _parse_supplier_tx_filters(request: Request) -> dict[str, Any]:
     date_from = params.get("date_from") or None
     date_to = params.get("date_to") or None
     return {
-        "search": params.get("search") or "",
+        "search": params.get("search") or params.get("q") or "",
         "date_from": date.fromisoformat(date_from) if date_from else None,
         "date_to": date.fromisoformat(date_to) if date_to else None,
         "tx_type": params.get("type") or None,

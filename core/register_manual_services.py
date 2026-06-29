@@ -589,9 +589,53 @@ def _create_linked_document(
     currency_id = _document_currency_id(account, payload, fx)
     exchange_rate = _document_exchange_rate(fx)
     side = payload.get("side") or SIDE_DEBIT
-    split_account = _coerce_split_account(account, payload)
     entry_name = _build_entry_name(payload)
     supplier = get_or_create_register_misc_supplier(account.currency_id, user)
+
+    if target == "transfer":
+        chart_id = payload.get("chart_account_id")
+        if not chart_id:
+            raise ValueError("Transfer requires selecting the other bank/cash account in Category.")
+        split_account = BankAccount.objects.filter(pk=int(chart_id), is_active=True).first()
+        if split_account is None:
+            raise ValueError("Transfer counterparty account was not found.")
+        if split_account.id == account.id:
+            raise ValueError("Transfer counterparty account must be different from this register account.")
+        if not is_bank_cash_account(split_account):
+            raise ValueError("Transfer requires another bank/cash account. Use Journal Entry for non-bank accounts.")
+        doc_id = _create_transfer_linked(
+            account,
+            payload,
+            user,
+            amount=amount,
+            side=side,
+            split_account=split_account,
+            entry_name=entry_name,
+            currency_id=currency_id,
+            exchange_rate=exchange_rate,
+        )
+        stamp_register_fx_on_bank_account(BankRegisterEntry.SOURCE_TRANSFER, doc_id, account.id, fx)
+        return BankRegisterEntry.SOURCE_TRANSFER, doc_id
+
+    chart_id = payload.get("chart_account_id")
+    if chart_id and int(chart_id) == account.id and target in {
+        "expense",
+        "journal_entry",
+        "bill",
+        "vendor_credit",
+        "bill_payment",
+    }:
+        raise ValueError("Category account must be different from this register account.")
+
+    split_account = _coerce_split_account(account, payload)
+    if split_account.id == account.id and target in {
+        "expense",
+        "journal_entry",
+        "bill",
+        "vendor_credit",
+        "bill_payment",
+    }:
+        raise ValueError("Category account must be different from this register account.")
 
     if target == "expense":
         doc_id = _create_expense_linked(
@@ -621,35 +665,6 @@ def _create_linked_document(
         )
         stamp_register_fx_on_bank_account(BankRegisterEntry.SOURCE_JOURNAL, doc_id, account.id, fx)
         return BankRegisterEntry.SOURCE_JOURNAL, doc_id
-
-    if target == "transfer":
-        if not payload.get("chart_account_id") or not is_bank_cash_account(split_account):
-            doc_id = _create_journal_linked(
-                account,
-                payload,
-                user,
-                amount=amount,
-                side=side,
-                split_account=split_account,
-                entry_name=entry_name,
-                currency_id=currency_id,
-                exchange_rate=exchange_rate,
-            )
-            stamp_register_fx_on_bank_account(BankRegisterEntry.SOURCE_JOURNAL, doc_id, account.id, fx)
-            return BankRegisterEntry.SOURCE_JOURNAL, doc_id
-        doc_id = _create_transfer_linked(
-            account,
-            payload,
-            user,
-            amount=amount,
-            side=side,
-            split_account=split_account,
-            entry_name=entry_name,
-            currency_id=currency_id,
-            exchange_rate=exchange_rate,
-        )
-        stamp_register_fx_on_bank_account(BankRegisterEntry.SOURCE_TRANSFER, doc_id, account.id, fx)
-        return BankRegisterEntry.SOURCE_TRANSFER, doc_id
 
     if target == "bill":
         doc_id = _create_bill_linked(

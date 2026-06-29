@@ -216,7 +216,7 @@ export async function exportBankAccountsCsv(params: Record<string, string | unde
   });
   const q = qs.toString();
   try {
-    const res = await api.get(`/api/bank-accounts/export.csv${q ? `?${q}` : ""}`, { responseType: "blob" });
+    const res = await api.get(`/api/bank-accounts/export${q ? `?${q}` : ""}`, { responseType: "blob" });
     downloadBlob(res.data as Blob, `bank-accounts-${new Date().toISOString().slice(0, 10)}.csv`);
     return;
   } catch {

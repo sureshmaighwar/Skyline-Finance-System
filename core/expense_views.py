@@ -33,7 +33,7 @@ from core.utils import fail, ok
 def _parse_filters(request: Request) -> dict:
     params = request.query_params
     filters: dict = {
-        "search": params.get("search") or "",
+        "search": params.get("search") or params.get("q") or "",
         "date_from": params.get("date_from") or None,
         "date_to": params.get("date_to") or None,
         "payee_room_id": params.get("payee_room_id") or None,

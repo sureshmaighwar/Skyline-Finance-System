@@ -37,7 +37,7 @@ def _register_page_limit(request: Request) -> tuple[int, int, bool]:
 def _parse_bank_filters(request: Request) -> dict:
     params = request.query_params
     return {
-        "search": params.get("search") or "",
+        "search": params.get("search") or params.get("q") or "",
         "account_type": params.get("account_type") or "",
         "is_active": params.get("is_active"),
         "ordering": params.get("ordering") or "code",

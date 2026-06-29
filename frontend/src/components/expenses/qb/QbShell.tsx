@@ -77,10 +77,12 @@ export function QbSplitButton({
   label,
   options,
   onPrimary,
+  disabled,
 }: {
   label: string;
   options: { label: string; onClick: () => void }[];
   onPrimary: () => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -88,13 +90,19 @@ export function QbSplitButton({
   useCloseOnOutsideClick(open, () => setOpen(false), [triggerRef, panelRef]);
   return (
     <div ref={triggerRef} className="relative inline-flex">
-      <button type="button" onClick={onPrimary} className="qb-btn-primary rounded-l px-4 py-2 text-sm font-medium">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onPrimary}
+        className="qb-btn-primary rounded-l px-4 py-2 text-sm font-medium disabled:opacity-60"
+      >
         {label}
       </button>
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        className="qb-btn-primary rounded-r border-l border-green-700 px-2 py-2"
+        className="qb-btn-primary rounded-r border-l border-green-700 px-2 py-2 disabled:opacity-60"
       >
         <ChevronDown className="h-4 w-4" />
       </button>
@@ -107,6 +115,7 @@ export function QbSplitButton({
             <button
               key={opt.label}
               type="button"
+              disabled={disabled}
               className="block w-full px-4 py-2 text-left text-sm hover:bg-slate-50"
               onClick={() => {
                 setOpen(false);
@@ -642,11 +651,12 @@ export function QbStickyFooter({
             Save
           </button>
           <div className="w-full sm:w-auto">
-            <QbSplitButton
-              label="Save and new"
-              onPrimary={onSaveAndNew}
-              options={[{ label: "Save and close", onClick: onSave }]}
-            />
+              <QbSplitButton
+                label="Save and new"
+                onPrimary={onSaveAndNew}
+                options={[{ label: "Save and close", onClick: onSave }]}
+                disabled={saving}
+              />
           </div>
         </div>
       </div>
@@ -692,11 +702,12 @@ export function QbInlineFormFooter({
           Save
         </button>
         <div className="w-full sm:w-auto">
-          <QbSplitButton
-            label="Save and new"
-            onPrimary={onSaveAndNew}
-            options={[{ label: "Save and close", onClick: onSave }]}
-          />
+            <QbSplitButton
+              label="Save and new"
+              onPrimary={onSaveAndNew}
+              options={[{ label: "Save and close", onClick: onSave }]}
+              disabled={saving}
+            />
         </div>
       </div>
     </div>

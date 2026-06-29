@@ -27,6 +27,9 @@ def map_expense_payment_accounts(apps, schema_editor):
         if bank_id:
             epa_to_bank[epa.id] = bank_id
 
+    if not Expense.objects.exists():
+        return
+
     fallback_bank_id = _default_bank_id(BankAccount)
     pending: list = []
     for expense in Expense.objects.all().iterator():
@@ -51,6 +54,8 @@ def map_expense_payment_accounts(apps, schema_editor):
 def ensure_no_null_payment_account(apps, schema_editor):
     Expense = apps.get_model("core", "Expense")
     BankAccount = apps.get_model("core", "BankAccount")
+    if not Expense.objects.filter(payment_account_id__isnull=True).exists():
+        return
     fallback_bank_id = _default_bank_id(BankAccount)
     Expense.objects.filter(payment_account_id__isnull=True).update(
         payment_account_id=fallback_bank_id

@@ -184,7 +184,14 @@ export default function BillsPage() {
                 <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="rounded-lg border px-3 py-2 text-sm" />
                 <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="rounded-lg border px-3 py-2 text-sm" />
                 <ExportMenuButton
-                  onExport={(format) => exportBills(format, { search: debouncedSearch, date_from: dateFrom, date_to: dateTo })}
+                  onExport={(format) =>
+                    exportBills(format, {
+                      search: debouncedSearch,
+                      date_from: dateFrom,
+                      date_to: dateTo,
+                      status: statusFilter || undefined,
+                    })
+                  }
                 />
               </>
             }

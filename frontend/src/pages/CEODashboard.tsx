@@ -185,7 +185,7 @@ export default function CEODashboard() {
 
   async function exportCsv() {
     try {
-      const res = await api.get("/api/reports/ceo-review/export.csv", {
+      const res = await api.get("/api/reports/ceo-review/export", {
         params: {
           mode: activeTab,
           q: filters.search || undefined,
