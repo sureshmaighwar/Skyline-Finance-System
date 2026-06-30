@@ -66,9 +66,14 @@ def get_or_create_register_misc_supplier(currency_id: int, user) -> Supplier:
 def resolve_register_split_account(payload: dict[str, Any]) -> BankAccount:
     chart_id = payload.get("chart_account_id")
     if chart_id:
-        account = BankAccount.objects.filter(pk=int(chart_id), is_active=True).first()
-        if account:
-            return account
+        try:
+            chart_pk = int(chart_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Selected category account is invalid.") from exc
+        account = BankAccount.objects.filter(pk=chart_pk, is_active=True).first()
+        if not account:
+            raise ValueError("Selected category account was not found or is inactive.")
+        return account
 
     for label in ("miscellaneous", "general expenses", "other expenses"):
         account, _ = resolve_split_account(label)
@@ -91,10 +96,10 @@ def resolve_register_split_account(payload: dict[str, Any]) -> BankAccount:
 
 
 def _coerce_split_account(bank_account: BankAccount, payload: dict[str, Any]) -> BankAccount:
-    """When category defaults to the payment bank account, use a real expense/equity split."""
+    """Resolve the split account without silently replacing a selected category."""
     split_account = resolve_register_split_account(payload)
     if split_account.id == bank_account.id:
-        return resolve_register_split_account({})
+        raise ValueError("Category account must be different from this register account.")
     return split_account
 
 

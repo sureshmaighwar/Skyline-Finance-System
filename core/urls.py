@@ -53,6 +53,7 @@ urlpatterns = [
     path("transactions/clearance/<int:clearance_id>/toggle/", views.PaymentClearanceToggleView.as_view()),
     path("transactions/export.csv", views.TransactionExportCsvView.as_view()),
     path("transactions/export", views.TransactionExportCsvView.as_view()),
+    path("transactions/deleted/", views.DeletedTransactionListView.as_view()),
     path("transactions/<int:transaction_id>/hide/", views.HideTransactionView.as_view()),
     path("transactions/<int:transaction_id>/", views.PaymentTransactionDetailView.as_view()),
     path("transactions/<int:transaction_id>/splits/", views.TransactionSplitsView.as_view()),

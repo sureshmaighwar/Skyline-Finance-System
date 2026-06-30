@@ -17,6 +17,7 @@ import {
   ReceiptText,
   Shield,
   ShieldUser,
+  Trash2,
   Users,
   Wallet,
 } from "lucide-react";
@@ -51,6 +52,7 @@ const roleNav: Record<AppRole, NavItem[]> = {
     { label: "Pay Bills", href: "/dashboard/accounting-team/pay-bills", icon: Wallet },
     { label: "Invoices", href: "/dashboard/accounting-team/invoices", icon: FileText },
     { label: "Receive Payment", href: "/dashboard/accounting-team/receive-payments", icon: CreditCard },
+    { label: "Deleted Transactions", href: "/dashboard/accounting-team/deleted-transactions", icon: Trash2 },
     { label: "Reports", href: "/dashboard/accounting-team/reports", icon: BarChart3 },
     { label: "Dropdown Setup", href: "/dashboard/accounting-team/dropdown-setup", icon: FolderTree },
   ],
@@ -71,6 +73,7 @@ const roleNav: Record<AppRole, NavItem[]> = {
     { label: "Pay Bills", href: "/dashboard/accounting-team/pay-bills", icon: Wallet },
     { label: "Invoices", href: "/dashboard/accounting-team/invoices", icon: FileText },
     { label: "Receive Payment", href: "/dashboard/accounting-team/receive-payments", icon: CreditCard },
+    { label: "Deleted Transactions", href: "/dashboard/accounting-team/deleted-transactions", icon: Trash2 },
     { label: "Reports", href: "/dashboard/accounting-team/reports", icon: BarChart3 },
     { label: "Dropdown Setup", href: "/dashboard/accounting-team/dropdown-setup", icon: FolderTree },
     { label: "Reception Desk", href: "/dashboard/receptionist", icon: ReceiptText },

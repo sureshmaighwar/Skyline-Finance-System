@@ -752,6 +752,35 @@ class TransactionListView(APIView):
         return ok({"count": total, "page": page, "limit": limit, "total_pages": total_pages, "results": rows})
 
 
+class DeletedTransactionListView(APIView):
+    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+
+    def get(self, request: Request) -> Response:
+        try:
+            page = max(int(request.query_params.get("page") or 1), 1)
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            limit = min(max(int(request.query_params.get("limit") or 20), 1), 100)
+        except (TypeError, ValueError):
+            limit = 20
+
+        filters: dict[str, object] = {
+            "search": (request.query_params.get("q") or request.query_params.get("search") or "").strip(),
+            "reservation_id": (request.query_params.get("reservation_id") or "").strip(),
+            "method": (request.query_params.get("method") or "").strip(),
+        }
+        for key in ("date_from", "date_to"):
+            raw = (request.query_params.get(key) or "").strip()
+            if not raw:
+                continue
+            try:
+                filters[key] = datetime.fromisoformat(raw).date()
+            except ValueError:
+                return fail("validation_error", f"{key.replace('_', ' ').title()} is invalid.", status=400)
+        return ok(services.list_deleted_transactions(filters=filters, page=page, limit=limit))
+
+
 class PaymentTransactionDetailView(APIView):
     permission_classes = [IsAuthenticated, IsReceptionistOrAbove]
 

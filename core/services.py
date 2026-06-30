@@ -10,7 +10,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet, Sum
+from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet, Sum
 from django.utils import timezone
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -370,6 +370,91 @@ def serialize_transaction_detail(txn: TransactionsLog) -> dict[str, Any]:
     snapshot["clearance"] = row.get("clearance")
     snapshot["transaction_type"] = txn.transaction_type.type if txn.transaction_type_id else None
     return snapshot
+
+
+def _latest_payment_delete_event(clearance: PaymentClearance | None) -> dict[str, Any]:
+    if clearance is None:
+        return {}
+    history = clearance.history if isinstance(clearance.history, list) else []
+    for item in reversed(history):
+        if isinstance(item, dict) and item.get("action") == "payment_delete":
+            return item
+    return {}
+
+
+def serialize_deleted_transaction_row(txn: TransactionsLog) -> dict[str, Any]:
+    clearance_list = list(getattr(txn, "prefetched_clearance_records", []))
+    clearance = clearance_list[0] if clearance_list else None
+    delete_event = _latest_payment_delete_event(clearance)
+    reservation = getattr(txn, "reservation", None)
+    room = getattr(reservation, "room", None) if reservation is not None else None
+    return {
+        "id": txn.id,
+        "reservation_id": txn.reservation_id,
+        "room": getattr(room, "room_name", None) or getattr(room, "room_number", None) or "",
+        "room_number": getattr(room, "room_number", None) or "",
+        "amount": str(txn.amount),
+        "currency_code": txn.currency_code or "EGP",
+        "payment_method": txn.payment_method or "",
+        "payment_reference": txn.payment_reference or "",
+        "transaction_type": txn.transaction_type.type if txn.transaction_type_id else "",
+        "processed_at": txn.processed_at.isoformat() if txn.processed_at else None,
+        "created_by": txn.created_by or "",
+        "deleted_at": delete_event.get("timestamp") or (txn.updated_at.isoformat() if txn.updated_at else None),
+        "deleted_by": delete_event.get("actor_name") or txn.updated_by or "",
+        "deleted_role": delete_event.get("actor_role") or "",
+        "delete_reason": delete_event.get("reason") or (clearance.uncheck_reason if clearance else "") or "",
+        "previous_status": delete_event.get("previous_status") or "",
+        "next_status": delete_event.get("next_status") or "",
+        "notes": txn.notes or "",
+    }
+
+
+def list_deleted_transactions(*, filters: dict[str, Any], page: int, limit: int) -> dict[str, Any]:
+    qs = (
+        TransactionsLog.objects.select_related("reservation", "reservation__room", "transaction_type")
+        .prefetch_related(
+            Prefetch(
+                "clearance_records",
+                queryset=PaymentClearance.objects.only("transaction_log_id", "history", "uncheck_reason"),
+                to_attr="prefetched_clearance_records",
+            )
+        )
+        .filter(transaction_status__iexact="deleted")
+    )
+    search = str(filters.get("search") or filters.get("q") or "").strip()
+    if search:
+        search_filter = (
+            Q(payment_method__icontains=search)
+            | Q(payment_reference__icontains=search)
+            | Q(created_by__icontains=search)
+            | Q(updated_by__icontains=search)
+            | Q(notes__icontains=search)
+            | Q(reservation__room__room_name__icontains=search)
+            | Q(reservation__room__room_number__icontains=search)
+        )
+        if search.isdigit():
+            numeric = int(search)
+            search_filter |= Q(id=numeric) | Q(reservation_id=numeric)
+        qs = qs.filter(search_filter)
+    reservation_id = str(filters.get("reservation_id") or "").strip()
+    if reservation_id.isdigit():
+        qs = qs.filter(reservation_id=int(reservation_id))
+    method = str(filters.get("method") or "").strip()
+    if method:
+        qs = qs.filter(payment_method__iexact=method)
+    date_from = filters.get("date_from")
+    if date_from:
+        qs = qs.filter(updated_at__date__gte=date_from)
+    date_to = filters.get("date_to")
+    if date_to:
+        qs = qs.filter(updated_at__date__lte=date_to)
+
+    qs = qs.order_by("-updated_at", "-id").distinct()
+    total = qs.count()
+    start = (page - 1) * limit
+    rows = [serialize_deleted_transaction_row(row) for row in qs[start : start + limit]]
+    return {"count": total, "page": page, "limit": limit, "total_pages": max((total + limit - 1) // limit, 1), "results": rows}
 
 
 def update_payment_transaction(*, txn: TransactionsLog, actor: User, values: dict[str, Any]) -> TransactionsLog:

@@ -250,14 +250,15 @@ export async function exportRegister(accountId: number, format: ExportFormat, pa
   try {
     const res = await api.get(path, {
       responseType: "blob",
-      validateStatus: (status) => status < 500,
+      validateStatus: (status) => status < 600,
     });
     if (res.status >= 400) {
       const data = res.data as Blob;
       const text = await data.text();
       try {
-        const parsed = JSON.parse(text) as { error?: string; message?: string };
-        throw new Error(parsed.error || parsed.message || "Export failed.");
+        const parsed = JSON.parse(text) as { error?: string | { message?: string }; message?: string };
+        const parsedError = typeof parsed.error === "string" ? parsed.error : parsed.error?.message;
+        throw new Error(parsedError || parsed.message || "Export failed.");
       } catch (err) {
         if (err instanceof Error && err.message !== "Export failed.") throw err;
         throw new Error(text || "Export failed.");
@@ -268,8 +269,9 @@ export async function exportRegister(accountId: number, format: ExportFormat, pa
     if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
       const text = await err.response.data.text();
       try {
-        const parsed = JSON.parse(text) as { error?: string; message?: string };
-        throw new Error(parsed.error || parsed.message || "Export failed.");
+        const parsed = JSON.parse(text) as { error?: string | { message?: string }; message?: string };
+        const parsedError = typeof parsed.error === "string" ? parsed.error : parsed.error?.message;
+        throw new Error(parsedError || parsed.message || "Export failed.");
       } catch (parseErr) {
         if (parseErr instanceof Error && parseErr.message !== "Export failed.") throw parseErr;
         throw new Error(text || "Export failed.");

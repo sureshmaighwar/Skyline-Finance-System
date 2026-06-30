@@ -42,6 +42,7 @@ const InvoiceFormPage = lazy(() => import("./pages/InvoiceFormPage"));
 const ReceivePaymentPage = lazy(() => import("./pages/ReceivePaymentPage"));
 const ReceivePaymentsHistoryPage = lazy(() => import("./pages/ReceivePaymentsHistoryPage"));
 const BillPaymentsHistoryPage = lazy(() => import("./pages/BillPaymentsHistoryPage"));
+const DeletedTransactionsPage = lazy(() => import("./pages/DeletedTransactionsPage"));
 const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
 const ExpenseFormPage = lazy(() => import("./pages/ExpenseFormPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
@@ -455,6 +456,16 @@ export default function App() {
           <RequireAuth>
             <RequireRole role="accounting_team">
               <BillPaymentsHistoryPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/accounting-team/deleted-transactions"
+        element={
+          <RequireAuth>
+            <RequireRole role="accounting_team">
+              <DeletedTransactionsPage />
             </RequireRole>
           </RequireAuth>
         }
