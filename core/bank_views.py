@@ -200,8 +200,11 @@ class BankAccountRegisterExportCsvView(APIView):
             account = BankAccount.objects.get(pk=account_id)
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
-        csv_text = bank_services.export_register_csv(account, _parse_register_filters(request))
-        return csv_response(csv_text, filename=f"register-{account.code}.csv")
+        try:
+            csv_text = bank_services.export_register_csv(account, _parse_register_filters(request))
+            return csv_response(csv_text, filename=f"register-{account.code}.csv")
+        except Exception as exc:
+            return fail("export_failed", str(exc), status=400)
 
 
 class BankAccountRegisterExportXlsxView(APIView):
@@ -213,8 +216,11 @@ class BankAccountRegisterExportXlsxView(APIView):
             account = BankAccount.objects.get(pk=account_id)
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
-        xlsx_bytes = bank_services.export_register_xlsx(account, _parse_register_filters(request))
-        return xlsx_response(xlsx_bytes, filename=f"register-{account.code}.xlsx")
+        try:
+            xlsx_bytes = bank_services.export_register_xlsx(account, _parse_register_filters(request))
+            return xlsx_response(xlsx_bytes, filename=f"register-{account.code}.xlsx")
+        except Exception as exc:
+            return fail("export_failed", str(exc), status=400)
 
 
 class BankAccountRegisterExportPdfView(APIView):
@@ -226,8 +232,11 @@ class BankAccountRegisterExportPdfView(APIView):
             account = BankAccount.objects.get(pk=account_id)
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
-        pdf_bytes = bank_services.export_register_pdf(account, _parse_register_filters(request))
-        return pdf_response(pdf_bytes, filename=f"register-{account.code}.pdf")
+        try:
+            pdf_bytes = bank_services.export_register_pdf(account, _parse_register_filters(request))
+            return pdf_response(pdf_bytes, filename=f"register-{account.code}.pdf")
+        except Exception as exc:
+            return fail("export_failed", str(exc), status=400)
 
 
 class BankAccountRegisterExportView(APIView):
@@ -245,14 +254,17 @@ class BankAccountRegisterExportView(APIView):
         except BankAccount.DoesNotExist:
             return fail("not_found", "Bank account not found.", status=404)
         filters = _parse_register_filters(request)
-        if export_format == "xlsx":
-            xlsx_bytes = bank_services.export_register_xlsx(account, filters)
-            return xlsx_response(xlsx_bytes, filename=f"register-{account.code}.xlsx")
-        if export_format == "pdf":
-            pdf_bytes = bank_services.export_register_pdf(account, filters)
-            return pdf_response(pdf_bytes, filename=f"register-{account.code}.pdf")
-        csv_text = bank_services.export_register_csv(account, filters)
-        return csv_response(csv_text, filename=f"register-{account.code}.csv")
+        try:
+            if export_format == "xlsx":
+                xlsx_bytes = bank_services.export_register_xlsx(account, filters)
+                return xlsx_response(xlsx_bytes, filename=f"register-{account.code}.xlsx")
+            if export_format == "pdf":
+                pdf_bytes = bank_services.export_register_pdf(account, filters)
+                return pdf_response(pdf_bytes, filename=f"register-{account.code}.pdf")
+            csv_text = bank_services.export_register_csv(account, filters)
+            return csv_response(csv_text, filename=f"register-{account.code}.csv")
+        except Exception as exc:
+            return fail("export_failed", str(exc), status=400)
 
 
 class BankAccountExportCsvView(APIView):

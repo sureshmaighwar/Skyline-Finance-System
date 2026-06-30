@@ -105,6 +105,7 @@ urlpatterns = [
     path("bank-accounts/<int:account_id>/register/export.xlsx", bank_views.BankAccountRegisterExportXlsxView.as_view()),
     path("bank-accounts/<int:account_id>/register/export.pdf", bank_views.BankAccountRegisterExportPdfView.as_view()),
     path("bank-accounts/<int:account_id>/register/export", bank_views.BankAccountRegisterExportView.as_view()),
+    path("bank-accounts/<int:account_id>/register/file/", bank_views.BankAccountRegisterExportView.as_view()),
     path("print/document/", accounting_docs_views.DocumentPrintView.as_view()),
     path("journal-entries/", accounting_docs_views.JournalEntryListCreateView.as_view()),
     path("journal-entries/next-number/", accounting_docs_views.JournalEntryNextNumberView.as_view()),

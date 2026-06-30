@@ -246,7 +246,7 @@ export async function exportRegister(accountId: number, format: ExportFormat, pa
   });
   const ext = format === "xlsx" ? "xlsx" : format === "pdf" ? "pdf" : "csv";
   const query = searchParams.toString();
-  const path = `/api/bank-accounts/${accountId}/register/export${query ? `?${query}&format=${ext}` : `?format=${ext}`}`;
+  const path = `/api/bank-accounts/${accountId}/register/file/${query ? `?${query}&format=${ext}` : `?format=${ext}`}`;
   try {
     const res = await api.get(path, {
       responseType: "blob",
