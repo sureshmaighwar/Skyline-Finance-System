@@ -67,6 +67,31 @@ def classify_project_kind(project: CustomerProject) -> str:
     return "file"
 
 
+def _project_search_filter(term: str) -> Q:
+    """Precise unit/ref search for unit-like terms; broad text for normal names."""
+    import re
+
+    raw = (term or "").strip()
+    if not raw:
+        return Q()
+
+    unit_match = re.fullmatch(r"(?:unit|unit#|unit##)\s*#?\s*(\d+[a-zA-Z]?)", raw, re.I)
+    bare_number = re.fullmatch(r"\d+[a-zA-Z]?", raw)
+    if unit_match or bare_number:
+        token = (unit_match.group(1) if unit_match else raw).strip()
+        escaped = re.escape(token)
+        unit_regex = rf"(^|[^0-9A-Za-z])unit\s*#*\s*{escaped}([^0-9A-Za-z]|$)"
+        ref_regex = rf"^{escaped}$"
+        return Q(name__iregex=unit_regex) | Q(external_ref__iregex=ref_regex)
+
+    return (
+        Q(name__icontains=raw)
+        | Q(external_ref__icontains=raw)
+        | Q(customer__name__icontains=raw)
+        | Q(customer__display_name__icontains=raw)
+    )
+
+
 def _reported_project_summary(row: CustomerProject) -> dict[str, Any] | None:
     """QuickBooks snapshot from Projects xlsx import (when any reported field is set)."""
     if row.reported_income is None and row.reported_costs is None and row.reported_profit is None:
@@ -222,12 +247,7 @@ def list_projects(
 ) -> dict[str, Any]:
     qs = CustomerProject.objects.select_related("customer", "customer__currency").order_by("name")
     if search.strip():
-        term = search.strip()
-        qs = qs.filter(
-            Q(name__icontains=term)
-            | Q(external_ref__icontains=term)
-            | Q(customer__name__icontains=term)
-        )
+        qs = qs.filter(_project_search_filter(search))
     if status:
         qs = qs.filter(status=status)
     if customer_id:
@@ -258,11 +278,7 @@ def list_projects_dropdown(*, q: str = "", limit: int = 300) -> list[dict[str, A
     )
     term = (q or "").strip()
     if term:
-        qs = qs.filter(
-            Q(name__icontains=term)
-            | Q(external_ref__icontains=term)
-            | Q(customer__name__icontains=term)
-        )
+        qs = qs.filter(_project_search_filter(term))
     rows: list[dict[str, Any]] = []
     for row in qs[:limit]:
         customer = row.customer

@@ -60,6 +60,10 @@ export default function TransferFormPage() {
       toast.error("Amount must be greater than zero.");
       return false;
     }
+    if (!currencyId) {
+      toast.error("Transfer currency is required.");
+      return false;
+    }
     if (!transferDate) {
       toast.error("Transfer date is required.");
       return false;
@@ -74,7 +78,7 @@ export default function TransferFormPage() {
         to_account_id: Number(toAccountId),
         amount,
         currency_id: Number(currencyId),
-        exchange_rate: exchangeRate || "1",
+        exchange_rate: exchangeRate || null,
         transfer_date: transferDate,
         memo,
       };

@@ -170,16 +170,18 @@ async function parseBlobExportError(data: unknown, fallback: string): Promise<st
   if (data instanceof Blob) {
     const text = await data.text();
     try {
-      const parsed = JSON.parse(text) as { error?: string; message?: string };
-      return parsed.error || parsed.message || text || fallback;
+      const parsed = JSON.parse(text) as { error?: string | { message?: string }; message?: string };
+      const parsedError = typeof parsed.error === "string" ? parsed.error : parsed.error?.message;
+      return parsedError || parsed.message || text || fallback;
     } catch {
       return text || fallback;
     }
   }
   if (typeof data === "string" && data) {
     try {
-      const parsed = JSON.parse(data) as { error?: string; message?: string };
-      return parsed.error || parsed.message || data;
+      const parsed = JSON.parse(data) as { error?: string | { message?: string }; message?: string };
+      const parsedError = typeof parsed.error === "string" ? parsed.error : parsed.error?.message;
+      return parsedError || parsed.message || data;
     } catch {
       return data;
     }
@@ -209,7 +211,7 @@ export async function exportReport(
       { ...body, format, export_all: true },
       {
         responseType: "blob",
-        validateStatus: (status) => status < 500,
+        validateStatus: (status) => status < 600,
       },
     );
     if (res.status >= 400) {

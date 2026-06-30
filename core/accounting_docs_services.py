@@ -1044,6 +1044,10 @@ def create_transfer(payload: dict[str, Any], user, *, post_to_register: bool = T
     if from_account.currency_id != currency.id and to_account.currency_id != currency.id:
         raise ValueError("At least one transfer account must use the transfer currency.")
     exchange_rate = Decimal(str(payload["exchange_rate"])) if payload.get("exchange_rate") else None
+    if currency.code.upper() != "EGP" and (exchange_rate is None or exchange_rate <= 0):
+        exchange_rate = Decimal(str(currency.conversion_rate_to_egp or "0"))
+    if currency.code.upper() != "EGP" and exchange_rate <= 0:
+        raise ValueError(f"Exchange rate is required for {currency.code} transfers.")
     doc_rate = document_rate_to_egp(currency.code, exchange_rate)
     from_code = from_account.currency.code if from_account.currency_id else "EGP"
     to_code = to_account.currency.code if to_account.currency_id else "EGP"
@@ -1054,7 +1058,7 @@ def create_transfer(payload: dict[str, Any], user, *, post_to_register: bool = T
         to_account=to_account,
         amount=amount,
         currency=currency,
-        exchange_rate=payload.get("exchange_rate"),
+        exchange_rate=exchange_rate,
         transfer_date=payload["transfer_date"],
         memo=(payload.get("memo") or "")[:5000],
         created_by=user,
@@ -1195,6 +1199,10 @@ def update_transfer(transfer_id: int, payload: dict[str, Any], user) -> dict[str
         if payload.get("exchange_rate") is not None
         else (Decimal(str(transfer.exchange_rate)) if transfer.exchange_rate else None)
     )
+    if currency.code.upper() != "EGP" and (exchange_rate is None or exchange_rate <= 0):
+        exchange_rate = Decimal(str(currency.conversion_rate_to_egp or "0"))
+    if currency.code.upper() != "EGP" and exchange_rate <= 0:
+        raise ValueError(f"Exchange rate is required for {currency.code} transfers.")
     doc_rate = document_rate_to_egp(currency.code, exchange_rate)
     from_code = from_account.currency.code if from_account.currency_id else "EGP"
     to_code = to_account.currency.code if to_account.currency_id else "EGP"

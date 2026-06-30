@@ -140,8 +140,8 @@ def run_transaction_list_by_supplier(params: BaseReportParams) -> dict[str, Any]
     rows = _collect_supplier_rows(params)
     rows = apply_ledger_sort(rows, params.sort_by, params.sort_dir)
 
-    total_debit = _quantize(sum(Decimal(row["debit"] or "0") for row in rows))
-    total_credit = _quantize(sum(Decimal(row["credit"] or "0") for row in rows))
+    total_debit = _quantize(sum((Decimal(row["debit"] or "0") for row in rows), Decimal("0")))
+    total_credit = _quantize(sum((Decimal(row["credit"] or "0") for row in rows), Decimal("0")))
 
     if not params.export_all:
         start = (params.page - 1) * params.limit
