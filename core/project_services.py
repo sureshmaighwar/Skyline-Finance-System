@@ -162,18 +162,21 @@ def serialize_project(row: CustomerProject, *, include_summary: bool = False) ->
 
 def _project_invoice_label_filters(project: CustomerProject) -> Q:
     """Q filter for invoices/payments whose customer_unit_label matches this project."""
+    import re
+
     ref_token = resolve_project_ref_token(project)
     name = (project.name or "").strip()
     external_ref = (project.external_ref or "").strip()
     label_filters = Q()
     if name:
-        label_filters |= Q(customer_unit_label__iexact=name) | Q(customer_unit_label__icontains=name)
+        label_filters |= Q(customer_unit_label__iexact=name)
     if ref_token:
-        label_filters |= Q(customer_unit_label__icontains=ref_token)
+        escaped = re.escape(ref_token)
+        label_filters |= Q(customer_unit_label__iregex=rf"^{escaped}$")
         if ref_token.isdigit():
-            label_filters |= Q(customer_unit_label__icontains=f"Unit {ref_token}")
+            label_filters |= Q(customer_unit_label__iregex=rf"(^|[^0-9A-Za-z])unit\s*#*\s*{escaped}([^0-9A-Za-z]|$)")
     if external_ref and external_ref not in {name, ref_token}:
-        label_filters |= Q(customer_unit_label__icontains=external_ref)
+        label_filters |= Q(customer_unit_label__iexact=external_ref)
     return label_filters
 
 
