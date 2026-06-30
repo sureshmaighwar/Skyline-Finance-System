@@ -35,6 +35,7 @@ import { fetchBillPaymentTerms } from "../lib/accountingDocs";
 import { getApiErrorMessage } from "../lib/apiErrors";
 import { deskTodayIso, formatExpenseMoney, type ExpenseTaxMode } from "../lib/expenses";
 import { computeInvoiceLiveTotals } from "../lib/invoiceTotals";
+import { fetchProject } from "../lib/projects";
 import { buildTaxRatesById } from "../lib/taxTotals";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -88,6 +89,14 @@ export default function InvoiceFormPage() {
 
   const termsQuery = useQuery({ queryKey: ["bill-payment-terms"], queryFn: fetchBillPaymentTerms });
   const termOptions = (termsQuery.data ?? []).map((t) => ({ value: String(t.id), label: t.name }));
+  const projectIdParam = searchParams.get("projectId");
+  const projectId = projectIdParam && /^\d+$/.test(projectIdParam) ? Number(projectIdParam) : null;
+
+  const projectPrefillQuery = useQuery({
+    queryKey: ["project", projectId],
+    enabled: isNew && projectId !== null,
+    queryFn: () => fetchProject(projectId as number),
+  });
 
   const taxRatesQuery = useQuery({
     queryKey: ["expense-tax-rates", "active"],
@@ -108,10 +117,21 @@ export default function InvoiceFormPage() {
   useEffect(() => {
     if (!isNew) return;
     void fetchNextInvoiceNo().then((d) => setInvoiceNo(d.invoice_no));
+    if (searchParams.get("projectId")) return;
     const room = searchParams.get("room");
     const unit = searchParams.get("unit");
     if (room || unit) setCustomerValue(customerSelectionValue(room ? Number(room) : null, unit ?? ""));
   }, [isNew, searchParams]);
+
+  useEffect(() => {
+    const project = projectPrefillQuery.data;
+    if (!isNew || !project) return;
+    setCustomerValue(customerSelectionValue(null, project.name));
+    if (!currencyId && currenciesQuery.data?.length && project.customer_currency_code) {
+      const currency = currenciesQuery.data.find((c) => c.code === project.customer_currency_code);
+      if (currency) setCurrencyId(String(currency.id));
+    }
+  }, [currenciesQuery.data, currencyId, isNew, projectPrefillQuery.data]);
 
   useEffect(() => {
     const d = detailQuery.data;

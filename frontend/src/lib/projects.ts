@@ -8,6 +8,7 @@ export type ProjectListRow = {
   customer_id: number;
   customer_name: string;
   customer_currency_code: string | null;
+  room_id?: number | null;
   status: "in_progress" | "completed" | "cancelled";
   start_date: string | null;
   end_date: string | null;

@@ -83,7 +83,11 @@ export function QbGroupedUnitSelect({
     () => (groups ? groups.flatMap((g) => g.options) : options ?? []),
     [groups, options],
   );
-  const selected = flatOptions.find((o) => o.value === value);
+  const selected =
+    flatOptions.find((o) => o.value === value) ||
+    (value.startsWith("unit:")
+      ? { value, label: value.slice(5), subLabel: "Project" }
+      : undefined);
 
   useCloseOnOutsideClick(open, () => setOpen(false), [triggerRef, panelRef]);
 
