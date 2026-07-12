@@ -72,6 +72,13 @@ log "Restart Gunicorn..."
 sudo systemctl restart skyline-finance-gunicorn
 sleep 2
 
+SITE_ORIGIN="${HEALTH_URL%%/api/health/*}"
+if [ "$SITE_ORIGIN" != "$HEALTH_URL" ]; then
+  log "Verify public static URLs..."
+  curl -sfI "$SITE_ORIGIN/static/css/$CSS_FILE" >/dev/null
+  curl -sfI "$SITE_ORIGIN/static/js/$JS_FILE" >/dev/null
+fi
+
 log "Health check: $HEALTH_URL"
 HEALTH_BODY="$(curl -sf "$HEALTH_URL")"
 echo "$HEALTH_BODY"

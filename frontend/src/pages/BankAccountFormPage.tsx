@@ -271,9 +271,14 @@ export default function BankAccountFormPage() {
       }
       return apiData(await api.post("/api/bank-accounts/", payload));
     },
-    onSuccess: () => {
+    onSuccess: (savedAccount) => {
       toast.success(isEdit ? "Bank account updated." : "Bank account created.");
+      if (isEdit && editId) {
+        queryClient.setQueryData(["bank-account-edit", editId], savedAccount);
+        void queryClient.invalidateQueries({ queryKey: ["bank-account-edit", editId] });
+      }
       void queryClient.invalidateQueries({ queryKey: ["bank-accounts"] });
+      void queryClient.invalidateQueries({ queryKey: ["chart-accounts"] });
       navigate("/dashboard/accounting-team/bank-accounts");
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Save failed."),
