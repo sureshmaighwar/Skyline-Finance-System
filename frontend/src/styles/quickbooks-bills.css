@@ -115,6 +115,52 @@
   max-width: 100%;
 }
 
+.qb-bill-form .qb-bill-collapsible-section {
+  min-width: 0;
+  border-top: 1px solid var(--qb-border, #e2e8f0);
+  padding-top: 0;
+}
+
+.qb-bill-form .qb-bill-section-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--qb-border, #e2e8f0);
+  padding: 0.5rem 0;
+}
+
+.qb-bill-form .qb-bill-section-toggle {
+  display: flex;
+  flex: 1 1 16rem;
+  min-width: 12rem;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--qb-border, #e2e8f0);
+  padding: 0.5rem 0;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.qb-bill-form .qb-bill-section-toggle-row .qb-bill-section-toggle {
+  width: auto;
+  border-bottom: 0;
+  padding: 0;
+}
+
+.qb-bill-form .qb-bill-section-toggle:hover {
+  color: #0369a1;
+}
+
+.qb-bill-form .qb-bill-tax-mode {
+  flex: 0 1 auto;
+}
+
 /* Dual desktop-table / mobile-card line grids (shared with invoice pattern) */
 .qb-bill-form .qb-line-grid-desktop {
   min-width: 0;
@@ -134,6 +180,11 @@
 .qb-bill-form .qb-line-grid-desktop input,
 .qb-bill-form .qb-line-grid-desktop .qb-select {
   font-size: 0.8125rem;
+}
+
+.qb-bill-form .qb-line-grid-desktop .qb-select {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
 }
 
 .qb-bill-form .qb-line-grid-mobile {

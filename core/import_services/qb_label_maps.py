@@ -27,13 +27,13 @@ QB_ACCOUNT_TYPE_MAP: dict[str, str] = {
     "long term liabilities": "non_current_liabilities",
     "non-current liabilities": "non_current_liabilities",
     "equity": "equity",
-    "retained earnings": "retained_earnings",
+    "retained earnings": "equity",
     "income": "income",
     "other income": "other_income",
     "expense": "expense",
     "other expense": "other_expense",
-    "cost of goods sold": "cost_of_goods_sold",
-    "cost of goods sold (cogs)": "cost_of_goods_sold",
+    "cost of sales": "cost_of_goods_sold",
+    "cost of sales (cogs)": "cost_of_goods_sold",
     "cost of sales": "cost_of_goods_sold",
     "cost of sales (cos)": "cost_of_goods_sold",
     "cogs": "cost_of_goods_sold",
@@ -64,6 +64,27 @@ QB_DETAIL_TYPE_ALIASES: dict[str, str] = {
     "office/general administrative expenses": "office_general_administrative",
     "travel expenses": "travel",
 }
+
+# Additional QuickBooks variants and locale spellings (COS/COGS suffixes, British "labour")
+QB_DETAIL_TYPE_ALIASES.update({
+    "cost of labour - cos": "cost_of_labor_cos",
+    "cost of labour (cos)": "cost_of_labor_cos",
+    "cost of labour (cogs)": "cost_of_labor_cos",
+    "cost of labour": "cost_of_labor",
+    "cost of labor - cos": "cost_of_labor_cos",
+    "cost of labor (cos)": "cost_of_labor_cos",
+    "cost of labor (cogs)": "cost_of_labor_cos",
+    "equipment rental - cos": "equipment_rental_cos",
+    "other costs of service - cos": "other_costs_of_service_cos",
+    "shipping, freight and delivery (cos)": "shipping_freight_delivery_cos",
+    "shipping freight and delivery (cos)": "shipping_freight_delivery_cos",
+    "shipping, freight and delivery - cos": "shipping_freight_delivery_cos",
+    "supplies and materials (cos)": "supplies_and_materials_cos",
+    "supplies & materials - cos": "supplies_and_materials_cos",
+    "other costs of sales - cos": "other_costs_of_service_cos",
+    "exchange gain or loss-1": "exchange_gain_or_loss",
+    "paid-in capital or surplus": "paid_in_capital",
+})
 
 
 def map_qb_account_type(label: str) -> tuple[str | None, str | None]:

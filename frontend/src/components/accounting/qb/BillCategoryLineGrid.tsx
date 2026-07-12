@@ -1,4 +1,5 @@
 import type { BillCategoryLine } from "../../../lib/accountingDocs";
+import type { ExpenseTaxMode } from "../../../lib/expenses";
 import { QbChartAccountSelect } from "../../bank/QbChartAccountSelect";
 import { formatNameSelection, parseNameSelection } from "./QbNameSelect";
 import { QbBillCustomerProjectSelect } from "./QbBillCustomerProjectSelect";
@@ -10,9 +11,10 @@ import { QbAmountInput, QbLineActions } from "../../expenses/qb/QbShell";
 type BillCategoryLineGridProps = {
   lines: BillCategoryLine[];
   currencyCode: string;
-  amountsAre: "exclusive" | "inclusive";
-  onAmountsAreChange: (mode: "exclusive" | "inclusive") => void;
+  amountsAre: ExpenseTaxMode;
+  onAmountsAreChange: (mode: ExpenseTaxMode) => void;
   taxDisabled?: boolean;
+  showHeader?: boolean;
   onUpdateLine: (index: number, patch: Partial<BillCategoryLine>) => void;
   onAddLine: () => void;
   onCopyLine: (index: number) => void;
@@ -42,6 +44,7 @@ function BillCategoryLineFields({
 
   const categoryField = (
     <QbChartAccountSelect
+      label={layout === "card" ? undefined : ""}
       value={line.chart_account_id ? String(line.chart_account_id) : line.category_id ? String(line.category_id) : ""}
       pickerContext="bill_line"
       onChange={(v) =>
@@ -72,6 +75,7 @@ function BillCategoryLineFields({
       value={line.tax_rate_id ? String(line.tax_rate_id) : ""}
       onChange={(v) => onUpdateLine(index, { tax_rate_id: v ? Number(v) : null })}
       disabled={taxDisabled}
+      showManageLink={layout === "card"}
     />
   );
 
@@ -84,6 +88,7 @@ function BillCategoryLineFields({
 
   const nameField = (
     <QbBillCustomerProjectSelect
+      label={layout === "card" ? undefined : ""}
       value={formatNameSelection(line.customer_id, line.project_id)}
       onChange={(v) => {
         const parsed = parseNameSelection(v);
@@ -101,7 +106,7 @@ function BillCategoryLineFields({
         <td className="min-w-[260px] px-2 py-2">{categoryField}</td>
         <td className="px-2 py-2">{descriptionField}</td>
         <td className="px-2 py-2">{amountField}</td>
-        <td className="px-2 py-2">{taxField}</td>
+        {!taxDisabled ? <td className="px-2 py-2">{taxField}</td> : null}
         <td className="px-2 py-2 pt-3 text-center">{billableField}</td>
         <td className="px-2 py-2">{nameField}</td>
         <td className="px-2 py-2 pt-2">
@@ -126,7 +131,7 @@ function BillCategoryLineFields({
           <label className="mb-1 block text-xs font-medium text-slate-600">Amount ({currencyCode})</label>
           {amountField}
         </div>
-        {taxField}
+        {!taxDisabled ? taxField : null}
       </div>
       <div>
         <label className="mb-1 block text-xs font-medium text-slate-600">Customer/Project</label>
@@ -146,6 +151,7 @@ export function BillCategoryLineGrid({
   amountsAre,
   onAmountsAreChange,
   taxDisabled = false,
+  showHeader = true,
   onUpdateLine,
   onAddLine,
   onCopyLine,
@@ -153,21 +159,27 @@ export function BillCategoryLineGrid({
 }: BillCategoryLineGridProps) {
   return (
     <div className="min-w-0">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--qb-border)] pb-3">
-        <h3 className="text-sm font-semibold text-slate-800">Category details</h3>
-        <QbTaxModeSelect
-          value={amountsAre}
-          onChange={(mode) => {
-            if (mode === "exclusive" || mode === "inclusive") onAmountsAreChange(mode);
-          }}
-          modes={["exclusive", "inclusive"]}
-        />
-      </div>
+      {showHeader ? (
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--qb-border)] pb-3">
+          <h3 className="text-sm font-semibold text-slate-800">Category details</h3>
+          <QbTaxModeSelect
+            value={amountsAre}
+            onChange={onAmountsAreChange}
+          />
+        </div>
+      ) : null}
 
       <div className="qb-line-grid-desktop">
         <QbEditableLineTable
           title=""
-          columns={["Category", "Description", "Amount", "Tax", "Billable", "Customer/Project"]}
+          columns={[
+            "Category",
+            "Description",
+            "Amount",
+            ...(!taxDisabled ? ["Tax"] : []),
+            "Billable",
+            "Customer/Project",
+          ]}
           onAddLine={onAddLine}
         >
           {lines.map((line, index) => (

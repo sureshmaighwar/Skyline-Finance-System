@@ -26,6 +26,7 @@ from core.models import (
     Supplier,
 )
 from core.project_services import (
+    list_projects,
     list_project_transactions,
     normalize_gl_customer_unit_label,
     resolve_project_from_gl,
@@ -96,6 +97,46 @@ class ResolveProjectFromGlTests(TestCase):
     def test_normalize_customer_unit_label_from_cash_customer_name(self) -> None:
         label = normalize_gl_customer_unit_label(name="Cash customer EGP:Unit 108", customer_col="")
         self.assertEqual(label, "Unit 108")
+
+    def test_bare_number_search_matches_numbers_containing_token(self) -> None:
+        unit_2 = CustomerProject.objects.create(
+            customer=self.customer,
+            name="Unit 2",
+            external_ref="2",
+            status=CustomerProject.STATUS_IN_PROGRESS,
+        )
+        unit_102 = CustomerProject.objects.create(
+            customer=self.customer,
+            name="Unit 102",
+            external_ref="102",
+            status=CustomerProject.STATUS_IN_PROGRESS,
+        )
+
+        result = list_projects(search="2", is_active="true", page=1, limit=50)
+
+        ids = {row["id"] for row in result["results"]}
+        self.assertIn(unit_2.id, ids)
+        self.assertIn(unit_102.id, ids)
+
+    def test_explicit_unit_search_remains_exact(self) -> None:
+        unit_2 = CustomerProject.objects.create(
+            customer=self.customer,
+            name="Unit 2",
+            external_ref="2",
+            status=CustomerProject.STATUS_IN_PROGRESS,
+        )
+        unit_102 = CustomerProject.objects.create(
+            customer=self.customer,
+            name="Unit 102",
+            external_ref="102",
+            status=CustomerProject.STATUS_IN_PROGRESS,
+        )
+
+        result = list_projects(search="unit 2", is_active="true", page=1, limit=50)
+
+        ids = {row["id"] for row in result["results"]}
+        self.assertIn(unit_2.id, ids)
+        self.assertNotIn(unit_102.id, ids)
 
     def test_ref_token_from_name_when_external_ref_empty(self) -> None:
         self.project.external_ref = ""

@@ -37,8 +37,10 @@ def run_general_ledger(params: BaseReportParams) -> dict[str, Any]:
     page_rows = all_rows[start : start + limit]
     total_pages = max((total_count + limit - 1) // limit, 1) if limit else 1
 
-    total_debit = sum(Decimal(row["debit"]) for row in all_rows)
-    total_credit = sum(Decimal(row["credit"]) for row in all_rows)
+    # ``sum`` defaults to the integer 0 for an empty iterable. Keep these
+    # totals as Decimal so an empty reporting period can still be quantized.
+    total_debit = sum((Decimal(row["debit"]) for row in all_rows), Decimal("0"))
+    total_credit = sum((Decimal(row["credit"]) for row in all_rows), Decimal("0"))
 
     columns = resolve_columns("general_ledger", params.columns)
     page_rows = apply_number_format_to_rows(page_rows, columns, params.number_format)

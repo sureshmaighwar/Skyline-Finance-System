@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, ExternalLink } from "lucide-react";
 
 import { QbDocumentListShell } from "../components/accounting/qb/QbDocumentListShell";
@@ -63,13 +63,26 @@ function transactionHref(row: ProjectTransactionRow): string | null {
   return builder ? builder(row.source_id) : null;
 }
 
+function receivePaymentHref(row: ProjectTransactionRow, projectId: number): string | null {
+  if (row.source !== "invoice" || row.status.toLowerCase() === "paid") return null;
+  const params = new URLSearchParams();
+  if (row.name) params.set("unit", row.name);
+  params.set("invoice", String(row.source_id));
+  params.set("projectId", String(projectId));
+  return `/dashboard/accounting-team/receive-payments?${params.toString()}`;
+}
+
 export default function ProjectDetailPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const projectId = Number(id);
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const defaultRange = last12MonthsRange();
 
-  const [tab, setTab] = useState<"overview" | "transactions">("overview");
+  const [tab, setTab] = useState<"overview" | "transactions">(
+    searchParams.get("tab") === "transactions" ? "transactions" : "overview",
+  );
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -340,7 +353,7 @@ export default function ProjectDetailPage() {
                     <th className="px-4 py-3 text-left font-semibold">Source</th>
                     <QbSortableHeader label="Amount" sortKey="amount" activeSortKey={activeSortKey} sortDir={sortDir} onSort={toggleSort} align="right" />
                     <th className="px-4 py-3 text-left font-semibold">Status</th>
-                    <th className="w-10 px-4 py-3" />
+                    <th className="px-4 py-3 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
               }
@@ -348,6 +361,7 @@ export default function ProjectDetailPage() {
                 <>
                   {txRows.map((row) => {
                     const href = transactionHref(row);
+                    const paymentHref = receivePaymentHref(row, projectId);
                     return (
                       <tr key={row.id} className={`border-b border-slate-100 ${href ? "hover:bg-slate-50" : ""}`}>
                         <td className="px-4 py-3">{row.date}</td>
@@ -360,12 +374,23 @@ export default function ProjectDetailPage() {
                           {formatAccountingMoney(row.amount, row.currency_code)}
                         </td>
                         <td className="px-4 py-3">{row.status}</td>
-                        <td className="px-4 py-3">
-                          {href ? (
-                            <Link to={href} className="inline-flex text-[var(--qb-green)] hover:opacity-80" title="Open document">
-                              <ExternalLink className="h-4 w-4" />
-                            </Link>
-                          ) : null}
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-3">
+                            {paymentHref ? (
+                              <button
+                                type="button"
+                                className="qb-link text-sm"
+                                onClick={() => navigate(paymentHref)}
+                              >
+                                Receive payment
+                              </button>
+                            ) : null}
+                            {href ? (
+                              <Link to={href} className="inline-flex text-[var(--qb-green)] hover:opacity-80" title="Open document">
+                                <ExternalLink className="h-4 w-4" />
+                              </Link>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     );

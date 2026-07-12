@@ -310,7 +310,7 @@ def _resolve_category_account(supplier: Supplier):
         if account and "opening balance" not in (account.name or "").lower() and account.code != "30000":
             return account
 
-    for label in ("miscellaneous", "general expenses", "other expenses", "purchases", "cost of goods sold"):
+    for label in ("miscellaneous", "general expenses", "other expenses", "purchases", "cost of sales"):
         account, _ = resolve_split_account(label)
         if account and "opening balance" not in (account.name or "").lower() and account.code != "30000":
             return account

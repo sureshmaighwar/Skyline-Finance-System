@@ -48,7 +48,7 @@ function aggregateLineTotals(
 export function computeBillLiveTotals(
   categoryLines: BillCategoryLine[],
   itemLines: BillItemLine[],
-  amountsAre: "exclusive" | "inclusive",
+  amountsAre: ExpenseTaxMode,
   taxRatesById: Record<number, string>,
   conversionRateToEgp = 1,
   currencyCode = "EGP",

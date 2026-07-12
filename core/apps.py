@@ -14,3 +14,7 @@ class CoreConfig(AppConfig):
             seed_bank_defaults()
         except (OperationalError, ProgrammingError):
             pass
+
+        from core.model_history import register_model_history
+
+        register_model_history()

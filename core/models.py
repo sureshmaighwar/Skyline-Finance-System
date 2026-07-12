@@ -445,6 +445,14 @@ class SecurityAuditLog(models.Model):
     detail = models.TextField(blank=True)
     before_snapshot = models.TextField(blank=True)
     after_snapshot = models.TextField(blank=True)
+    history_entry = models.ForeignKey(
+        "ModelHistory",
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+        db_constraint=False,
+    )
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
@@ -455,6 +463,52 @@ class SecurityAuditLog(models.Model):
     def delete(self, *args, **kwargs):  # type: ignore[no-untyped-def]
         """Prevent deletion (append-only)."""
         raise NotImplementedError("SecurityAuditLog rows are append-only.")
+
+
+class ModelHistory(models.Model):
+    """Compact append-only history for core model changes."""
+
+    ACTION_CREATE = "create"
+    ACTION_UPDATE = "update"
+    ACTION_DELETE = "delete"
+    ACTION_CHOICES = [
+        (ACTION_CREATE, "Create"),
+        (ACTION_UPDATE, "Update"),
+        (ACTION_DELETE, "Delete"),
+    ]
+
+    app_label = models.CharField(max_length=64, db_index=True)
+    model_name = models.CharField(max_length=80, db_index=True)
+    object_pk = models.CharField(max_length=128, db_index=True)
+    object_repr = models.CharField(max_length=255, blank=True)
+    action = models.CharField(max_length=16, choices=ACTION_CHOICES, db_index=True)
+    actor = models.ForeignKey(
+        User,
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        related_name="model_history_entries",
+        db_constraint=False,
+    )
+    actor_label = models.CharField(max_length=254, blank=True)
+    changes = models.JSONField(default=dict, blank=True)
+    request_path = models.CharField(max_length=500, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=512, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        managed = True
+        db_table = "core_modelhistory"
+        ordering = ("-created_at", "-id")
+        indexes = [
+            models.Index(fields=["app_label", "model_name", "object_pk", "created_at"], name="core_modelhist_obj_idx"),
+            models.Index(fields=["action", "created_at"], name="core_modelhist_action_idx"),
+        ]
+
+    def delete(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        """Prevent deletion (append-only)."""
+        raise NotImplementedError("ModelHistory rows are append-only.")
 
 
 class IpBlock(models.Model):
@@ -1574,9 +1628,11 @@ class Bill(models.Model):
     ]
     AMOUNTS_EXCLUSIVE = "exclusive"
     AMOUNTS_INCLUSIVE = "inclusive"
+    AMOUNTS_OUT_OF_SCOPE = "out_of_scope"
     AMOUNTS_CHOICES = [
         (AMOUNTS_EXCLUSIVE, "Exclusive"),
         (AMOUNTS_INCLUSIVE, "Inclusive"),
+        (AMOUNTS_OUT_OF_SCOPE, "Out of Scope"),
     ]
 
     supplier = models.ForeignKey(Supplier, models.PROTECT, related_name="bills")

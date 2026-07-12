@@ -126,8 +126,8 @@ export default function BankRegisterEntryPage() {
         page: regPage,
         limit: 25,
         search: debouncedSearch,
-        date_from: debouncedSearch.trim() ? undefined : dateFrom || undefined,
-        date_to: debouncedSearch.trim() ? undefined : dateTo || undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
         ordering: "-entry_date",
       }),
   });
@@ -293,8 +293,8 @@ export default function BankRegisterEntryPage() {
       const data = await fetchRegister(id, {
         export_all: 1,
         search: debouncedSearch,
-        date_from: debouncedSearch.trim() ? undefined : dateFrom || undefined,
-        date_to: debouncedSearch.trim() ? undefined : dateTo || undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
         ordering: "-entry_date",
       });
       setPrintRows(data.results);
@@ -434,8 +434,8 @@ export default function BankRegisterEntryPage() {
               onExport={(format) =>
                 void exportRegister(id, format, {
                   search: debouncedSearch,
-                  date_from: debouncedSearch.trim() ? undefined : dateFrom,
-                  date_to: debouncedSearch.trim() ? undefined : dateTo,
+                  date_from: dateFrom,
+                  date_to: dateTo,
                 })
               }
               onPrint={() => void printRegisterReport()}
@@ -464,8 +464,8 @@ export default function BankRegisterEntryPage() {
               accountCode={account?.code ?? ""}
               accountName={account?.name ?? title}
               accountTypeLabel={account?.account_type_label}
-              dateFrom={debouncedSearch.trim() ? undefined : dateFrom}
-              dateTo={debouncedSearch.trim() ? undefined : dateTo}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
             />
             <BankRegisterTable
               rows={displayRows}
@@ -497,129 +497,6 @@ export default function BankRegisterEntryPage() {
             <div className="qb-no-print border-t border-slate-100 px-4 py-3">
               <Pagination page={regPage} totalPages={registerQuery.data.total_pages} onPageChange={setRegPage} />
             </div>
-          ) : null}
-        </QbCard>
-
-        <QbCard className="qb-no-print p-4 sm:p-6">
-          <button
-            type="button"
-            className="qb-no-print mb-4 flex w-full items-center justify-between text-left"
-            onClick={() => setFormExpanded((e) => !e)}
-          >
-            <h2 className="text-lg font-semibold text-slate-800">New entry</h2>
-            {formExpanded ? <ChevronUp className="h-5 w-5 text-slate-500" /> : <ChevronDown className="h-5 w-5 text-slate-500" />}
-          </button>
-          {formExpanded ? (
-            <>
-              <div className="mb-4">
-                <QbCurrencyRateBar
-                  currencyId={currencyId}
-                  targetCurrencyCode={accountCurrencyCode}
-                  onCurrencyChange={(nextId) => {
-                    setCurrencyId(nextId);
-                    setExchangeRate("");
-                  }}
-                  exchangeRate={exchangeRate}
-                  onExchangeRateChange={setExchangeRate}
-                />
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <div className={fieldErrors.date ? "rounded-lg ring-2 ring-rose-100" : ""}>
-                  <QbDatePicker label="Date" value={entryDate} onChange={setEntryDate} />
-                </div>
-                <QbSearchableSelect
-                  label="Transaction type"
-                  value={transactionTypeId}
-                  options={txTypeOptions.map((o) => ({ value: o.value, label: o.label }))}
-                  onChange={setTransactionTypeId}
-                  error={fieldErrors.txType}
-                />
-                <QbGroupedUnitSelect
-                  label="Unit"
-                  value={unitValue}
-                  options={unitOptions}
-                  onChange={setUnitValue}
-                  onSearchChange={setRoomSearch}
-                  isLoading={roomsQuery.isLoading}
-                  isError={roomsQuery.isError}
-                />
-                {entryNamePreview ? (
-                  <div className="md:col-span-2 lg:col-span-3 rounded-lg border border-sky-100 bg-sky-50/50 px-3 py-2 text-sm text-sky-900">
-                    <span className="text-xs font-semibold uppercase text-sky-700">Name preview: </span>
-                    {entryNamePreview}
-                  </div>
-                ) : null}
-                <div className="md:col-span-2 lg:col-span-3">
-                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Memo/Description</label>
-                  <textarea
-                    value={memo}
-                    onChange={(e) => setMemo(e.target.value)}
-                    dir="auto"
-                    rows={2}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <QbChartAccountSelect
-                  label={isTransferType ? "Transfer account" : "Category"}
-                  value={chartAccountId}
-                  accountType={isTransferType ? "cash_and_equivalents" : undefined}
-                  pickerContext="register_line"
-                  onChange={(value) => {
-                    categoryTouchedRef.current = true;
-                    setChartAccountId(value);
-                  }}
-                  placeholder={isTransferType ? "Select other bank/cash account..." : undefined}
-                />
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Debit or Credit</label>
-                  <div className="flex gap-2">
-                    {(["debit", "credit"] as const).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => setSide(s)}
-                        className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold capitalize ${
-                          side === s ? "border-sky-500 bg-sky-50 text-sky-800" : "border-slate-200 bg-white text-slate-600"
-                        } ${fieldErrors.side ? "border-rose-500" : ""}`}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">
-                    Amount ({entryCurrencyCode})
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    className={`w-full rounded-lg border px-3 py-2 text-sm ${fieldErrors.amount ? "border-rose-500 ring-2 ring-rose-100" : "border-slate-200"}`}
-                  />
-                  {convertedAmountHint ? (
-                    <p className="mt-1 text-xs text-slate-500">Posted in {accountCurrencyCode}: {convertedAmountHint}</p>
-                  ) : null}
-                </div>
-                <QbSearchableSelect
-                  label="Product/Service"
-                  value={productServiceId}
-                  options={(productsQuery.data ?? []).map((p) => ({ value: String(p.id), label: p.name }))}
-                  onChange={setProductServiceId}
-                />
-              </div>
-              <QbInlineFormFooter
-                onCancel={() => navigate("/dashboard/accounting-team/bank-accounts")}
-                onClear={clearForm}
-                onPrint={() => void printRegisterReport()}
-                onSave={() => validateForm() && saveMutation.mutate()}
-                onSaveAndNew={() => {
-                  if (validateForm()) saveMutation.mutate(undefined, { onSuccess: () => clearForm() });
-                }}
-                saving={saveMutation.isPending}
-              />
-            </>
           ) : null}
         </QbCard>
       </QbPageShell>

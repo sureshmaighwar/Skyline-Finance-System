@@ -17,7 +17,7 @@ from core.models import BankAccount
 
 TWO = Decimal("0.01")
 BALANCE_SHEET_SECTIONS = ("ASSET", "LIABILITY", "EQUITY")
-NET_INCOME_ACCOUNT_TYPE = "retained_earnings"
+NET_INCOME_ACCOUNT_TYPE = "equity"
 
 
 def _quantize(value: Decimal) -> Decimal:

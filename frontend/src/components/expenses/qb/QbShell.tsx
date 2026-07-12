@@ -257,8 +257,14 @@ export function QbSearchableSelect({
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
       </button>
-      <QbDropdownPortal open={open} triggerRef={triggerRef} minWidth={panelMinWidth} className={`${resolvedPanelMaxHeight} overflow-auto`}>
-        <div ref={panelRef}>
+      <QbDropdownPortal
+        open={open}
+        triggerRef={triggerRef}
+        panelRef={panelRef}
+        minWidth={panelMinWidth}
+        className={`${resolvedPanelMaxHeight} overflow-auto`}
+      >
+        <div>
           <div className="border-b border-slate-100 p-2">
             <input
               ref={searchInputRef}
@@ -391,8 +397,8 @@ export function QbDatePicker({
         {display || "Select date"}
         <span className="text-slate-400">📅</span>
       </button>
-      <QbDropdownPortal open={open} triggerRef={triggerRef} minWidth={288}>
-        <div ref={panelRef} className="p-3">
+      <QbDropdownPortal open={open} triggerRef={triggerRef} panelRef={panelRef} minWidth={288}>
+        <div className="p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <select
               className="rounded border px-2 py-1 text-sm"

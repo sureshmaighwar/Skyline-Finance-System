@@ -58,6 +58,23 @@ describe("computeBillLiveTotals", () => {
     expect(totals.taxTotal).toBe(7);
     expect(totals.total).toBe(57);
   });
+
+  it("ignores tax when bill mode is out_of_scope", () => {
+    const categoryLines: BillCategoryLine[] = [
+      {
+        category_id: 1,
+        description: "",
+        amount: "10000",
+        tax_rate_id: 1,
+        billable: false,
+        customer_id: null,
+      },
+    ];
+    const totals = computeBillLiveTotals(categoryLines, [], "out_of_scope", taxRatesById);
+    expect(totals.subtotal).toBe(10000);
+    expect(totals.taxTotal).toBe(0);
+    expect(totals.total).toBe(10000);
+  });
 });
 
 describe("computeJournalTaxSummary", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -7,10 +7,19 @@ import api from "../api";
 import { apiData } from "../envelope";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
-import { QbCard, QbDatePicker, QbInlineFormFooter, QbPageShell, QbSearchableSelect } from "../components/expenses/qb/QbShell";
-import { ACCOUNT_TYPE_GROUPS, DETAIL_TYPES } from "../lib/bankAccountTypes";
+import {
+  QbCard,
+  QbDatePicker,
+  QbInlineFormFooter,
+  QbPageShell,
+  QbSearchableSelect,
+  type QbSelectOption,
+} from "../components/expenses/qb/QbShell";
+import { ACCOUNT_TYPE_GROUPS, DETAIL_TYPES, accountTypeLabel } from "../lib/bankAccountTypes";
 import { fetchBankAccount, fetchBankAccounts } from "../lib/bankAccounts";
 import { deskTodayIso } from "../lib/expenses";
+import { useChartAccountOptions } from "../lib/useChartAccountOptions";
+import { cn } from "../lib/utils";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
 
@@ -61,8 +70,15 @@ export default function BankAccountFormPage() {
   });
 
   const parentsQuery = useQuery({
-    queryKey: ["bank-accounts-parents"],
-    queryFn: () => fetchBankAccounts({ is_active: "true", limit: 200, page: 1, include_balance: "false" }),
+    queryKey: ["bank-accounts-parents", accountType],
+    queryFn: () =>
+      fetchBankAccounts({
+        is_active: "true",
+        account_type: accountType,
+        limit: 200,
+        page: 1,
+        include_balance: "false",
+      }),
   });
 
   useEffect(() => {
@@ -74,15 +90,152 @@ export default function BankAccountFormPage() {
 
   const detailOptions = useMemo(() => DETAIL_TYPES[accountType] ?? [], [accountType]);
 
-  const accountTypeSelectOptions = useMemo(
+  const chartAccounts = useChartAccountOptions();
+  const previewRowRef = useRef<HTMLDivElement | null>(null);
+  const previewChartOptions = useMemo(() => {
+    const selectedTypeGroupValue = `group:type:${accountType}`;
+    const previewCode = code.trim();
+    const previewLabel = previewCode ? `${previewCode} ${name.trim() || "New account"}` : "New account";
+    let previewOption: QbSelectOption & { isPreview?: true } = {
+      value: "new-account-preview",
+      label: previewLabel,
+      subLabel: "New account preview",
+      kind: "account",
+      indentLevel: 2,
+      isPreview: true,
+    };
+    // If this will be a subaccount, show which parent it's under and increase indent
+    if (isSubaccount) {
+      const parentList = parentsQuery.data?.results ?? [];
+      const parent = parentList.find((p: any) => String(p.id) === parentId);
+      const parentLabel = parent ? `${parent.code} - ${parent.name}` : "Parent not selected";
+      previewOption = { ...previewOption, subLabel: `Subaccount of ${parentLabel}`, indentLevel: 3 };
+    }
+
+    const section = ACCOUNT_TYPE_GROUPS.find((group) => group.options.some((opt) => opt.value === accountType));
+    const result: QbSelectOption[] = [];
+    let currentTypeGroup = false;
+    let inserted = false;
+    let typeGroupSeen = false;
+
+    for (const option of chartAccounts.treeOptions) {
+      if (option.kind === "group" && option.value === selectedTypeGroupValue) {
+        currentTypeGroup = true;
+        typeGroupSeen = true;
+        result.push(option);
+        continue;
+      }
+
+      if (option.kind === "group" && currentTypeGroup && option.value !== selectedTypeGroupValue) {
+        if (!inserted) {
+          result.push(previewOption);
+          inserted = true;
+        }
+        currentTypeGroup = false;
+      }
+
+      if (currentTypeGroup && option.kind !== "group" && !inserted && previewCode) {
+        const nextCode = String(option.label).split(" ")[0];
+        if (previewCode.localeCompare(nextCode, undefined, { numeric: true, sensitivity: "base" }) <= 0) {
+          result.push(previewOption);
+          inserted = true;
+        }
+      }
+
+      result.push(option);
+    }
+
+    if (currentTypeGroup && !inserted) {
+      result.push(previewOption);
+      inserted = true;
+    }
+
+    if (!typeGroupSeen && section) {
+      const sectionGroupValue = `group:section:${section.label}`;
+      const newResult: QbSelectOption[] = [];
+      let insertedAfterSection = false;
+
+      for (const option of result) {
+        newResult.push(option);
+        if (!insertedAfterSection && option.value === sectionGroupValue) {
+          newResult.push({
+            value: selectedTypeGroupValue,
+            label: accountTypeLabel(accountType),
+            kind: "group",
+            indentLevel: 1,
+          });
+          newResult.push(previewOption);
+          insertedAfterSection = true;
+          inserted = true;
+        }
+      }
+
+      if (!insertedAfterSection) {
+        newResult.push({
+          value: `group:section:${section.label}`,
+          label: section.label.replace(/_/g, " "),
+          kind: "group",
+          indentLevel: 0,
+        });
+        newResult.push({
+          value: selectedTypeGroupValue,
+          label: accountTypeLabel(accountType),
+          kind: "group",
+          indentLevel: 1,
+        });
+        newResult.push(previewOption);
+        inserted = true;
+      }
+
+      return newResult;
+    }
+
+    if (!inserted) {
+      result.push(previewOption);
+    }
+
+    // If preview is a subaccount, try to place it immediately under its parent entry
+    if (isSubaccount && parentId) {
+      // remove any existing preview entry
+      const filtered = result.filter((o) => o.value !== "new-account-preview");
+      const parentIndex = filtered.findIndex((o) => o.value === parentId);
+      if (parentIndex !== -1) {
+        filtered.splice(parentIndex + 1, 0, previewOption);
+        return filtered;
+      }
+      // if parent not found, fall back to the earlier result
+    }
+
+    return result;
+  }, [chartAccounts.treeOptions, accountType, code, name, isSubaccount, parentId, parentsQuery.data?.results]);
+
+  useEffect(() => {
+    previewRowRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [previewChartOptions, parentId, isSubaccount]);
+
+  const parentOptions = useMemo(
     () =>
-      ACCOUNT_TYPE_GROUPS.flatMap((g) =>
-        g.options.map((o) => ({
+      (parentsQuery.data?.results ?? [])
+        .filter((p) => p.id !== editId && p.account_type === accountType)
+        .map((p) => ({ value: String(p.id), label: `${p.code} - ${p.name}` })),
+    [accountType, editId, parentsQuery.data?.results],
+  );
+
+  const accountTypeSelectOptions = useMemo<QbSelectOption[]>(
+    () =>
+      ACCOUNT_TYPE_GROUPS.flatMap((g) => [
+        {
+          value: `group:${g.label}`,
+          label: g.label,
+          kind: "group" as const,
+          indentLevel: 0,
+        },
+        ...g.options.map((o) => ({
           value: o.value,
           label: o.label,
-          subLabel: g.label,
+          indentLevel: 1,
         })),
-      ),
+      ]),
     [],
   );
 
@@ -91,6 +244,12 @@ export default function BankAccountFormPage() {
       setDetailType(detailOptions[0]?.value ?? "");
     }
   }, [accountType, detailOptions, detailType]);
+
+  useEffect(() => {
+    if (parentId && !parentOptions.some((p) => p.value === parentId)) {
+      setParentId("");
+    }
+  }, [parentId, parentOptions]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -126,8 +285,12 @@ export default function BankAccountFormPage() {
     <DashboardLayout role="accounting_team" contentWidth="wide" title={pageTitle} subtitle="Chart of accounts">
       <QbBackButton fallbackPath="/dashboard/accounting-team/bank-accounts" />
 
-      <QbPageShell title={pageTitle} className="qb-page-compact">
-        <QbCard className="mx-auto max-w-3xl p-6">
+      <QbPageShell
+        title={pageTitle}
+        subtitle="Chart of accounts"
+        className="qb-page-compact"
+      >
+          <QbCard className="mx-auto max-w-3xl p-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Account name *</label>
@@ -146,6 +309,7 @@ export default function BankAccountFormPage() {
                 const opts = DETAIL_TYPES[nextType] ?? [];
                 setDetailType(opts[0]?.value ?? "");
               }}
+              treeMode
             />
             <QbSearchableSelect
               label="Detail type *"
@@ -164,9 +328,7 @@ export default function BankAccountFormPage() {
                 <QbSearchableSelect
                   label="Parent account *"
                   value={parentId}
-                  options={(parentsQuery.data?.results ?? [])
-                    .filter((p) => p.id !== editId)
-                    .map((p) => ({ value: String(p.id), label: `${p.code} — ${p.name}` }))}
+                  options={parentOptions}
                   onChange={setParentId}
                 />
               </div>
@@ -193,6 +355,50 @@ export default function BankAccountFormPage() {
             </div>
             <QbDatePicker label="Balance as of" value={balanceAsOf} onChange={setBalanceAsOf} />
           </div>
+          <QbCard className="mx-auto mt-6 max-w-3xl overflow-hidden">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 bg-slate-50 px-6 py-4">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">Balance Sheet</h2>
+                <p className="text-sm text-slate-600">Active accounts as of {new Date().toLocaleDateString("en-US")}</p>
+              </div>
+              <span className="inline-flex rounded-full bg-sky-600 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-white">
+                NEW ACCOUNT PREVIEW
+              </span>
+            </div>
+            <div className="max-h-[340px] overflow-y-auto bg-white px-6 py-4">
+              {chartAccounts.isLoading ? (
+                <p className="text-sm text-slate-500">Loading balance sheet preview…</p>
+              ) : (
+                <div className="space-y-1 text-sm">
+                  {previewChartOptions.map((option) => (
+                    <div
+                      key={option.value}
+                      ref={option.value === "new-account-preview" ? previewRowRef : undefined}
+                      className={cn(
+                        "flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm",
+                        option.value === "new-account-preview"
+                          ? "border border-sky-300 bg-sky-50 text-slate-900"
+                          : option.kind === "group"
+                          ? "bg-slate-100 font-semibold text-slate-900"
+                          : "text-slate-700",
+                      )}
+                      style={{ paddingLeft: `${(option.indentLevel ?? 0) * 1.25}rem` }}
+                    >
+                      <div className="min-w-0">
+                        <div>{option.label}</div>
+                        {option.subLabel ? <div className="text-xs text-slate-500">{option.subLabel}</div> : null}
+                      </div>
+                      {option.value === "new-account-preview" ? (
+                        <span className="rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-white">
+                          New account
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </QbCard>
           <QbInlineFormFooter
             onCancel={() => navigate("/dashboard/accounting-team/bank-accounts")}
             onClear={() => {

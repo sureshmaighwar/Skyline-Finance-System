@@ -98,8 +98,8 @@ export function FindInvoicePopover({ onFind }: FindInvoicePopoverProps) {
         </QbDrawer>
       ) : null}
       {open && !isMobile ? (
-        <QbDropdownPortal open align="right" triggerRef={triggerRef} minWidth={320} panelHeightEstimate={220}>
-          <div ref={panelRef} className="p-4">
+        <QbDropdownPortal open align="right" triggerRef={triggerRef} panelRef={panelRef} minWidth={320} panelHeightEstimate={220}>
+          <div className="p-4">
             <FindInvoiceForm invoiceNo={invoiceNo} setInvoiceNo={setInvoiceNo} onCancel={close} onFind={submit} />
           </div>
         </QbDropdownPortal>

@@ -127,7 +127,7 @@ function BillItemLineFields({
         <td className="px-2 py-2">{qtyField}</td>
         <td className="px-2 py-2">{rateField}</td>
         <td className="px-2 py-2">{amountField}</td>
-        <td className="px-2 py-2">{taxField}</td>
+        {!taxDisabled ? <td className="px-2 py-2">{taxField}</td> : null}
         <td className="px-2 py-2 pt-3 text-center">{billableField}</td>
         <td className="px-2 py-2">{nameField}</td>
         <td className="px-2 py-2 pt-2">
@@ -162,7 +162,7 @@ function BillItemLineFields({
           <label className="mb-1 block text-xs font-medium text-slate-600">Amount ({currencyCode})</label>
           {amountField}
         </div>
-        {taxField}
+        {!taxDisabled ? taxField : null}
       </div>
       <div>
         <label className="mb-1 block text-xs font-medium text-slate-600">Customer/Project</label>
@@ -194,12 +194,19 @@ export function BillItemLineGrid({
 
   return (
     <div className="min-w-0">
-      <h3 className="qb-bill-section-title">Item details</h3>
-
       <div className="qb-line-grid-desktop">
         <QbEditableLineTable
           title=""
-          columns={["Product/Service", "Description", "Qty", "Rate", "Amount", "Tax", "Billable", "Customer/Project"]}
+          columns={[
+            "Product/Service",
+            "Description",
+            "Qty",
+            "Rate",
+            "Amount",
+            ...(!taxDisabled ? ["Tax"] : []),
+            "Billable",
+            "Customer/Project",
+          ]}
           onAddLine={onAddLine}
         >
           {lines.map((line, index) => (

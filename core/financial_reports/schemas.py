@@ -68,6 +68,28 @@ PROFIT_LOSS_COLUMNS: list[ColumnDef] = [
     *HIERARCHY_EXTRA_COLUMNS,
 ]
 
+PROFIT_LOSS_BY_CUSTOMER_COLUMNS: list[ColumnDef] = [
+    {"id": "customer", "label": "Customer", "default_visible": True, "align": "left"},
+    {"id": "income", "label": "Income", "default_visible": True, "align": "right"},
+    {"id": "costs", "label": "Costs", "default_visible": True, "align": "right"},
+    {"id": "profit", "label": "Net Income", "default_visible": True, "align": "right"},
+    {"id": "margin_pct", "label": "Margin %", "default_visible": True, "align": "right"},
+]
+
+PROFIT_LOSS_BY_MONTH_COLUMNS: list[ColumnDef] = [
+    {"id": "month", "label": "Month", "default_visible": True, "align": "left"},
+    {"id": "income", "label": "Income", "default_visible": True, "align": "right"},
+    {"id": "costs", "label": "Cost of Sales", "default_visible": True, "align": "right"},
+    {"id": "total_expenses", "label": "Expenses", "default_visible": True, "align": "right"},
+    {"id": "profit", "label": "Net Income", "default_visible": True, "align": "right"},
+]
+
+CASH_FLOW_COLUMNS: list[ColumnDef] = [
+    {"id": "label", "label": "Activity", "default_visible": True, "align": "left"},
+    {"id": "amount", "label": "Amount", "default_visible": True, "align": "right"},
+    {"id": "section", "label": "Section", "default_visible": False, "align": "left"},
+]
+
 GENERAL_LEDGER_COLUMNS: list[ColumnDef] = [
     {"id": "entry_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
     {"id": "source", "label": "Source", "default_visible": True, "sortable": True, "align": "left"},
@@ -216,6 +238,35 @@ PROJECT_PROFITABILITY_COLUMNS: list[ColumnDef] = [
     {"id": "profit_margin_pct", "label": "Margin %", "default_visible": False, "sortable": True, "align": "right"},
 ]
 
+BUDGET_OVERVIEW_COLUMNS: list[ColumnDef] = [
+    {"id": "project_name", "label": "Project", "default_visible": True, "align": "left"},
+    {"id": "customer_name", "label": "Customer", "default_visible": True, "align": "left"},
+    {"id": "status", "label": "Status", "default_visible": True, "align": "left"},
+    {"id": "start_date", "label": "Start Date", "default_visible": True, "align": "left"},
+    {"id": "end_date", "label": "End Date", "default_visible": True, "align": "left"},
+    {"id": "budget_amount", "label": "Budget", "default_visible": True, "align": "right"},
+]
+
+BUDGET_VS_ACTUAL_COLUMNS: list[ColumnDef] = [
+    {"id": "project_name", "label": "Project", "default_visible": True, "align": "left"},
+    {"id": "customer_name", "label": "Customer", "default_visible": True, "align": "left"},
+    {"id": "status", "label": "Status", "default_visible": True, "align": "left"},
+    {"id": "budget_amount", "label": "Budget", "default_visible": True, "align": "right"},
+    {"id": "actual_costs", "label": "Actual Costs", "default_visible": True, "align": "right"},
+    {"id": "remaining_budget", "label": "Remaining", "default_visible": True, "align": "right"},
+    {"id": "budget_used_pct", "label": "Used %", "default_visible": True, "align": "right"},
+]
+
+PROJECT_PROFITABILITY_DETAIL_COLUMNS: list[ColumnDef] = [
+    {"id": "label", "label": "Project / Date", "default_visible": True, "align": "left"},
+    {"id": "type", "label": "Type", "default_visible": True, "align": "left"},
+    {"id": "reference", "label": "Reference", "default_visible": True, "align": "left"},
+    {"id": "description", "label": "Description", "default_visible": True, "align": "left"},
+    {"id": "income", "label": "Income", "default_visible": True, "align": "right"},
+    {"id": "costs", "label": "Costs", "default_visible": True, "align": "right"},
+    {"id": "profit", "label": "Profit", "default_visible": True, "align": "right"},
+]
+
 PROFIT_LOSS_COMPARISON_COLUMNS: list[ColumnDef] = [
     {"id": "label", "label": "Account", "default_visible": True, "align": "left"},
     {"id": "amount", "label": "Current Period", "default_visible": True, "align": "right"},
@@ -296,12 +347,12 @@ REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     "vendor_balances": VENDOR_BALANCES_COLUMNS,
     "project_profitability": PROJECT_PROFITABILITY_COLUMNS,
     "transaction_list_by_customer_units_files": TRANSACTION_LIST_BY_CUSTOMER_UNITS_FILES_COLUMNS,
-    "profit_loss_by_customer": PROFIT_LOSS_COLUMNS,
-    "profit_loss_by_month": PROFIT_LOSS_COLUMNS,
-    "statement_of_cash_flows": BS_SUMMARY_COLUMNS,
-    "budget_overview": BS_SUMMARY_COLUMNS,
-    "budget_vs_actual": BS_SUMMARY_COLUMNS,
-    "project_profitability_detail": PROJECT_PROFITABILITY_COLUMNS,
+    "profit_loss_by_customer": PROFIT_LOSS_BY_CUSTOMER_COLUMNS,
+    "profit_loss_by_month": PROFIT_LOSS_BY_MONTH_COLUMNS,
+    "statement_of_cash_flows": CASH_FLOW_COLUMNS,
+    "budget_overview": BUDGET_OVERVIEW_COLUMNS,
+    "budget_vs_actual": BUDGET_VS_ACTUAL_COLUMNS,
+    "project_profitability_detail": PROJECT_PROFITABILITY_DETAIL_COLUMNS,
 }
 
 REPORT_TITLES: dict[str, str] = {
@@ -348,8 +399,8 @@ REPORT_DESCRIPTIONS: dict[str, str] = {
     "profit_loss": "Income and expenses for a selected period.",
     "profit_loss_detail": "Income and expense accounts expanded to leaf detail.",
     "profit_loss_comparison": "Compare income and expenses to the prior period of equal length.",
-    "profit_loss_by_customer": "Income and expenses grouped by customer (coming soon).",
-    "profit_loss_by_month": "Income and expenses by month (coming soon).",
+    "profit_loss_by_customer": "Income, costs, and net income grouped by customer.",
+    "profit_loss_by_month": "Income, cost of sales, expenses, and net income by month.",
     "general_ledger": "Detailed register and journal activity for a period.",
     "transaction_list_by_date": "All transactions sorted by date.",
     "transaction_list_by_customer": "Customer/project transactions with expand/collapse groups.",
@@ -369,12 +420,12 @@ REPORT_DESCRIPTIONS: dict[str, str] = {
     "sales_by_customer_detail": "Invoice line detail grouped by customer.",
     "expenses_by_supplier_summary": "Bill totals grouped by supplier.",
     "expenses_by_supplier_detail": "Bill and expense line detail grouped by supplier.",
-    "statement_of_cash_flows": "Cash flow statement (coming soon).",
-    "budget_overview": "Budget summary (coming soon).",
-    "budget_vs_actual": "Budget compared to actuals (coming soon).",
+    "statement_of_cash_flows": "Cash movements classified into operating, investing, and financing activities.",
+    "budget_overview": "Stored project budgets with customer, status, and schedule context.",
+    "budget_vs_actual": "Project budgets compared with actual costs for the selected period.",
     "vendor_balances": "Open supplier balances.",
     "project_profitability": "Project income, costs, and margin.",
-    "project_profitability_detail": "Detailed project profitability (coming soon).",
+    "project_profitability_detail": "Project income and cost documents expanded to transaction detail.",
     "transaction_list_by_customer_units_files": "Project transactions grouped into Units and Files.",
 }
 
@@ -425,16 +476,7 @@ FEATURED_REPORT_IDS = frozenset(
     }
 )
 
-COMING_SOON_REPORT_IDS = frozenset(
-    {
-        "profit_loss_by_customer",
-        "profit_loss_by_month",
-        "statement_of_cash_flows",
-        "budget_overview",
-        "budget_vs_actual",
-        "project_profitability_detail",
-    }
-)
+COMING_SOON_REPORT_IDS = frozenset()
 
 RENDER_MODES: dict[str, str] = {
     "balance_sheet": "hierarchy",
@@ -443,6 +485,9 @@ RENDER_MODES: dict[str, str] = {
     "profit_loss": "hierarchy",
     "profit_loss_detail": "hierarchy",
     "profit_loss_comparison": "hierarchy",
+    "profit_loss_by_customer": "table",
+    "profit_loss_by_month": "table",
+    "statement_of_cash_flows": "hierarchy",
     "general_ledger": "table",
     "transaction_list_by_date": "table",
     "transaction_list_by_customer": "hierarchy",
@@ -465,6 +510,9 @@ RENDER_MODES: dict[str, str] = {
     "vendor_balances": "table",
     "project_profitability": "table",
     "transaction_list_by_customer_units_files": "hierarchy",
+    "budget_overview": "table",
+    "budget_vs_actual": "table",
+    "project_profitability_detail": "hierarchy",
 }
 
 USES_AS_OF_DATE: dict[str, bool] = {
@@ -472,6 +520,9 @@ USES_AS_OF_DATE: dict[str, bool] = {
     "balance_sheet_summary": True,
     "balance_sheet_detail": True,
     "profit_loss": False,
+    "profit_loss_by_customer": False,
+    "profit_loss_by_month": False,
+    "statement_of_cash_flows": False,
     "general_ledger": False,
     "transaction_list_by_date": False,
     "transaction_detail_by_account": False,
@@ -491,6 +542,9 @@ USES_AS_OF_DATE: dict[str, bool] = {
     "expenses_by_supplier_detail": False,
     "vendor_balances": False,
     "project_profitability": False,
+    "budget_overview": False,
+    "budget_vs_actual": False,
+    "project_profitability_detail": False,
 }
 
 

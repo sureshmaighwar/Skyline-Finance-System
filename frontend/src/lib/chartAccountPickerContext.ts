@@ -21,7 +21,7 @@ const DEFAULT_SECTION_ORDER = ["ASSET", "LIABILITY", "EQUITY", "INCOME", "EXPENS
 const DEFAULT_TYPE_ORDER: Record<string, string[]> = {
   ASSET: ["cash_and_equivalents", "accounts_receivable", "current_assets", "fixed_assets", "non_current_assets"],
   LIABILITY: ["credit_card", "accounts_payable", "current_liabilities", "non_current_liabilities"],
-  EQUITY: ["equity", "retained_earnings"],
+  EQUITY: ["equity"],
   INCOME: ["income", "other_income"],
   EXPENSE: [...EXPENSE_TYPES],
 };

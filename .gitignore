@@ -16,6 +16,10 @@ QB-Data/
 
 # Local database backups
 backup-before-qb*.sql
+*_dump.sql
+*_restore*.sql
+*.dump
+*.backup
 
 # One-off local scripts and analysis artifacts
 _run_rebuild_*.py

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase, override_settings
 
 from core.financial_reports.balance_sheet import run_balance_sheet
+from core.financial_reports.budget_reports import run_budget_overview, run_budget_vs_actual
 from core.financial_reports.date_presets import resolve_date_preset
 from core.financial_reports.export import (
     build_export_filename,
@@ -20,6 +21,11 @@ from core.financial_reports.export import (
     filter_rows_by_collapsed_keys,
     prepare_report_for_export,
 )
+from core.financial_reports.general_ledger import run_general_ledger
+from core.financial_reports.profit_loss_by_customer import _customer_id, _to_egp
+from core.financial_reports.profit_loss_by_month import run_profit_loss_by_month
+from core.financial_reports.project_profitability_detail import run_project_profitability_detail
+from core.financial_reports.statement_of_cash_flows import run_statement_of_cash_flows
 from core.financial_reports.profit_loss import run_profit_loss
 from core.financial_reports.hierarchy import HierarchyAccountLine, build_hierarchy_rows
 from core.financial_reports.schemas import BaseReportParams, ReportDatePreset, validate_sort
@@ -273,6 +279,171 @@ class ProfitLossReportTests(SimpleTestCase):
         self.assertEqual(Decimal(result["totals"]["total_income"]), Decimal("1000.00"))
         self.assertEqual(Decimal(result["totals"]["gross_profit"]), Decimal("700.00"))
         self.assertEqual(Decimal(result["totals"]["net_income"]), Decimal("500.00"))
+
+
+class GeneralLedgerReportTests(SimpleTestCase):
+    @patch("core.financial_reports.general_ledger.collect_ledger_rows", return_value=[])
+    def test_empty_period_returns_decimal_zero_totals(self, _mock_collect) -> None:
+        params = BaseReportParams(
+            report_id="general_ledger",
+            from_date=date(2026, 7, 1),
+            to_date=date(2026, 7, 10),
+        )
+
+        result = run_general_ledger(params)
+
+        self.assertEqual(result["rows"], [])
+        self.assertEqual(result["count"], 0)
+        self.assertTrue(result["totals"]["total_debit"].endswith("0.00"))
+        self.assertTrue(result["totals"]["total_credit"].endswith("0.00"))
+
+
+class NewManagementReportTests(SimpleTestCase):
+    @patch("core.financial_reports.profit_loss_by_month.BankRegisterEntry")
+    @patch("core.financial_reports.profit_loss_by_month.BankAccount")
+    def test_profit_loss_by_month_includes_empty_months(self, mock_account, mock_entry) -> None:
+        mock_account.objects.filter.return_value.only.return_value = [
+            SimpleNamespace(id=1, account_type="income")
+        ]
+        entry_chain = mock_entry.objects.filter.return_value.only.return_value
+        entry_chain.iterator.return_value = [
+            SimpleNamespace(
+                bank_account_id=1,
+                entry_date=date(2026, 2, 15),
+                side="debit",
+                amount=Decimal("125.00"),
+            )
+        ]
+        result = run_profit_loss_by_month(
+            BaseReportParams(
+                report_id="profit_loss_by_month",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 3, 31),
+            )
+        )
+        self.assertEqual([row["month"] for row in result["rows"]], ["January 2026", "February 2026", "March 2026"])
+        self.assertTrue(result["rows"][1]["income"].endswith("125.00"))
+        self.assertEqual(result["totals"]["total_profit"], "125.00")
+
+    @patch("core.financial_reports.statement_of_cash_flows.bulk_balances_as_of")
+    @patch("core.financial_reports.statement_of_cash_flows.BankRegisterEntry")
+    @patch("core.financial_reports.statement_of_cash_flows.BankAccount")
+    def test_cash_flow_reconciles_opening_and_closing(self, mock_account, mock_entry, mock_balances) -> None:
+        mock_account.objects.filter.return_value.only.return_value = [
+            SimpleNamespace(id=10, code="1000", name="Cash", currency_id=1, starting_balance=Decimal("0"))
+        ]
+        counter = SimpleNamespace(code="4100", name="Sales", account_type="income")
+        entry_chain = mock_entry.objects.filter.return_value.select_related.return_value
+        entry_chain.iterator.return_value = [
+            SimpleNamespace(
+                amount=Decimal("100.00"),
+                side="debit",
+                chart_account=counter,
+                entry_name="Customer receipt",
+                source_type="invoice_payment",
+            )
+        ]
+        mock_balances.side_effect = [{10: Decimal("50.00")}, {10: Decimal("150.00")}]
+        result = run_statement_of_cash_flows(
+            BaseReportParams(
+                report_id="statement_of_cash_flows",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 1, 31),
+            )
+        )
+        self.assertEqual(result["totals"]["net_change"], "100.00")
+        self.assertEqual(result["totals"]["closing_cash"], "150.00")
+        self.assertIsNone(result["meta"]["balance_warning"])
+
+    def test_customer_helpers_resolve_project_and_convert_currency(self) -> None:
+        self.assertEqual(_customer_id(9, 2, {9: 7}), 7)
+        self.assertEqual(_customer_id(None, 2, {9: 7}), 2)
+        self.assertEqual(_to_egp("10", "USD", "50"), Decimal("500.00"))
+
+    @patch("core.financial_reports.budget_reports._projects")
+    def test_budget_overview_uses_stored_project_budget(self, mock_projects) -> None:
+        mock_projects.return_value = [
+            SimpleNamespace(
+                name="Unit 7",
+                customer_id=1,
+                customer=SimpleNamespace(display_name="Customer A", name="Customer A"),
+                status="in_progress",
+                start_date=date(2026, 1, 1),
+                end_date=None,
+                budget_amount=Decimal("1000.00"),
+            )
+        ]
+        result = run_budget_overview(
+            BaseReportParams(
+                report_id="budget_overview",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 1, 31),
+            )
+        )
+        self.assertEqual(result["count"], 1)
+        self.assertTrue(result["rows"][0]["budget_amount"].endswith("1,000.00"))
+        self.assertEqual(result["totals"]["budget_amount"], "1000.00")
+
+    @patch("core.financial_reports.budget_reports.summarize_project_period")
+    @patch("core.financial_reports.budget_reports._projects")
+    def test_budget_vs_actual_calculates_remaining_and_used(self, mock_projects, mock_summary) -> None:
+        mock_projects.return_value = [
+            SimpleNamespace(
+                name="File 9",
+                customer_id=1,
+                customer=SimpleNamespace(display_name="Customer B", name="Customer B"),
+                status="completed",
+                budget_amount=Decimal("1000.00"),
+            )
+        ]
+        mock_summary.return_value = {
+            "income": Decimal("0"),
+            "costs": Decimal("250.00"),
+            "profit": Decimal("-250.00"),
+        }
+        result = run_budget_vs_actual(
+            BaseReportParams(
+                report_id="budget_vs_actual",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 1, 31),
+            )
+        )
+        self.assertTrue(result["rows"][0]["remaining_budget"].endswith("750.00"))
+        self.assertEqual(result["rows"][0]["budget_used_pct"], "25.00%")
+
+    @patch("core.financial_reports.project_profitability_detail.collect_project_period_activity")
+    @patch("core.financial_reports.project_profitability_detail.CustomerProject")
+    def test_project_profitability_detail_builds_hierarchy(self, mock_project, mock_activity) -> None:
+        project = SimpleNamespace(
+            id=3,
+            name="Unit 3",
+            external_ref="3",
+            customer_id=1,
+            customer=SimpleNamespace(display_name="Owner", name="Owner"),
+        )
+        mock_project.objects.filter.return_value.select_related.return_value.order_by.return_value = [project]
+        mock_activity.return_value = [
+            {
+                "id": "invoice:1",
+                "date": date(2026, 1, 5),
+                "type": "Invoice",
+                "reference": "INV-1",
+                "description": "Stay",
+                "income": Decimal("500.00"),
+                "costs": Decimal("0"),
+                "profit": Decimal("500.00"),
+            }
+        ]
+        result = run_project_profitability_detail(
+            BaseReportParams(
+                report_id="project_profitability_detail",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 1, 31),
+            )
+        )
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["rows"][0]["row_type"], "section_header")
+        self.assertEqual(result["totals"]["total_profit"], "500.00")
 
 
 class FinancialReportExportTests(SimpleTestCase):
@@ -544,6 +715,23 @@ class FinancialReportRegistryTests(SimpleTestCase):
         self.assertTrue(COMING_SOON_REPORT_IDS.issubset(catalog_ids))
         featured = [item for item in REPORT_CATALOG if item.get("featured")]
         self.assertGreaterEqual(len(featured), 5)
+
+    def test_completed_reports_are_available(self) -> None:
+        from core.financial_reports.registry import REPORT_CATALOG, REPORT_RUNNERS
+        from core.financial_reports.schemas import COMING_SOON_REPORT_IDS
+
+        completed = {
+            "profit_loss_by_customer",
+            "profit_loss_by_month",
+            "statement_of_cash_flows",
+            "budget_overview",
+            "budget_vs_actual",
+            "project_profitability_detail",
+        }
+        self.assertTrue(completed.issubset(REPORT_RUNNERS))
+        self.assertTrue(completed.isdisjoint(COMING_SOON_REPORT_IDS))
+        availability = {item["id"]: item["available"] for item in REPORT_CATALOG}
+        self.assertTrue(all(availability[report_id] for report_id in completed))
 
     def test_parse_run_body_requires_report_id(self) -> None:
         from core.financial_reports.views import _parse_run_body

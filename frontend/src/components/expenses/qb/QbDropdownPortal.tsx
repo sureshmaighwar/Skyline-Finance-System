@@ -1,15 +1,16 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../../../lib/utils";
 
 type QbDropdownPortalProps = {
   open: boolean;
-  triggerRef: React.RefObject<HTMLElement | null>;
+  triggerRef: RefObject<HTMLElement | null>;
   children: ReactNode;
   className?: string;
   minWidth?: number;
   align?: "left" | "right";
   panelHeightEstimate?: number;
+  panelRef?: RefObject<HTMLDivElement | null>;
 };
 
 function computeStyle(
@@ -17,7 +18,7 @@ function computeStyle(
   minWidth: number,
   align: "left" | "right",
   panelHeightEstimate: number,
-): React.CSSProperties {
+): CSSProperties {
   const rect = trigger.getBoundingClientRect();
   const gap = 4;
   const padding = 8;
@@ -48,8 +49,9 @@ export function QbDropdownPortal({
   minWidth = 240,
   align = "left",
   panelHeightEstimate = 280,
+  panelRef,
 }: QbDropdownPortalProps) {
-  const [style, setStyle] = useState<React.CSSProperties | null>(null);
+  const [style, setStyle] = useState<CSSProperties | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -76,8 +78,14 @@ export function QbDropdownPortal({
 
   if (!open || !style) return null;
 
+  const assignPanelRef = (node: HTMLDivElement | null) => {
+    if (panelRef) {
+      (panelRef as { current: HTMLDivElement | null }).current = node;
+    }
+  };
+
   return createPortal(
-    <div style={style} className={cn("rounded border border-slate-200 bg-white shadow-lg", className)}>
+    <div ref={assignPanelRef} style={style} className={cn("rounded border border-slate-200 bg-white shadow-lg", className)}>
       {children}
     </div>,
     document.body,

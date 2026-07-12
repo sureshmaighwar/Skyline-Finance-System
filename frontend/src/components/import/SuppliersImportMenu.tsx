@@ -59,12 +59,13 @@ export function SuppliersImportMenu({ className, onComplete }: SuppliersImportMe
         <QbDropdownPortal
           open={menuOpen}
           triggerRef={wrapperRef}
+          panelRef={panelRef}
           align="right"
           minWidth={280}
           panelHeightEstimate={120}
           className="py-1"
         >
-          <div ref={panelRef} role="menu">
+          <div role="menu">
             {MENU_ITEMS.map((item) => (
               <button
                 key={item.entity}

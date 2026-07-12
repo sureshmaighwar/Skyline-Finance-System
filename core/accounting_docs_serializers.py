@@ -209,7 +209,7 @@ class BillWriteSerializer(serializers.Serializer):
     currency_id = serializers.IntegerField()
     exchange_rate = serializers.DecimalField(max_digits=14, decimal_places=6, required=False, allow_null=True)
     amounts_are = serializers.ChoiceField(
-        choices=[Bill.AMOUNTS_EXCLUSIVE, Bill.AMOUNTS_INCLUSIVE],
+        choices=[Bill.AMOUNTS_EXCLUSIVE, Bill.AMOUNTS_INCLUSIVE, Bill.AMOUNTS_OUT_OF_SCOPE],
         default=Bill.AMOUNTS_EXCLUSIVE,
     )
     memo = serializers.CharField(required=False, allow_blank=True)

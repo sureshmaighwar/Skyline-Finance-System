@@ -18,7 +18,6 @@ ACCOUNT_TYPE_GROUPS: dict[str, list[tuple[str, str]]] = {
     ],
     "EQUITY": [
         ("equity", "Equity"),
-        ("retained_earnings", "Retained earnings"),
     ],
     "INCOME": [
         ("income", "Income"),
@@ -27,7 +26,7 @@ ACCOUNT_TYPE_GROUPS: dict[str, list[tuple[str, str]]] = {
     "EXPENSE": [
         ("expense", "Expense"),
         ("other_expense", "Other expense"),
-        ("cost_of_goods_sold", "Cost of goods sold"),
+        ("cost_of_goods_sold", "Cost of sales"),
     ],
 }
 
@@ -123,24 +122,31 @@ DETAIL_TYPES_BY_ACCOUNT: dict[str, list[tuple[str, str]]] = {
     "equity": [
         ("owners_equity", "Owner's equity"),
         ("partners_equity", "Partner's equity"),
-        ("stockholders_equity", "Stockholders' equity"),
         ("accumulated_adjustment", "Accumulated adjustment"),
         ("common_stock", "Common stock"),
         ("preferred_stock", "Preferred stock"),
         ("paid_in_capital", "Paid-in capital"),
         ("treasury_stock", "Treasury stock"),
         ("opening_balance_equity", "Opening balance equity"),
-    ],
-    "retained_earnings": [
+        ("dividend_disbursed", "Dividend disbursed"),
+        ("equity_in_earnings_of_subsidiaries", "Equity in earnings of subsidiaries"),
+        ("ordinary_shares", "Ordinary shares"),
+        ("other_comprehensive_income", "Other comprehensive income"),
+        ("partner_contributions", "Partner Contributions"),
+        ("partner_distributions", "Partner Distributions"),
         ("retained_earnings", "Retained earnings"),
     ],
     "income": [
-        ("service_fee_income", "Service/fee income"),
-        ("sales_of_product_income", "Sales of product income"),
-        ("rental_income", "Rental income"),
-        ("discounts_refunds_given", "Discounts/refunds given"),
-        ("non_profit_income", "Non-profit income"),
-        ("other_primary_income", "Other primary income"),
+        ("service_fee_income", "Service/Fee Income"),
+        ("sales_of_product_income", "Sales of Product Income"),
+        ("rental_income", "Rental Income"),
+        ("discounts_refunds_given", "Discounts/Refunds Given"),
+        ("non_profit_income", "Non-Profit Income"),
+        ("other_primary_income", "Other Primary Income"),
+        ("revenue_general", "Revenue - General"),
+        ("sales_retail", "Sales - retail"),
+        ("sales_wholesale", "Sales - wholesale"),
+        ("unapplied_cash_payment_income", "Unapplied Cash Payment Income"),
     ],
     "other_income": [
         ("dividend_income", "Dividend income"),

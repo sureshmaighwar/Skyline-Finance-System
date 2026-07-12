@@ -14,6 +14,7 @@ import { QbCurrencyRateBar } from "../components/accounting/qb/QbCurrencyRateBar
 import { QbDocumentFooter } from "../components/accounting/qb/QbDocumentFooter";
 import { QbDocumentTaxSummary } from "../components/accounting/qb/QbDocumentTaxSummary";
 import { QbSupplierSelect } from "../components/accounting/qb/QbSupplierSelect";
+import { QbTaxModeSelect } from "../components/accounting/qb/QbTaxModeSelect";
 import { SupplierFormDrawer } from "../components/accounting/SupplierFormDrawer";
 import { DashboardLayout } from "../components/dashboard-layout";
 import { QbBackButton } from "../components/expenses/qb/QbBackButton";
@@ -31,7 +32,7 @@ import {
   type BillCategoryLine,
   type BillItemLine,
 } from "../lib/accountingDocs";
-import { deskTodayIso } from "../lib/expenses";
+import { deskTodayIso, type ExpenseTaxMode } from "../lib/expenses";
 import { buildTaxRatesById, computeBillLiveTotals } from "../lib/taxTotals";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -59,12 +60,14 @@ export default function BillFormPage() {
   const [termId, setTermId] = useState("");
   const [currencyId, setCurrencyId] = useState("");
   const [exchangeRate, setExchangeRate] = useState("");
-  const [amountsAre, setAmountsAre] = useState<"exclusive" | "inclusive">("exclusive");
+  const [amountsAre, setAmountsAre] = useState<ExpenseTaxMode>("exclusive");
   const [memo, setMemo] = useState("");
   const [categoryLines, setCategoryLines] = useState<BillCategoryLine[]>([emptyBillCategoryLine()]);
   const [itemLines, setItemLines] = useState<BillItemLine[]>([emptyBillItemLine()]);
   const [supplierDrawerOpen, setSupplierDrawerOpen] = useState(false);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
+  const [categoryDetailsCollapsed, setCategoryDetailsCollapsed] = useState(false);
+  const [itemDetailsCollapsed, setItemDetailsCollapsed] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const detailQuery = useQuery({
@@ -176,6 +179,10 @@ export default function BillFormPage() {
 
   const activeItemLines = () =>
     itemLines.filter((line) => Number.isFinite(parseLineAmount(line)) && parseLineAmount(line) > 0);
+
+  const activeCategoryLineCount = activeCategoryLines().length;
+  const activeItemLineCount = activeItemLines().length;
+  const taxDisabled = amountsAre === "out_of_scope";
 
   const validate = (): boolean => {
     if (!supplierId) {
@@ -328,27 +335,77 @@ export default function BillFormPage() {
               )}
             </button>
 
-            <div className="qb-bill-line-scroll">
-              <BillCategoryLineGrid
-                lines={categoryLines}
-                currencyCode={currencyCode}
-                amountsAre={amountsAre}
-                onAmountsAreChange={setAmountsAre}
-                onUpdateLine={(i, patch) => setCategoryLines((prev) => prev.map((ln, idx) => (idx === i ? { ...ln, ...patch } : ln)))}
-                onAddLine={() => setCategoryLines((prev) => [...prev, emptyBillCategoryLine()])}
-                onCopyLine={(i) => setCategoryLines((prev) => [...prev.slice(0, i + 1), { ...prev[i] }, ...prev.slice(i + 1)])}
-                onRemoveLine={(i) => setCategoryLines((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== i)))}
-              />
+            <div className="qb-bill-collapsible-section">
+              <div className="qb-bill-section-toggle-row">
+                <button
+                  type="button"
+                  className="qb-bill-section-toggle"
+                  onClick={() => setCategoryDetailsCollapsed((value) => !value)}
+                  aria-expanded={!categoryDetailsCollapsed}
+                >
+                  <span className="flex items-center gap-2">
+                    {categoryDetailsCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+                    Category details
+                  </span>
+                  <span className="text-xs font-normal text-slate-500">
+                    {activeCategoryLineCount > 0
+                      ? `${activeCategoryLineCount} active category line${activeCategoryLineCount === 1 ? "" : "s"}`
+                      : "No category lines"}
+                  </span>
+                </button>
+                <QbTaxModeSelect
+                  value={amountsAre}
+                  onChange={setAmountsAre}
+                  className="qb-bill-tax-mode"
+                />
+              </div>
+              {!categoryDetailsCollapsed ? (
+                <div className="qb-bill-line-scroll pt-2">
+                  <BillCategoryLineGrid
+                    lines={categoryLines}
+                    currencyCode={currencyCode}
+                    amountsAre={amountsAre}
+                    onAmountsAreChange={setAmountsAre}
+                    showHeader={false}
+                    taxDisabled={taxDisabled}
+                    onUpdateLine={(i, patch) => setCategoryLines((prev) => prev.map((ln, idx) => (idx === i ? { ...ln, ...patch } : ln)))}
+                    onAddLine={() => setCategoryLines((prev) => [...prev, emptyBillCategoryLine()])}
+                    onCopyLine={(i) => setCategoryLines((prev) => [...prev.slice(0, i + 1), { ...prev[i] }, ...prev.slice(i + 1)])}
+                    onRemoveLine={(i) => setCategoryLines((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== i)))}
+                  />
+                </div>
+              ) : null}
             </div>
-            <div className="qb-bill-line-scroll">
-              <BillItemLineGrid
-                lines={itemLines}
-                currencyCode={currencyCode}
-                onUpdateLine={(i, patch) => setItemLines((prev) => prev.map((ln, idx) => (idx === i ? { ...ln, ...patch } : ln)))}
-                onAddLine={() => setItemLines((prev) => [...prev, emptyBillItemLine()])}
-                onCopyLine={(i) => setItemLines((prev) => [...prev.slice(0, i + 1), { ...prev[i] }, ...prev.slice(i + 1)])}
-                onRemoveLine={(i) => setItemLines((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== i)))}
-              />
+            <div className="qb-bill-collapsible-section">
+              <button
+                type="button"
+                className="qb-bill-section-toggle"
+                onClick={() => setItemDetailsCollapsed((value) => !value)}
+                aria-expanded={!itemDetailsCollapsed}
+              >
+                <span className="flex items-center gap-2">
+                  {itemDetailsCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+                  Item details
+                </span>
+                <span className="text-xs font-normal text-slate-500">
+                  {activeItemLineCount > 0
+                    ? `${activeItemLineCount} active item line${activeItemLineCount === 1 ? "" : "s"}`
+                    : "No item lines"}
+                </span>
+              </button>
+              {!itemDetailsCollapsed ? (
+                <div className="qb-bill-line-scroll pt-3">
+                  <BillItemLineGrid
+                    lines={itemLines}
+                    currencyCode={currencyCode}
+                    taxDisabled={taxDisabled}
+                    onUpdateLine={(i, patch) => setItemLines((prev) => prev.map((ln, idx) => (idx === i ? { ...ln, ...patch } : ln)))}
+                    onAddLine={() => setItemLines((prev) => [...prev, emptyBillItemLine()])}
+                    onCopyLine={(i) => setItemLines((prev) => [...prev.slice(0, i + 1), { ...prev[i] }, ...prev.slice(i + 1)])}
+                    onRemoveLine={(i) => setItemLines((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== i)))}
+                  />
+                </div>
+              ) : null}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Memo</label>

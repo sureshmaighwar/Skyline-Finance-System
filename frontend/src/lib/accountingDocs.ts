@@ -240,7 +240,7 @@ export type BillDetail = {
   currency_id: number;
   currency_code: string;
   exchange_rate: string;
-  amounts_are: "exclusive" | "inclusive";
+  amounts_are: "exclusive" | "inclusive" | "out_of_scope";
   memo: string;
   status: string;
   balance_due: string;

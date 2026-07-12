@@ -20,6 +20,8 @@ type AuditRow = {
   resource_id: string;
   ip_address: string | null;
   detail: string;
+  history_id: number | null;
+  change_url: string;
 };
 
 type IpBlockRow = {
@@ -183,7 +185,7 @@ export default function AdminSecurityPage() {
           </div>
           <div className="mt-4">
             <DataTable
-              columns={["Time", "Action", "User", "Resource", "IP", "Status", "Detail"]}
+              columns={["Time", "Action", "User", "Resource", "IP", "Status", "Detail", "Change"]}
               scrollClassName="max-h-[60vh] overflow-auto"
               stickyHeader
             >
@@ -202,6 +204,15 @@ export default function AdminSecurityPage() {
                     </Badge>
                   </td>
                   <td className="max-w-xs truncate px-4 py-3 text-slate-600">{row.detail || "—"}</td>
+                  <td className="px-4 py-3">
+                    {row.history_id ? (
+                      <Link to={row.change_url} className="text-sm font-medium text-indigo-600 hover:underline">
+                        View change
+                      </Link>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </DataTable>

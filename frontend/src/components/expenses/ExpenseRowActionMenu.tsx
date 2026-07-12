@@ -37,12 +37,13 @@ export function ExpenseRowActionMenu({ onViewEdit, onDuplicate, onDelete }: Expe
       <QbDropdownPortal
         open={open}
         triggerRef={wrapperRef}
+        panelRef={panelRef}
         align="right"
         minWidth={140}
         panelHeightEstimate={onDuplicate ? 88 : 48}
         className="py-1"
       >
-        <div ref={panelRef}>
+        <div>
           {onDuplicate ? (
             <button
               type="button"

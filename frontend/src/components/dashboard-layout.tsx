@@ -61,7 +61,7 @@ const roleNav: Record<AppRole, NavItem[]> = {
   admin: [
     { label: "Overview", href: "/dashboard/admin", icon: LayoutDashboard },
     { label: "User Management", href: "/dashboard/admin/users", icon: Users },
-    { label: "Security Center", href: "/dashboard/admin/security", icon: Shield },
+    { label: "Audit Log", href: "/dashboard/admin/security", icon: Shield },
     { label: "Chart of Account", href: "/dashboard/accounting-team/chart-of-accounts", icon: BookOpen },
     { label: "Bank Accounts", href: "/dashboard/accounting-team/bank-accounts", icon: Landmark },
     { label: "Expenses", href: "/dashboard/accounting-team/expenses", icon: Wallet },

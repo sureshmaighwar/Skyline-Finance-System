@@ -15,17 +15,22 @@ from core.financial_reports.aging import (
 )
 from core.financial_reports.balance_sheet import run_balance_sheet
 from core.financial_reports.balance_sheet_variants import run_balance_sheet_detail, run_balance_sheet_summary
+from core.financial_reports.budget_reports import run_budget_overview, run_budget_vs_actual
 from core.financial_reports.expenses_by_supplier import run_expenses_by_supplier_summary
 from core.financial_reports.expenses_by_supplier_detail import run_expenses_by_supplier_detail
 from core.financial_reports.general_ledger import run_general_ledger
 from core.financial_reports.journal_list import run_journal_list
 from core.financial_reports.open_invoices import run_open_invoices
 from core.financial_reports.profit_loss import run_profit_loss
+from core.financial_reports.profit_loss_by_customer import run_profit_loss_by_customer
+from core.financial_reports.profit_loss_by_month import run_profit_loss_by_month
 from core.financial_reports.profit_loss_comparison import run_profit_loss_comparison
 from core.financial_reports.profit_loss_detail import run_profit_loss_detail
 from core.financial_reports.project_profitability import run_project_profitability
+from core.financial_reports.project_profitability_detail import run_project_profitability_detail
 from core.financial_reports.sales_by_customer import run_sales_by_customer_summary
 from core.financial_reports.sales_by_customer_detail import run_sales_by_customer_detail
+from core.financial_reports.statement_of_cash_flows import run_statement_of_cash_flows
 from core.financial_reports.schemas import (
     COMING_SOON_REPORT_IDS,
     FEATURED_REPORT_IDS,
@@ -59,6 +64,11 @@ REPORT_RUNNERS: dict[str, ReportRunner] = {
     "profit_loss": run_profit_loss,
     "profit_loss_detail": run_profit_loss_detail,
     "profit_loss_comparison": run_profit_loss_comparison,
+    "profit_loss_by_customer": run_profit_loss_by_customer,
+    "profit_loss_by_month": run_profit_loss_by_month,
+    "statement_of_cash_flows": run_statement_of_cash_flows,
+    "budget_overview": run_budget_overview,
+    "budget_vs_actual": run_budget_vs_actual,
     "general_ledger": run_general_ledger,
     "transaction_list_by_date": run_transaction_list_by_date,
     "transaction_list_by_customer": run_transaction_list_by_customer,
@@ -80,6 +90,7 @@ REPORT_RUNNERS: dict[str, ReportRunner] = {
     "expenses_by_supplier_detail": run_expenses_by_supplier_detail,
     "vendor_balances": run_vendor_balances,
     "project_profitability": run_project_profitability,
+    "project_profitability_detail": run_project_profitability_detail,
     "transaction_list_by_customer_units_files": run_transaction_list_by_customer_units_files,
 }
 
@@ -151,6 +162,11 @@ FILTERED_REPORTS = frozenset(
         "profit_loss",
         "profit_loss_detail",
         "profit_loss_comparison",
+        "profit_loss_by_customer",
+        "profit_loss_by_month",
+        "statement_of_cash_flows",
+        "budget_overview",
+        "budget_vs_actual",
         "account_balances",
         "vendor_balances",
         "general_ledger",
@@ -172,6 +188,7 @@ FILTERED_REPORTS = frozenset(
         "expenses_by_supplier_summary",
         "expenses_by_supplier_detail",
         "project_profitability",
+        "project_profitability_detail",
     }
 )
 

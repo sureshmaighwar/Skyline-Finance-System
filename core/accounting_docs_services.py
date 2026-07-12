@@ -103,6 +103,8 @@ def validate_je_balanced(lines: list[Any]) -> None:
 
 
 def _line_tax_amount(amount: Decimal, tax_rate_id: int | None, amounts_are: str) -> Decimal:
+    if amounts_are == Bill.AMOUNTS_OUT_OF_SCOPE:
+        return Decimal("0")
     if not tax_rate_id:
         return Decimal("0")
     rate_row = ExpenseTaxRate.objects.filter(pk=tax_rate_id).first()

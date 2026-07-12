@@ -7,7 +7,7 @@ const ACTIVITY_EVENTS = ["mousedown", "keydown", "scroll", "touchstart"] as cons
 
 function idleMinutes(): number {
   const raw = Number(import.meta.env.VITE_SESSION_IDLE_MINUTES);
-  return Number.isFinite(raw) && raw > 0 ? raw : 15;
+  return Number.isFinite(raw) && raw > 0 ? raw : 480;
 }
 
 /**

@@ -67,6 +67,18 @@ class ComputeBillTotalsTests(SimpleTestCase):
         )
         self.assertEqual(totals["total"], Decimal("50.00"))
 
+    @patch("core.accounting_docs_services.ExpenseTaxRate.objects")
+    def test_out_of_scope_ignores_tax_rate(self, mock_tax_rates):
+        mock_tax_rates.filter.return_value.first.return_value = SimpleNamespace(rate_percent=Decimal("14.00"))
+        totals = compute_bill_totals(
+            [{"amount": "100.00", "tax_rate_id": 1}],
+            [],
+            amounts_are=Bill.AMOUNTS_OUT_OF_SCOPE,
+        )
+        self.assertEqual(totals["subtotal"], Decimal("100.00"))
+        self.assertEqual(totals["tax_total"], Decimal("0.00"))
+        self.assertEqual(totals["total"], Decimal("100.00"))
+
 
 class SupplierMailingAddressTests(SimpleTestCase):
     def test_builds_multiline_address(self):
@@ -218,12 +230,14 @@ class AggregateBillsByCurrencyEgpTests(SimpleTestCase):
         self.assertEqual(result["count"], 1)
 
 
-class SuppliersDashboardSummaryTests(SimpleTestCase):
+class SuppliersDashboardSummaryTests(TestCase):
     @patch("core.accounting_docs_services._currency_rates_map")
     @patch("core.accounting_docs_services._rollup_supplier_ap_summary")
     @patch("core.accounting_docs_services._aggregate_paid_last_30_to_egp")
+    @patch("core.accounting_docs_services._supplier_open_balances_reconciliation_egp")
     def test_suppliers_dashboard_summary(
         self,
+        mock_reconciliation,
         mock_paid,
         mock_rollup,
         mock_rates,
@@ -238,6 +252,7 @@ class SuppliersDashboardSummaryTests(SimpleTestCase):
             "vendor_credits_egp": "-250.00",
         }
         mock_paid.return_value = {"by_currency": {"EGP": "75.00"}, "count": 1, "egp_total": "75.00"}
+        mock_reconciliation.return_value = Decimal("5250.00")
 
         result = suppliers_dashboard_summary()
 
@@ -253,8 +268,9 @@ class SuppliersDashboardSummaryTests(SimpleTestCase):
     @patch("core.accounting_docs_services._currency_rates_map")
     @patch("core.accounting_docs_services._aggregate_paid_last_30_to_egp")
     @patch("core.accounting_docs_services._rollup_supplier_ap_summary")
+    @patch("core.accounting_docs_services._supplier_open_balances_reconciliation_egp")
     def test_import_surplus_warning_when_many_credits_no_bills_owed(
-        self, mock_rollup, mock_paid, mock_rates
+        self, mock_reconciliation, mock_rollup, mock_paid, mock_rates
     ) -> None:
         mock_rates.return_value = {"EGP": Decimal("1")}
         mock_rollup.return_value = {
@@ -266,6 +282,7 @@ class SuppliersDashboardSummaryTests(SimpleTestCase):
             "vendor_credits_egp": "-100.00",
         }
         mock_paid.return_value = {"by_currency": {}, "count": 0, "egp_total": "0.00"}
+        mock_reconciliation.return_value = Decimal("-100.00")
         result = suppliers_dashboard_summary()
         self.assertTrue(result["import_surplus_warning"])
 

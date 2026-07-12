@@ -48,7 +48,7 @@ class RegisterSearchFilterTests(TestCase):
         self.assertTrue(_register_row_matches_search(row, "unit"))
         self.assertFalse(_register_row_matches_search(row, "missing"))
 
-    def test_build_register_search_bypasses_date_filter(self) -> None:
+    def test_build_register_search_respects_date_filter(self) -> None:
         from datetime import date
         from decimal import Decimal
 
@@ -79,13 +79,21 @@ class RegisterSearchFilterTests(TestCase):
             amount=Decimal("50.00"),
             source_type=BankRegisterEntry.SOURCE_MANUAL,
         )
-        filtered = build_account_register(
+        out_of_range = build_account_register(
             account,
             filters={"search": "Unit 108", "date_from": "2025-01-01", "date_to": "2025-12-31"},
             page=1,
             limit=50,
         )
-        self.assertGreaterEqual(filtered["count"], 1)
+        self.assertEqual(out_of_range["count"], 0)
+
+        in_range = build_account_register(
+            account,
+            filters={"search": "Unit 108", "date_from": "2019-01-01", "date_to": "2019-12-31"},
+            page=1,
+            limit=50,
+        )
+        self.assertEqual(in_range["count"], 1)
 
     def test_build_register_search_finds_invoice_payment_by_invoice_no(self) -> None:
         from core.bank_constants import SIDE_DEBIT
@@ -105,7 +113,7 @@ class RegisterSearchFilterTests(TestCase):
             defaults={"name": "Egyptian Pound", "conversion_rate_to_egp": "1", "is_fixed": True},
         )
         account = BankAccount.objects.create(
-            code=f"INV{date.today().strftime('%Y%m%d%H%M%S%f')}",
+            code=f"INV{date.today().strftime('%H%M%S%f')}",
             name="Invoice Payment Search Test",
             account_type="cash_and_equivalents",
             currency=currency,
@@ -157,7 +165,7 @@ class RegisterSearchFilterTests(TestCase):
 
         filtered = build_account_register(
             account,
-            filters={"search": "INV-SEARCH-99", "date_from": "2025-01-01", "date_to": "2025-12-31"},
+            filters={"search": "INV-SEARCH-99", "date_from": "2018-01-01", "date_to": "2018-12-31"},
             page=1,
             limit=50,
         )
@@ -447,7 +455,7 @@ class ReconcileCoaBankBalanceTests(TestCase):
         from core.coa_reconcile_services import reconcile_coa_bank_balances
 
         before = serialize_bank_account_list(self.account, manual_delta=Decimal("250.00"))
-        self.assertEqual(before["quickbooks_balance"], "1250.00")
+        self.assertEqual(before["quickbooks_balance"], "1000.00")
         self.assertEqual(before["bank_balance"], "1250.00")
 
         reconcile_coa_bank_balances(dry_run=False)
@@ -669,8 +677,8 @@ class RegisterFxTests(TestCase):
         self.assertEqual(result["amount"], "5000.00")
         self.assertEqual(result["foreign_amount"], "100.00")
         self.assertEqual(result["entry_currency_code"], "USD")
-        self.assertEqual(result["exchange_rate"], "50.0000")
-        self.assertEqual(result["rate"], "1 USD = 50.0000 EGP")
+        self.assertEqual(result["exchange_rate"], "50.00")
+        self.assertEqual(result["rate"], "1 USD = 50.00 EGP")
 
         row = BankRegisterEntry.objects.get(pk=result["id"])
         self.assertEqual(row.amount, Decimal("5000.00"))
@@ -706,13 +714,16 @@ class RegisterFxTests(TestCase):
             defaults={"name": "UAE Dirham", "conversion_rate_to_egp": Decimal("14"), "is_fixed": False},
         )
         expense_type, _ = BankTransactionType.objects.get_or_create(
-            name="Expense FX Test",
+            name="Expense",
             defaults={"kind": TRANSACTION_KIND_EXPENSE, "is_active": True},
         )
+        expense_type.kind = TRANSACTION_KIND_EXPENSE
+        expense_type.is_active = True
+        expense_type.save(update_fields=["kind", "is_active"])
         expense_cat = BankAccount.objects.create(
             code=f"FXCAT{date.today().strftime('%H%M%S%f')}",
             name="FX Expense Cat",
-            account_type="expenses",
+            account_type="expense",
             currency=self.egp,
             starting_balance=Decimal("0"),
         )
@@ -740,7 +751,7 @@ class RegisterFxTests(TestCase):
         self.assertEqual(result["amount"], "197.68")
         self.assertEqual(result["foreign_amount"], "14.00")
         self.assertEqual(result["entry_currency_code"], "AED")
-        self.assertEqual(result["rate"], "1 AED = 14.1175 EGP")
+        self.assertEqual(result["rate"], "1 AED = 14.12 EGP")
 
         row = BankRegisterEntry.objects.get(pk=result["id"])
         self.assertEqual(row.side, SIDE_CREDIT)

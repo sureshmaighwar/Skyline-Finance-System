@@ -17,6 +17,7 @@ import { type AppRole, normalizeRole } from "./lib/utils";
 
 const AdminOverviewPage = lazy(() => import("./pages/AdminOverviewPage"));
 const AdminSecurityPage = lazy(() => import("./pages/AdminSecurityPage"));
+const AdminHistoryDetailPage = lazy(() => import("./pages/AdminHistoryDetailPage"));
 
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const HeadDashboard = lazy(() => import("./pages/HeadDashboard"));
@@ -612,6 +613,16 @@ export default function App() {
           <RequireAuth>
             <RequireRole role="admin">
               <AdminSecurityPage />
+            </RequireRole>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dashboard/admin/security/history/:historyId"
+        element={
+          <RequireAuth>
+            <RequireRole role="admin">
+              <AdminHistoryDetailPage />
             </RequireRole>
           </RequireAuth>
         }

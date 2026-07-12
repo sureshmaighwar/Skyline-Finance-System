@@ -36,6 +36,7 @@ const ALL_DATES_REPORT_IDS = new Set([
   "balance_sheet_summary",
   "trial_balance",
   "account_balances",
+  "budget_overview",
   "profit_loss",
   "profit_loss_detail",
   "profit_loss_comparison",

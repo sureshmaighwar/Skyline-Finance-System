@@ -79,6 +79,7 @@ urlpatterns = [
     path("admin/security/audit-logs/", admin_security_views.AdminAuditLogListView.as_view()),
     path("admin/security/audit-logs/export.csv", admin_security_views.AdminAuditLogExportView.as_view()),
     path("admin/security/audit-logs/export", admin_security_views.AdminAuditLogExportView.as_view()),
+    path("admin/security/history/<int:history_id>/", admin_security_views.AdminModelHistoryDetailView.as_view()),
     path("admin/security/ip-blocks/", admin_security_views.AdminIpBlockListCreateView.as_view()),
     path("admin/security/ip-blocks/<int:block_id>/", admin_security_views.AdminIpBlockDetailView.as_view()),
     path("expenses/export.csv", expense_views.ExpenseExportCsvView.as_view()),

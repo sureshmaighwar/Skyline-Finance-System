@@ -99,6 +99,9 @@ export default function ReceivePaymentPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
+  const projectIdParam = searchParams.get("projectId");
+  const projectId = projectIdParam && /^\d+$/.test(projectIdParam) ? Number(projectIdParam) : null;
+  const projectReturnPath = projectId ? `/dashboard/accounting-team/projects/${projectId}?tab=transactions` : null;
 
   const [customerValue, setCustomerValue] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
@@ -286,6 +289,11 @@ export default function ReceivePaymentPage() {
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
       void queryClient.invalidateQueries({ queryKey: ["receive-payment-open"] });
       void queryClient.invalidateQueries({ queryKey: ["customer-balance"] });
+      if (projectId) {
+        void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+        void queryClient.invalidateQueries({ queryKey: ["project-summary", projectId] });
+        void queryClient.invalidateQueries({ queryKey: ["project-transactions", projectId] });
+      }
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Payment failed."),
   });
@@ -385,7 +393,7 @@ export default function ReceivePaymentPage() {
 
   return (
     <DashboardLayout role="accounting_team" contentWidth="wide" title="Receive Payment" subtitle="Apply customer payments to open invoices.">
-      <QbBackButton fallbackPath="/dashboard/accounting-team/invoices" />
+      <QbBackButton fallbackPath={projectReturnPath ?? "/dashboard/accounting-team/invoices"} />
       <QbPageShell
         title="Receive Payment"
         className="qb-page-compact qb-receive-payment"
@@ -591,7 +599,7 @@ export default function ReceivePaymentPage() {
           </div>
 
           <ReceivePaymentFooter
-            onCancel={() => navigate("/dashboard/accounting-team/invoices")}
+            onCancel={() => navigate(projectReturnPath ?? "/dashboard/accounting-team/invoices")}
             onClear={() => {
               resetReceivePaymentForm({
                 setCustomerValue,
@@ -624,7 +632,12 @@ export default function ReceivePaymentPage() {
               });
             }}
             onSave={() => validate() && saveMutation.mutate()}
-            onSaveAndClose={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/invoices") })}
+            onSaveAndClose={() =>
+              validate() &&
+              saveMutation.mutate(undefined, {
+                onSuccess: () => navigate(projectReturnPath ?? "/dashboard/accounting-team/invoices"),
+              })
+            }
             onSaveAndNew={handleSaveAndNew}
             saving={saveMutation.isPending}
           />

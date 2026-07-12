@@ -6,7 +6,7 @@ from typing import Any
 
 from django.http import HttpRequest
 
-from core.models import SecurityAuditLog, User
+from core.models import ModelHistory, SecurityAuditLog, User
 
 
 def _client_ip(request: HttpRequest | None) -> str | None:
@@ -36,6 +36,7 @@ def write_audit(
     detail: str = "",
     before_snapshot: str = "",
     after_snapshot: str = "",
+    history_entry: ModelHistory | None = None,
 ) -> SecurityAuditLog:
     return SecurityAuditLog.objects.create(
         user=user if user and getattr(user, "pk", None) else None,
@@ -49,6 +50,7 @@ def write_audit(
         detail=detail[:4000] if detail else "",
         before_snapshot=(before_snapshot or "")[:8000],
         after_snapshot=(after_snapshot or "")[:8000],
+        history_entry=history_entry,
     )
 
 

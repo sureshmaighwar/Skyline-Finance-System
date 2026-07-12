@@ -168,8 +168,8 @@ export function QbGroupedUnitSelect({
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
       </button>
-      <QbDropdownPortal open={open} triggerRef={triggerRef} className="max-h-72 overflow-auto" minWidth={280}>
-        <div ref={panelRef}>
+      <QbDropdownPortal open={open} triggerRef={triggerRef} panelRef={panelRef} className="max-h-72 overflow-auto" minWidth={280}>
+        <div>
           <div className="border-b border-slate-100 p-2">
             <input
               ref={searchInputRef}

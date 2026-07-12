@@ -12,6 +12,7 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbDrawer, QbPageShell } from "../components/expenses/qb/QbShell";
 import {
   deleteBill,
+  deleteBillPayment,
   fetchSupplierTransactions,
   fetchSuppliers,
   type SupplierTransactionRow,
@@ -31,19 +32,11 @@ const DEFAULT_LIMIT = 50;
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 
 function canDeleteRow(row: SupplierTransactionRow): boolean {
-  if (row.type === "Bill" || row.type === "Vendor Credit") {
-    if (row.status === "paid" || row.status === "partial") return false;
-    return row.status === "open" || row.type === "Vendor Credit";
-  }
-  if (row.type === "Expense") return row.status !== "paid";
-  return false;
+  return ["Bill", "Vendor Credit", "Expense", "Bill Payment"].includes(row.type);
 }
 
 function deleteBlockedReason(row: SupplierTransactionRow): string {
-  if (row.type === "Bill Payment") return "Bill payments cannot be deleted from this screen.";
-  if (row.status === "paid") return "Paid transactions cannot be deleted.";
-  if (row.status === "partial") return "Partially paid bills cannot be deleted.";
-  return "This transaction cannot be deleted.";
+  return row.type ? `${row.type} can be deleted from this screen.` : "This transaction cannot be deleted.";
 }
 
 function statusClass(status: string): string {
@@ -126,7 +119,10 @@ export default function SupplierTransactionsPage() {
       if (row.type === "Expense") {
         return apiData(await api.delete(`/api/expenses/${row.source_id}/`));
       }
-      throw new Error("Bill payments cannot be deleted from this screen.");
+      if (row.type === "Bill Payment") {
+        return deleteBillPayment(row.source_id);
+      }
+      throw new Error("This transaction cannot be deleted from this screen.");
     },
     onSuccess: () => {
       toast.success("Transaction deleted.");

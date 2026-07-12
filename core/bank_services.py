@@ -1299,10 +1299,7 @@ def build_account_register(
         except ValueError:
             pass
     search = (filters.get("search") or "").strip()
-    if search:
-        parsed_from = None
-        parsed_to = None
-    elif account.receptionist_register and not parsed_from and not parsed_to:
+    if account.receptionist_register and not parsed_from and not parsed_to:
         parsed_to = date.today()
         parsed_from = parsed_to.replace(year=parsed_to.year - 1)
 
@@ -1371,7 +1368,7 @@ def build_account_register(
     ]
     if search:
         rec_light = []
-        for row in _receptionist_register_rows(date_from=None, date_to=None):
+        for row in _receptionist_register_rows(date_from=parsed_from, date_to=parsed_to):
             if _register_row_matches_search(row, search):
                 txn_id = int(str(row["id"]).replace("r-", ""))
                 rec_light.append(

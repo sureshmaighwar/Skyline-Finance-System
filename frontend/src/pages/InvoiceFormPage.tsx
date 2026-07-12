@@ -91,6 +91,7 @@ export default function InvoiceFormPage() {
   const termOptions = (termsQuery.data ?? []).map((t) => ({ value: String(t.id), label: t.name }));
   const projectIdParam = searchParams.get("projectId");
   const projectId = projectIdParam && /^\d+$/.test(projectIdParam) ? Number(projectIdParam) : null;
+  const projectReturnPath = projectId ? `/dashboard/accounting-team/projects/${projectId}?tab=transactions` : null;
 
   const projectPrefillQuery = useQuery({
     queryKey: ["project", projectId],
@@ -232,7 +233,12 @@ export default function InvoiceFormPage() {
     onSuccess: (data) => {
       toast.success("Invoice saved.");
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      navigate(`/dashboard/accounting-team/invoices/${data.id}`);
+      if (projectId) {
+        void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+        void queryClient.invalidateQueries({ queryKey: ["project-summary", projectId] });
+        void queryClient.invalidateQueries({ queryKey: ["project-transactions", projectId] });
+      }
+      navigate(projectReturnPath ?? `/dashboard/accounting-team/invoices/${data.id}`);
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Save failed."),
   });
@@ -259,7 +265,7 @@ export default function InvoiceFormPage() {
 
   return (
     <DashboardLayout role="accounting_team" contentWidth="wide" title={isNew ? "New Invoice" : `Invoice ${invoiceNo || id}`} subtitle="Customer invoice entry.">
-      <QbBackButton fallbackPath="/dashboard/accounting-team/invoices" />
+      <QbBackButton fallbackPath={projectReturnPath ?? "/dashboard/accounting-team/invoices"} />
       <QbPageShell title={isNew ? "New Invoice" : `Invoice ${invoiceNo || id}`} className="qb-page-compact qb-invoice-form">
         <div className="qb-invoice-layout">
           <QbCard className="qb-invoice-main-card space-y-6 p-4 sm:p-6">
@@ -391,14 +397,19 @@ export default function InvoiceFormPage() {
             />
 
             <InvoiceDocumentFooter
-              onCancel={() => navigate("/dashboard/accounting-team/invoices")}
+              onCancel={() => navigate(projectReturnPath ?? "/dashboard/accounting-team/invoices")}
               onPrint={() => {
                 if (!isNew && id) void downloadInvoicePdf(Number(id), invoiceNo);
                 else window.print();
               }}
               onSave={() => validate() && saveMutation.mutate()}
               onSaveAndNew={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/invoices/new") })}
-              onSaveAndClose={() => validate() && saveMutation.mutate(undefined, { onSuccess: () => navigate("/dashboard/accounting-team/invoices") })}
+              onSaveAndClose={() =>
+                validate() &&
+                saveMutation.mutate(undefined, {
+                  onSuccess: () => navigate(projectReturnPath ?? "/dashboard/accounting-team/invoices"),
+                })
+              }
               onReceivePayment={!isNew && detailQuery.data?.status !== "paid" ? receivePaymentHref : undefined}
               onDelete={!isNew ? () => setDeleteOpen(true) : undefined}
               saving={saveMutation.isPending}
