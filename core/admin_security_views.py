@@ -77,6 +77,12 @@ class AdminAuditLogListView(APIView):
         action = (request.query_params.get("action") or "").strip()
         if action:
             qs = qs.filter(action=action)
+        category = (request.query_params.get("category") or "").strip().lower()
+        exclude_auth = str(request.query_params.get("exclude_auth") or "").lower() in ("1", "true", "yes")
+        if category in ("auth", "login", "login_activity"):
+            qs = qs.filter(action__startswith="auth.")
+        elif exclude_auth:
+            qs = qs.exclude(action__startswith="auth.")
         success_raw = request.query_params.get("success")
         if success_raw in ("true", "false"):
             qs = qs.filter(success=success_raw == "true")

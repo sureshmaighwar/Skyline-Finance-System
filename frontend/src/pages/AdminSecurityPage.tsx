@@ -42,10 +42,108 @@ type HealthData = {
   timestamp: string;
 };
 
+const ACTION_LABELS: Record<string, string> = {
+  "auth.login": "Signed in",
+  "auth.login_fail": "Sign-in failed",
+  "auth.logout": "Signed out",
+  "auth.refresh": "Session refreshed",
+  "auth.lockout": "Account locked",
+  "auth.permission_denied": "Permission denied",
+  "financial.mutation": "Financial record changed",
+  "import.preview": "Import previewed",
+  "import.commit": "Import completed",
+  "model.create": "Record created",
+  "model.update": "Record updated",
+  "model.delete": "Record deleted",
+  "security.audit_export": "Audit log exported",
+  "security.ip_block": "IP address blocked",
+  "security.ip_unblock": "IP address unblocked",
+  "security.ip_block_denied": "Blocked IP denied",
+  payment_create: "Payment created",
+  payment_update: "Payment updated",
+  payment_delete: "Payment deleted",
+  payment_restore: "Payment restored",
+  payment_approve: "Payment approved",
+  payment_reject: "Payment rejected",
+  expense_create: "Expense created",
+  expense_update: "Expense updated",
+  expense_delete: "Expense deleted",
+  expense_attachment_delete: "Expense attachment removed",
+  ceo_approve: "CEO approved",
+  ceo_reject: "CEO rejected",
+  ceo_comment: "CEO commented",
+  head_resubmit_ceo: "Sent back to CEO",
+};
+
+const RESOURCE_LABELS: Record<string, string> = {
+  auditlog: "Audit log",
+  audit_log: "Audit log",
+  bankaccount: "Account",
+  bill: "Bill",
+  billpayment: "Bill payment",
+  customer: "Customer",
+  customerproject: "Project",
+  expense: "Expense",
+  expensetaxrate: "Tax rate",
+  import: "Import",
+  invoice: "Invoice",
+  invoicepayment: "Payment",
+  ipblock: "IP block",
+  ip_block: "IP block",
+  journalentry: "Journal entry",
+  security: "Security",
+  supplier: "Supplier",
+  transfer: "Transfer",
+  user: "User",
+};
+
+function titleCase(value: string): string {
+  return value
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function auditActionLabel(action: string): string {
+  if (!action) return "Activity recorded";
+  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
+  if (action.startsWith("model.")) return `Record ${titleCase(action.replace("model.", "")).toLowerCase()}`;
+  if (action.startsWith("auth.")) return titleCase(action.replace("auth.", ""));
+  if (action.startsWith("security.")) return titleCase(action.replace("security.", ""));
+  return titleCase(action);
+}
+
+function resourceLabel(type: string): string {
+  if (!type) return "";
+  const compact = type.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return RESOURCE_LABELS[type.toLowerCase()] ?? RESOURCE_LABELS[compact] ?? titleCase(type);
+}
+
+function auditTarget(row: AuditRow): string {
+  const label = resourceLabel(row.resource_type);
+  if (!label && !row.resource_id) return "No target";
+  if (!row.resource_id) return label;
+  return `${label || "Record"} #${row.resource_id}`;
+}
+
+function actorLabel(row: AuditRow): string {
+  return row.user_email || row.actor_label || "System";
+}
+
+function readableDetail(detail: string): string {
+  const trimmed = (detail || "").trim();
+  if (!trimmed) return "";
+  if (/\s/.test(trimmed) && !/^[a-z0-9_.-]+$/i.test(trimmed)) return trimmed;
+  return titleCase(trimmed);
+}
+
 export default function AdminSecurityPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<"audit" | "ip" | "status">("audit");
+  const [tab, setTab] = useState<"audit" | "login" | "ip" | "status">("audit");
   const [auditPage, setAuditPage] = useState(1);
+  const [loginPage, setLoginPage] = useState(1);
   const [actionFilter, setActionFilter] = useState("");
   const [emailFilter, setEmailFilter] = useState("");
   const [blockIp, setBlockIp] = useState("");
@@ -63,6 +161,23 @@ export default function AdminSecurityPage() {
             limit: 20,
             action: actionFilter || undefined,
             email: emailFilter || undefined,
+            exclude_auth: true,
+          },
+        }),
+      ),
+  });
+
+  const loginQuery = useQuery({
+    queryKey: ["admin-login-audit", loginPage, emailFilter],
+    enabled: tab === "login",
+    queryFn: async () =>
+      apiData<{ count: number; results: AuditRow[]; limit: number }>(
+        await api.get("/api/admin/security/audit-logs/", {
+          params: {
+            page: loginPage,
+            limit: 20,
+            email: emailFilter || undefined,
+            category: "auth",
           },
         }),
       ),
@@ -109,10 +224,13 @@ export default function AdminSecurityPage() {
 
   const auditRows = auditQuery.data?.results ?? [];
   const auditTotalPages = Math.max(1, Math.ceil((auditQuery.data?.count ?? 0) / (auditQuery.data?.limit ?? 20)));
+  const loginRows = loginQuery.data?.results ?? [];
+  const loginTotalPages = Math.max(1, Math.ceil((loginQuery.data?.count ?? 0) / (loginQuery.data?.limit ?? 20)));
 
   const tabs = useMemo(
     () => [
       { id: "audit" as const, label: "Audit log" },
+      { id: "login" as const, label: "Login activity" },
       { id: "ip" as const, label: "IP blocks" },
       { id: "status" as const, label: "System status" },
     ],
@@ -132,8 +250,8 @@ export default function AdminSecurityPage() {
   return (
     <DashboardLayout
       role="admin"
-      title="Security Center"
-      subtitle="Audit trail, IP blocklist, and system health."
+      title="Audit Log"
+      subtitle="A clear timeline of important system and financial activity."
       actions={
         <DashboardPageActions>
           <Link to="/dashboard/admin">
@@ -170,55 +288,125 @@ export default function AdminSecurityPage() {
         <Card className="p-4 sm:p-6">
           <CompactFilterBar
             searchValue={emailFilter}
-            onSearchChange={setEmailFilter}
+            onSearchChange={(value) => {
+              setEmailFilter(value);
+              setAuditPage(1);
+              setLoginPage(1);
+            }}
             searchPlaceholder="Filter by email or actor"
             onClear={() => {
               setEmailFilter("");
               setActionFilter("");
               setAuditPage(1);
+              setLoginPage(1);
             }}
           />
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="Action">
-              <Input value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} placeholder="auth.login_fail" />
+            <Field label="Event type">
+              <Input value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} placeholder="Optional exact event filter" />
             </Field>
           </div>
           <div className="mt-4">
             <DataTable
-              columns={["Time", "Action", "User", "Resource", "IP", "Status", "Detail", "Change"]}
+              columns={["When", "Event", "Person", "Target", "Location", "Result", "Change"]}
               scrollClassName="max-h-[60vh] overflow-auto"
               stickyHeader
             >
               {auditRows.map((row) => (
                 <tr key={row.id} className="hover:bg-slate-50/80">
-                  <td className="px-4 py-3 whitespace-nowrap text-slate-600">{new Date(row.created_at).toLocaleString()}</td>
-                  <td className="px-4 py-3 text-slate-900">{row.action}</td>
-                  <td className="px-4 py-3 text-slate-600">{row.user_email || row.actor_label || "—"}</td>
-                  <td className="px-4 py-3 text-slate-600">
-                    {row.resource_type}:{row.resource_id}
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                    <div className="font-medium text-slate-800">{new Date(row.created_at).toLocaleDateString()}</div>
+                    <div className="text-xs text-slate-500">{new Date(row.created_at).toLocaleTimeString()}</div>
                   </td>
-                  <td className="px-4 py-3 text-slate-600">{row.ip_address || "—"}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-900">{auditActionLabel(row.action)}</div>
+                    <div className="mt-0.5 max-w-sm truncate text-xs text-slate-500">
+                      {readableDetail(row.detail) || "No extra note recorded"}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">{actorLabel(row)}</td>
+                  <td className="px-4 py-3 text-slate-600">{auditTarget(row)}</td>
+                  <td className="px-4 py-3 text-slate-600">{row.ip_address || "Not recorded"}</td>
                   <td className="px-4 py-3">
                     <Badge className={row.success ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}>
-                      {row.success ? "OK" : "Fail"}
+                      {row.success ? "Successful" : "Needs review"}
                     </Badge>
                   </td>
-                  <td className="max-w-xs truncate px-4 py-3 text-slate-600">{row.detail || "—"}</td>
                   <td className="px-4 py-3">
                     {row.history_id ? (
                       <Link to={row.change_url} className="text-sm font-medium text-indigo-600 hover:underline">
                         View change
                       </Link>
                     ) : (
-                      <span className="text-slate-400">—</span>
+                      <span className="text-slate-400">No change view</span>
                     )}
                   </td>
                 </tr>
               ))}
             </DataTable>
-            {!auditRows.length ? <p className="mt-4 text-sm text-slate-500">No audit entries match your filters.</p> : null}
+            {!auditRows.length ? (
+              <div className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
+                <p className="font-medium text-slate-800">No matching activity yet</p>
+                <p className="mt-1 text-sm text-slate-500">Try clearing the filters or searching for another user.</p>
+              </div>
+            ) : null}
           </div>
           <Pagination page={auditPage} totalPages={auditTotalPages} onPageChange={setAuditPage} />
+        </Card>
+      ) : null}
+
+      {tab === "login" ? (
+        <Card className="p-4 sm:p-6">
+          <CompactFilterBar
+            searchValue={emailFilter}
+            onSearchChange={(value) => {
+              setEmailFilter(value);
+              setAuditPage(1);
+              setLoginPage(1);
+            }}
+            searchPlaceholder="Filter login activity by email or actor"
+            onClear={() => {
+              setEmailFilter("");
+              setLoginPage(1);
+            }}
+          />
+          <div className="mt-4">
+            <DataTable
+              columns={["When", "Activity", "Person", "Location", "Result", "Note"]}
+              scrollClassName="max-h-[60vh] overflow-auto"
+              stickyHeader
+            >
+              {loginRows.map((row) => (
+                <tr key={row.id} className="hover:bg-slate-50/80">
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                    <div className="font-medium text-slate-800">{new Date(row.created_at).toLocaleDateString()}</div>
+                    <div className="text-xs text-slate-500">{new Date(row.created_at).toLocaleTimeString()}</div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-900">{auditActionLabel(row.action)}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">Authentication and access activity</div>
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">{actorLabel(row)}</td>
+                  <td className="px-4 py-3 text-slate-600">{row.ip_address || "Not recorded"}</td>
+                  <td className="px-4 py-3">
+                    <Badge className={row.success ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}>
+                      {row.success ? "Successful" : "Needs review"}
+                    </Badge>
+                  </td>
+                  <td className="max-w-sm truncate px-4 py-3 text-slate-600">
+                    {readableDetail(row.detail) || "No extra note recorded"}
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+            {!loginRows.length ? (
+              <div className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
+                <p className="font-medium text-slate-800">No login activity found</p>
+                <p className="mt-1 text-sm text-slate-500">Try clearing the search or checking another user.</p>
+              </div>
+            ) : null}
+          </div>
+          <Pagination page={loginPage} totalPages={loginTotalPages} onPageChange={setLoginPage} />
         </Card>
       ) : null}
 
