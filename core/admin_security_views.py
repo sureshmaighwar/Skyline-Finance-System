@@ -20,6 +20,13 @@ from core.permissions import IsAdmin
 from core.throttles import ExportThrottle
 from core.utils import fail, ok
 
+AUTH_AUDIT_Q = (
+    Q(action__startswith="auth.")
+    | Q(detail__icontains="session established")
+    | Q(detail__icontains="login")
+    | Q(detail__icontains="logout")
+)
+
 
 def _page_limit(request: Request) -> tuple[int, int]:
     try:
@@ -78,11 +85,12 @@ class AdminAuditLogListView(APIView):
         if action:
             qs = qs.filter(action=action)
         category = (request.query_params.get("category") or "").strip().lower()
+        include_auth = str(request.query_params.get("include_auth") or "").lower() in ("1", "true", "yes")
         exclude_auth = str(request.query_params.get("exclude_auth") or "").lower() in ("1", "true", "yes")
         if category in ("auth", "login", "login_activity"):
-            qs = qs.filter(action__startswith="auth.")
-        elif exclude_auth:
-            qs = qs.exclude(action__startswith="auth.")
+            qs = qs.filter(AUTH_AUDIT_Q)
+        elif exclude_auth or not include_auth:
+            qs = qs.exclude(AUTH_AUDIT_Q)
         success_raw = request.query_params.get("success")
         if success_raw in ("true", "false"):
             qs = qs.filter(success=success_raw == "true")
@@ -133,7 +141,11 @@ class AdminAuditLogExportView(APIView):
     throttle_classes = [ExportThrottle]
 
     def get(self, request: Request):
-        qs = SecurityAuditLog.objects.select_related("user", "history_entry").order_by("-created_at")[:5000]
+        qs = (
+            SecurityAuditLog.objects.select_related("user", "history_entry")
+            .exclude(AUTH_AUDIT_Q)
+            .order_by("-created_at")[:5000]
+        )
         from core.export_services import build_csv_text, csv_response
 
         headers = ["Time", "Action", "Success", "User", "Resource", "History ID", "IP", "Detail"]

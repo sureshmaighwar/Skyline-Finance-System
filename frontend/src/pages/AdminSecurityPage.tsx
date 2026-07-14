@@ -139,6 +139,17 @@ function readableDetail(detail: string): string {
   return titleCase(trimmed);
 }
 
+function isLoginAuditEvent(row: AuditRow): boolean {
+  const action = (row.action || "").toLowerCase();
+  const detail = (row.detail || "").toLowerCase();
+  return (
+    action.startsWith("auth.") ||
+    detail.includes("session established") ||
+    detail.includes("login") ||
+    detail.includes("logout")
+  );
+}
+
 export default function AdminSecurityPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<"audit" | "login" | "ip" | "status">("audit");
@@ -222,7 +233,7 @@ export default function AdminSecurityPage() {
     },
   });
 
-  const auditRows = auditQuery.data?.results ?? [];
+  const auditRows = (auditQuery.data?.results ?? []).filter((row) => !isLoginAuditEvent(row));
   const auditTotalPages = Math.max(1, Math.ceil((auditQuery.data?.count ?? 0) / (auditQuery.data?.limit ?? 20)));
   const loginRows = loginQuery.data?.results ?? [];
   const loginTotalPages = Math.max(1, Math.ceil((loginQuery.data?.count ?? 0) / (loginQuery.data?.limit ?? 20)));
