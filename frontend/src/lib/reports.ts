@@ -154,6 +154,71 @@ export type ReportResult = {
 
 export type ExportFormat = "csv" | "xlsx" | "pdf";
 
+const TRANSACTION_DETAIL_REPORT_ID = "transaction_detail_by_account";
+
+export function normalizeReportColumnId(reportId: string, columnId: string | undefined): string | undefined {
+  if (reportId === TRANSACTION_DETAIL_REPORT_ID && columnId === "source") {
+    return "transaction_type";
+  }
+  return columnId;
+}
+
+export function normalizeReportColumns(reportId: string, columns: ReportColumnDef[]): ReportColumnDef[] {
+  return columns.map((column) => {
+    const id = normalizeReportColumnId(reportId, column.id) ?? column.id;
+    if (reportId === TRANSACTION_DETAIL_REPORT_ID && id === "transaction_type") {
+      return { ...column, id, label: "Transaction Type" };
+    }
+    return { ...column, id };
+  });
+}
+
+function sourceFallbackLabel(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  const labels: Record<string, string> = {
+    bill: "Bill",
+    bill_payment: "Bill Payment",
+    expense: "Expense",
+    invoice: "Invoice",
+    invoice_payment: "Invoice Payment",
+    journal: "Journal Entry",
+    manual: "Manual",
+    receptionist: "Receptionist Payment",
+    register: "Register",
+    transfer: "Transfer",
+  };
+  return labels[raw] ?? raw.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function normalizeReportRunParams(body: ReportRunParams): ReportRunParams {
+  return {
+    ...body,
+    columns: body.columns?.map((id) => normalizeReportColumnId(body.report_id, id) ?? id),
+    sort_by: normalizeReportColumnId(body.report_id, body.sort_by),
+  };
+}
+
+export function normalizeReportResult(result: ReportResult): ReportResult {
+  const reportId = result.meta.report_id ?? "";
+  if (reportId !== TRANSACTION_DETAIL_REPORT_ID) return result;
+  const columns = normalizeReportColumns(reportId, result.columns);
+  const rows = result.rows.map((row) => {
+    if (row.transaction_type != null && row.transaction_type !== "") return row;
+    if (row.source == null || row.source === "") return row;
+    return { ...row, transaction_type: sourceFallbackLabel(row.source) };
+  });
+  return { ...result, columns, rows };
+}
+
+export function normalizeReportCatalogItem(item: ReportCatalogItem): ReportCatalogItem {
+  if (item.id !== TRANSACTION_DETAIL_REPORT_ID) return item;
+  return {
+    ...item,
+    columns: normalizeReportColumns(item.id, item.columns),
+    default_columns: item.default_columns?.map((id) => normalizeReportColumnId(item.id, id) ?? id),
+  };
+}
+
 function parseContentDispositionFilename(header: string | undefined): string | null {
   if (!header) return null;
   const starMatch = /filename\*=UTF-8''([^;]+)/i.exec(header);
@@ -193,13 +258,16 @@ async function parseBlobExportError(data: unknown, fallback: string): Promise<st
 }
 
 export async function fetchReportCatalog() {
-  return apiData<{ company_name: string; reports: ReportCatalogItem[]; presets: ReportDatePreset[] }>(
+  const data = apiData<{ company_name: string; reports: ReportCatalogItem[]; presets: ReportDatePreset[] }>(
     await api.get("/api/financial-reports/catalog/"),
   );
+  return { ...data, reports: data.reports.map(normalizeReportCatalogItem) };
 }
 
 export async function runReport(body: ReportRunParams) {
-  return apiData<ReportResult>(await api.post("/api/financial-reports/run/", body));
+  return normalizeReportResult(
+    apiData<ReportResult>(await api.post("/api/financial-reports/run/", normalizeReportRunParams(body))),
+  );
 }
 
 export async function exportReport(
@@ -209,9 +277,10 @@ export async function exportReport(
 ) {
   try {
     // Use /run/ (same route as preview) — ad blockers often block /export/ and /download/.
+    const normalizedBody = normalizeReportRunParams(body);
     const res = await api.post(
       "/api/financial-reports/run/",
-      { ...body, format, export_all: true },
+      { ...normalizedBody, format, export_all: true },
       {
         responseType: "blob",
         validateStatus: (status) => status < 600,

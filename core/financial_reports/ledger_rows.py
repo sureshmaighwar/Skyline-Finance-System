@@ -15,17 +15,19 @@ logger = logging.getLogger(__name__)
 TWO = Decimal("0.01")
 
 
-def _quantize(value: Decimal) -> Decimal:
-    return value.quantize(TWO, rounding=ROUND_HALF_UP)
+def _quantize(value: Decimal | int | str | None) -> Decimal:
+    return Decimal(str(value or "0")).quantize(TWO, rounding=ROUND_HALF_UP)
 
 
 def _register_row(entry: BankRegisterEntry) -> dict[str, Any]:
     debit = _quantize(entry.amount) if entry.side == SIDE_DEBIT else Decimal("0")
     credit = _quantize(entry.amount) if entry.side == SIDE_CREDIT else Decimal("0")
     description = entry.memo or entry.entry_name or ""
+    transaction_type = entry.transaction_type.name if entry.transaction_type_id else ""
     return {
         "entry_date": entry.entry_date.isoformat(),
         "source": entry.source_type or "register",
+        "transaction_type": transaction_type or entry.get_source_type_display() or "Register",
         "reference": str(entry.id),
         "account_id": entry.bank_account_id,
         "account_code": entry.bank_account.code if entry.bank_account_id else "",
@@ -48,6 +50,7 @@ def _journal_row(line: JournalEntryLine) -> dict[str, Any]:
     return {
         "entry_date": je.journal_date.isoformat(),
         "source": "journal",
+        "transaction_type": "Journal Entry",
         "reference": f"JE-{je.journal_no}",
         "account_id": line.bank_account_id,
         "account_code": line.bank_account.code if line.bank_account_id else "",
@@ -94,6 +97,7 @@ def _supplement_receptionist_rows(
             {
                 "entry_date": entry_d.isoformat(),
                 "source": "receptionist",
+                "transaction_type": "Receptionist Payment",
                 "reference": raw_id,
                 "account_code": account.code,
                 "account_name": account.name,
@@ -109,6 +113,20 @@ def _supplement_receptionist_rows(
             }
         )
     return supplemental
+
+
+def _matches_search(row: dict[str, Any], search: str) -> bool:
+    if not search:
+        return True
+    fields = (
+        "description",
+        "account_code",
+        "account_name",
+        "transaction_type",
+        "source",
+        "reference",
+    )
+    return any(search in str(row.get(field) or "").lower() for field in fields)
 
 
 def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
@@ -133,9 +151,8 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
         if entry.source_type == BankRegisterEntry.SOURCE_RECEPTIONIST and entry.source_id:
             posted_receptionist_ids.add(int(entry.source_id))
         row = _register_row(entry)
-        if search and search not in row["description"].lower() and search not in row["account_code"].lower():
-            if search not in row["account_name"].lower():
-                continue
+        if not _matches_search(row, search):
+            continue
         rows.append(row)
 
     journal_qs = (
@@ -152,14 +169,17 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
 
     for line in journal_qs:
         row = _journal_row(line)
-        if search and search not in row["description"].lower() and search not in row["account_code"].lower():
-            if search not in row["account_name"].lower():
-                continue
+        if not _matches_search(row, search):
+            continue
         rows.append(row)
 
     if not account_filter:
         try:
-            rows.extend(_supplement_receptionist_rows(params, posted_receptionist_ids))
+            rows.extend(
+                row
+                for row in _supplement_receptionist_rows(params, posted_receptionist_ids)
+                if _matches_search(row, search)
+            )
         except Exception:  # noqa: BLE001 - supplemental rows must never break the report
             logger.exception("Receptionist supplement failed; continuing without it.")
 

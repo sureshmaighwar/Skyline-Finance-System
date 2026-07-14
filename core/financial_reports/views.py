@@ -33,6 +33,20 @@ def _parse_date(value: Any) -> date | None:
         return None
 
 
+def _normalize_legacy_report_request(report_id: str, data: dict[str, Any]) -> tuple[list[str] | None, str | None]:
+    """Map old client column/sort ids to current report ids before validation."""
+    columns = data.get("columns")
+    sort_by = data.get("sort_by")
+    if report_id != "transaction_detail_by_account":
+        return columns, sort_by
+
+    if isinstance(columns, list):
+        columns = ["transaction_type" if col_id == "source" else col_id for col_id in columns]
+    if sort_by == "source":
+        sort_by = "transaction_type"
+    return columns, sort_by
+
+
 def _parse_run_body(data: dict[str, Any], *, for_export: bool = False) -> BaseReportParams:
     report_id = (data.get("report_id") or "").strip()
     if not report_id:
@@ -58,7 +72,7 @@ def _parse_run_body(data: dict[str, Any], *, for_export: bool = False) -> BaseRe
     account_id = data.get("account_id")
     parsed_account_id = int(account_id) if account_id not in (None, "") else None
 
-    columns = data.get("columns")
+    columns, sort_by = _normalize_legacy_report_request(report_id, data)
     if columns is not None and not isinstance(columns, list):
         raise ValueError("columns must be a list of column ids.")
 
@@ -70,7 +84,6 @@ def _parse_run_body(data: dict[str, Any], *, for_export: bool = False) -> BaseRe
     if number_format is not None and not isinstance(number_format, dict):
         raise ValueError("number_format must be an object.")
 
-    sort_by = data.get("sort_by")
     sort_dir = data.get("sort_dir") or "asc"
     if sort_by is not None and not isinstance(sort_by, str):
         raise ValueError("sort_by must be a string.")

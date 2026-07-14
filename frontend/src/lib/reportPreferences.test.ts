@@ -44,16 +44,53 @@ describe("reportPreferences", () => {
     expect(merged).toEqual(["entry_date"]);
   });
 
+  it("maps legacy transaction detail source column to transaction type", () => {
+    saveReportPrefs("transaction_detail_by_account", {
+      columns: ["entry_date", "source", "debit"],
+      numberFormat: {},
+    });
+
+    const loaded = loadReportPrefs("transaction_detail_by_account");
+    const merged = mergeColumnPrefs(
+      "transaction_detail_by_account",
+      ["entry_date", "transaction_type", "debit"],
+      ["entry_date", "transaction_type", "debit", "credit"],
+    );
+
+    expect(loaded?.columns).toEqual(["entry_date", "transaction_type", "debit"]);
+    expect(merged).toEqual(["entry_date", "transaction_type", "debit"]);
+  });
+
   it("resolveEffectiveColumns prefers selected columns", () => {
     const catalogItem = {
+      id: "balance_sheet",
       columns: [{ id: "label", label: "Label" }, { id: "balance", label: "Balance" }],
       default_columns: ["label", "balance"],
     };
     expect(resolveEffectiveColumns(catalogItem, ["label"])).toEqual(["label"]);
   });
 
+  it("resolveEffectiveColumns normalizes stale selected source column", () => {
+    const catalogItem = {
+      id: "transaction_detail_by_account",
+      columns: [
+        { id: "entry_date", label: "Date" },
+        { id: "transaction_type", label: "Transaction Type" },
+        { id: "debit", label: "Debit" },
+      ],
+      default_columns: ["entry_date", "transaction_type", "debit"],
+    };
+
+    expect(resolveEffectiveColumns(catalogItem, ["entry_date", "source", "debit"])).toEqual([
+      "entry_date",
+      "transaction_type",
+      "debit",
+    ]);
+  });
+
   it("resolveEffectiveColumns falls back to default_columns", () => {
     const catalogItem = {
+      id: "balance_sheet",
       columns: [{ id: "label", label: "Label" }, { id: "balance", label: "Balance" }, { id: "section", label: "Section" }],
       default_columns: ["label", "balance"],
     };
@@ -62,6 +99,7 @@ describe("reportPreferences", () => {
 
   it("resolveEffectiveColumns falls back to all catalog columns", () => {
     const catalogItem = {
+      id: "general_ledger",
       columns: [{ id: "entry_date", label: "Entry date" }, { id: "debit", label: "Debit" }],
       default_columns: [],
     };

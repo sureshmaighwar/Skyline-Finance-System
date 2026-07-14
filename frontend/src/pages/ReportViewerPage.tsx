@@ -21,6 +21,8 @@ import {
 import { resolveDatePreset } from "../lib/reportDatePresets";
 import {
   fetchReportCatalog,
+  normalizeReportCatalogItem,
+  normalizeReportResult,
   runReport,
   type NumberFormatOptions,
   type ReportDatePreset,
@@ -55,7 +57,10 @@ export default function ReportViewerPage() {
   });
 
   const catalogItem = useMemo(
-    () => catalogQuery.data?.reports.find((report) => report.id === reportId),
+    () => {
+      const item = catalogQuery.data?.reports.find((report) => report.id === reportId);
+      return item ? normalizeReportCatalogItem(item) : undefined;
+    },
     [catalogQuery.data?.reports, reportId],
   );
   const companyName = catalogQuery.data?.company_name ?? "SkyLine Tours";
@@ -178,16 +183,20 @@ export default function ReportViewerPage() {
     enabled: canRun,
     placeholderData: keepPreviousData,
   });
+  const reportResult = useMemo(
+    () => (reportQuery.data ? normalizeReportResult(reportQuery.data) : undefined),
+    [reportQuery.data],
+  );
 
   useEffect(() => {
-    const meta = reportQuery.data?.meta;
+    const meta = reportResult?.meta;
     if (!meta) return;
     if (meta.resolved_from_date) setFromDate(meta.resolved_from_date);
     if (meta.resolved_to_date) setToDate(meta.resolved_to_date);
-  }, [reportQuery.data?.meta?.resolved_from_date, reportQuery.data?.meta?.resolved_to_date]);
+  }, [reportResult?.meta?.resolved_from_date, reportResult?.meta?.resolved_to_date]);
 
   const title = catalogItem?.title ?? reportId;
-  const renderMode = catalogItem?.render_mode ?? reportQuery.data?.meta.render_mode ?? "table";
+  const renderMode = catalogItem?.render_mode ?? reportResult?.meta.render_mode ?? "table";
   const presets = catalogItem?.date_presets ?? [
     "this_month",
     "last_month",
@@ -230,8 +239,8 @@ export default function ReportViewerPage() {
     );
   }
 
-  const exportFrom = reportQuery.data?.meta.resolved_from_date ?? fromDate;
-  const exportTo = reportQuery.data?.meta.resolved_to_date ?? toDate;
+  const exportFrom = reportResult?.meta.resolved_from_date ?? fromDate;
+  const exportTo = reportResult?.meta.resolved_to_date ?? toDate;
 
   const renderReportBody = () => {
     if (catalogQuery.isLoading) {
@@ -276,8 +285,8 @@ export default function ReportViewerPage() {
     if (renderMode === "hierarchy") {
       return (
         <ReportHierarchyTable
-          result={reportQuery.data}
-          loading={reportQuery.isFetching && !reportQuery.data}
+          result={reportResult}
+          loading={reportQuery.isFetching && !reportResult}
           initializing={false}
           numberFormat={numberFormat}
           collapsedKeys={collapsedRowKeys}
@@ -288,15 +297,15 @@ export default function ReportViewerPage() {
 
     return (
       <ReportTable
-        result={reportQuery.data}
-        loading={reportQuery.isFetching && !reportQuery.data}
+        result={reportResult}
+        loading={reportQuery.isFetching && !reportResult}
         initializing={false}
         numberFormat={numberFormat}
         sortBy={sortBy}
         sortDir={sortDir}
         onSort={catalogItem.supports_sort ? handleSort : undefined}
-        page={reportQuery.data?.page ?? page}
-        totalPages={reportQuery.data?.total_pages}
+        page={reportResult?.page ?? page}
+        totalPages={reportResult?.total_pages}
         onPageChange={catalogItem.supports_pagination ? setPage : undefined}
       />
     );
@@ -315,7 +324,7 @@ export default function ReportViewerPage() {
             resolvedFromDate={exportFrom}
             resolvedToDate={exportTo}
             collapsedRowKeys={[...collapsedRowKeys]}
-            disabled={!reportQuery.data}
+            disabled={!reportResult}
           />
         }
       >
@@ -361,15 +370,15 @@ export default function ReportViewerPage() {
           onCustomize={() => setCustomizeOpen(true)}
         />
 
-        {reportQuery.data?.meta.zero_activity_note ? (
+        {reportResult?.meta.zero_activity_note ? (
           <p className="mb-3 rounded border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            {reportQuery.data.meta.zero_activity_note}
+            {reportResult.meta.zero_activity_note}
           </p>
         ) : null}
 
-        {reportQuery.data?.meta.balance_warning ? (
+        {reportResult?.meta.balance_warning ? (
           <p className="mb-3 rounded border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-900">
-            {reportQuery.data.meta.balance_warning}
+            {reportResult.meta.balance_warning}
           </p>
         ) : null}
 
@@ -385,8 +394,9 @@ export default function ReportViewerPage() {
       <ReportCustomizeDrawer
         open={customizeOpen}
         onClose={() => setCustomizeOpen(false)}
+        reportId={reportId}
         allColumns={catalogItem?.columns ?? []}
-        selectedColumns={selectedColumns.length ? selectedColumns : effectiveColumns}
+        selectedColumns={effectiveColumns}
         onColumnsChange={setSelectedColumns}
         numberFormat={numberFormat}
         onNumberFormatChange={setNumberFormat}

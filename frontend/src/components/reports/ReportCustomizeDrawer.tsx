@@ -50,6 +50,8 @@ type Props = {
 
   allColumns: ReportColumnDef[];
 
+  reportId?: string;
+
   selectedColumns: string[];
 
   onColumnsChange: (cols: string[]) => void;
@@ -156,6 +158,8 @@ export function ReportCustomizeDrawer({
 
   allColumns,
 
+  reportId,
+
   selectedColumns,
 
   onColumnsChange,
@@ -236,11 +240,18 @@ export function ReportCustomizeDrawer({
 
     const map = new Map<string, string>();
 
-    for (const col of allColumns) map.set(col.id, col.label);
+    for (const col of allColumns) {
+      if (reportId === "transaction_detail_by_account" && col.id === "source") {
+        map.set(col.id, "Transaction Type");
+        map.set("transaction_type", "Transaction Type");
+      } else {
+        map.set(col.id, col.label);
+      }
+    }
 
     return map;
 
-  }, [allColumns]);
+  }, [allColumns, reportId]);
 
 
 
@@ -443,4 +454,3 @@ export function ReportCustomizeDrawer({
   );
 
 }
-

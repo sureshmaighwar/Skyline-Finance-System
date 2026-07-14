@@ -32,9 +32,11 @@ from core.financial_reports.statement_of_cash_flows import (
     _cash_flow_section,
     run_statement_of_cash_flows,
 )
+from core.financial_reports.transaction_detail_by_account import run_transaction_detail_by_account
+from core.financial_reports.ledger_rows import _matches_search
 from core.financial_reports.profit_loss import run_profit_loss
 from core.financial_reports.hierarchy import HierarchyAccountLine, build_hierarchy_rows
-from core.financial_reports.schemas import BaseReportParams, ReportDatePreset, validate_sort
+from core.financial_reports.schemas import BaseReportParams, ReportDatePreset, resolve_columns, validate_sort
 
 
 class DatePresetTests(SimpleTestCase):
@@ -302,6 +304,84 @@ class GeneralLedgerReportTests(SimpleTestCase):
         self.assertEqual(result["count"], 0)
         self.assertTrue(result["totals"]["total_debit"].endswith("0.00"))
         self.assertTrue(result["totals"]["total_credit"].endswith("0.00"))
+
+
+class TransactionDetailByAccountReportTests(SimpleTestCase):
+    def test_search_matches_transaction_type(self) -> None:
+        row = {
+            "description": "Owner payment",
+            "account_code": "1000",
+            "account_name": "Cash",
+            "transaction_type": "Receive Payment",
+            "source": "invoice_payment",
+            "reference": "101",
+        }
+
+        self.assertTrue(_matches_search(row, "receive"))
+        self.assertTrue(_matches_search(row, "invoice_payment"))
+        self.assertFalse(_matches_search(row, "supplier"))
+
+    @patch("core.financial_reports.transaction_detail_by_account.BankAccount")
+    @patch("core.financial_reports.transaction_detail_by_account.collect_ledger_rows", return_value=[])
+    def test_empty_account_activity_returns_decimal_zero_totals(self, _mock_collect, mock_account) -> None:
+        mock_account.objects.filter.return_value.only.return_value.first.return_value = SimpleNamespace(
+            code="61004",
+            name="Utility",
+        )
+        params = BaseReportParams(
+            report_id="transaction_detail_by_account",
+            from_date=date(2026, 7, 1),
+            to_date=date(2026, 7, 31),
+            account_id=1077,
+        )
+
+        result = run_transaction_detail_by_account(params)
+
+        self.assertEqual(result["rows"], [])
+        self.assertEqual(result["totals"]["total_debit"], "0.00")
+        self.assertEqual(result["totals"]["total_credit"], "0.00")
+
+    @patch("core.financial_reports.transaction_detail_by_account.BankAccount")
+    @patch("core.financial_reports.transaction_detail_by_account.collect_ledger_rows")
+    def test_uses_transaction_type_column_instead_of_source(self, mock_collect, mock_account) -> None:
+        mock_collect.return_value = [
+            {
+                "entry_date": "2026-07-01",
+                "source": "invoice_payment",
+                "transaction_type": "Receive Payment",
+                "reference": "101",
+                "account_id": 7,
+                "account_code": "1000",
+                "account_name": "Cash",
+                "description": "Owner payment",
+                "memo": "",
+                "journal_no": "",
+                "debit": "500.00",
+                "credit": "0.00",
+                "balance": "",
+                "_sort_date": date(2026, 7, 1),
+                "_sort_id": 101,
+                "_sort_source": 0,
+            }
+        ]
+        mock_account.objects.filter.return_value.only.return_value.first.return_value = SimpleNamespace(
+            code="1000",
+            name="Cash",
+        )
+        params = BaseReportParams(
+            report_id="transaction_detail_by_account",
+            from_date=date(2026, 7, 1),
+            to_date=date(2026, 7, 31),
+            account_id=7,
+            columns=["source", "reference", "debit"],
+        )
+
+        result = run_transaction_detail_by_account(params)
+
+        self.assertEqual(result["columns"][0]["id"], "transaction_type")
+        self.assertEqual(result["columns"][0]["label"], "Transaction Type")
+        self.assertEqual(result["rows"][0]["transaction_type"], "Receive Payment")
+        self.assertEqual(result["rows"][0]["source"], "invoice_payment")
 
 
 class NewManagementReportTests(SimpleTestCase):
@@ -779,6 +859,23 @@ class FinancialReportRegistryTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             _parse_run_body({})
 
+    def test_parse_run_body_maps_legacy_transaction_detail_source_column(self) -> None:
+        from core.financial_reports.views import _parse_run_body
+
+        params = _parse_run_body(
+            {
+                "report_id": "transaction_detail_by_account",
+                "from_date": "2026-07-01",
+                "to_date": "2026-07-31",
+                "account_id": 938,
+                "columns": ["source", "reference", "debit"],
+                "sort_by": "source",
+            }
+        )
+
+        self.assertEqual(params.columns, ["transaction_type", "reference", "debit"])
+        self.assertEqual(params.sort_by, "transaction_type")
+
     def test_export_format_from_body(self) -> None:
         from core.financial_reports.views import _export_format_from_body
 
@@ -790,6 +887,13 @@ class FinancialReportRegistryTests(SimpleTestCase):
     def test_sort_validation(self) -> None:
         with self.assertRaises(ValueError):
             validate_sort("general_ledger", "not_a_column", "asc")
+
+    def test_transaction_detail_source_is_legacy_alias_for_transaction_type(self) -> None:
+        sort_by, _sort_dir = validate_sort("transaction_detail_by_account", "source", "asc")
+        columns = resolve_columns("transaction_detail_by_account", ["source", "debit"])
+
+        self.assertEqual(sort_by, "transaction_type")
+        self.assertEqual([column["id"] for column in columns], ["transaction_type", "debit"])
 
 
 class NumberFormatTests(SimpleTestCase):
