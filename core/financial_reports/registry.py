@@ -111,8 +111,29 @@ COMMON_FILTERS: list[dict[str, Any]] = [
     {"id": "search", "label": "Search", "type": "text"},
 ]
 
+TRANSACTION_TYPE_FILTER_OPTIONS: list[dict[str, str]] = [
+    {"value": "bill", "label": "Bill"},
+    {"value": "bill_payment", "label": "Bill Payment"},
+    {"value": "expense", "label": "Expense"},
+    {"value": "invoice", "label": "Invoice"},
+    {"value": "invoice_payment", "label": "Invoice Payment"},
+    {"value": "journal", "label": "Journal Entry"},
+    {"value": "manual", "label": "Manual"},
+    {"value": "receptionist", "label": "Receptionist Payment"},
+    {"value": "register", "label": "Register"},
+    {"value": "transfer", "label": "Transfer"},
+]
+
 # Report-specific filters that prepend to the common set in the catalog.
 REPORT_EXTRA_FILTERS: dict[str, list[dict[str, Any]]] = {
+    "transaction_detail_by_account": [
+        {
+            "id": "transaction_type",
+            "label": "Transaction Type",
+            "type": "select",
+            "options": TRANSACTION_TYPE_FILTER_OPTIONS,
+        },
+    ],
     "transaction_list_by_customer_units_files": [
         {"id": "include_units", "label": "Units", "type": "boolean", "default": True},
         {"id": "include_files", "label": "Files", "type": "boolean", "default": True},

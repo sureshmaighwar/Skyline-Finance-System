@@ -29,8 +29,9 @@ export type ReportColumnDef = {
 export type ReportFilterDef = {
   id: string;
   label: string;
-  type: "boolean" | "text";
+  type: "boolean" | "text" | "select";
   default?: boolean;
+  options?: Array<{ value: string; label: string }>;
 };
 
 export type ReportCatalogItem = {

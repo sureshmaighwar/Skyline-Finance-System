@@ -33,7 +33,7 @@ from core.financial_reports.statement_of_cash_flows import (
     run_statement_of_cash_flows,
 )
 from core.financial_reports.transaction_detail_by_account import run_transaction_detail_by_account
-from core.financial_reports.ledger_rows import _matches_search
+from core.financial_reports.ledger_rows import _matches_search, _matches_transaction_type
 from core.financial_reports.profit_loss import run_profit_loss
 from core.financial_reports.hierarchy import HierarchyAccountLine, build_hierarchy_rows
 from core.financial_reports.schemas import BaseReportParams, ReportDatePreset, resolve_columns, validate_sort
@@ -320,6 +320,14 @@ class TransactionDetailByAccountReportTests(SimpleTestCase):
         self.assertTrue(_matches_search(row, "receive"))
         self.assertTrue(_matches_search(row, "invoice_payment"))
         self.assertFalse(_matches_search(row, "supplier"))
+
+    def test_dropdown_filter_matches_source_and_transaction_type(self) -> None:
+        invoice_row = {"source": "invoice_payment", "transaction_type": "Receive Payment"}
+        journal_row = {"source": "journal", "transaction_type": "Journal Entry"}
+
+        self.assertTrue(_matches_transaction_type(invoice_row, "invoice_payment"))
+        self.assertTrue(_matches_transaction_type(journal_row, "journal_entry"))
+        self.assertFalse(_matches_transaction_type(invoice_row, "journal"))
 
     @patch("core.financial_reports.transaction_detail_by_account.BankAccount")
     @patch("core.financial_reports.transaction_detail_by_account.collect_ledger_rows", return_value=[])

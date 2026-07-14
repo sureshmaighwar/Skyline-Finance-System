@@ -129,11 +129,24 @@ def _matches_search(row: dict[str, Any], search: str) -> bool:
     return any(search in str(row.get(field) or "").lower() for field in fields)
 
 
+def _matches_transaction_type(row: dict[str, Any], transaction_type: str) -> bool:
+    if not transaction_type:
+        return True
+    needle = transaction_type.strip().lower()
+    if not needle:
+        return True
+    return needle in {
+        str(row.get("source") or "").lower(),
+        str(row.get("transaction_type") or "").lower().replace(" ", "_"),
+    }
+
+
 def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
     """Merge register entries, journal lines, and supplemental receptionist activity."""
     rows: list[dict[str, Any]] = []
     account_filter = params.account_id
     search = (params.filters.get("search") or "").strip().lower()
+    transaction_type_filter = str(params.filters.get("transaction_type") or "").strip().lower()
     posted_receptionist_ids: set[int] = set()
 
     register_qs = (
@@ -153,6 +166,8 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
         row = _register_row(entry)
         if not _matches_search(row, search):
             continue
+        if not _matches_transaction_type(row, transaction_type_filter):
+            continue
         rows.append(row)
 
     journal_qs = (
@@ -171,6 +186,8 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
         row = _journal_row(line)
         if not _matches_search(row, search):
             continue
+        if not _matches_transaction_type(row, transaction_type_filter):
+            continue
         rows.append(row)
 
     if not account_filter:
@@ -179,6 +196,7 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
                 row
                 for row in _supplement_receptionist_rows(params, posted_receptionist_ids)
                 if _matches_search(row, search)
+                and _matches_transaction_type(row, transaction_type_filter)
             )
         except Exception:  # noqa: BLE001 - supplemental rows must never break the report
             logger.exception("Receptionist supplement failed; continuing without it.")

@@ -10,6 +10,12 @@ type BooleanFilterDef = {
   label: string;
 };
 
+type SelectFilterDef = {
+  id: string;
+  label: string;
+  options?: Array<{ value: string; label: string }>;
+};
+
 type Props = {
   preset: ReportDatePreset;
   fromDate: string;
@@ -25,7 +31,10 @@ type Props = {
   accountRequired?: boolean;
   booleanFilters?: BooleanFilterDef[];
   booleanFilterValues?: Record<string, boolean>;
+  selectFilters?: SelectFilterDef[];
+  selectFilterValues?: Record<string, string>;
   onBooleanFilterChange?: (id: string, value: boolean) => void;
+  onSelectFilterChange?: (id: string, value: string) => void;
   onPresetChange: (preset: ReportDatePreset) => void;
   onFromDateChange: (value: string) => void;
   onToDateChange: (value: string) => void;
@@ -50,7 +59,10 @@ export function ReportFilterBar({
   accountRequired = false,
   booleanFilters = [],
   booleanFilterValues = {},
+  selectFilters = [],
+  selectFilterValues = {},
   onBooleanFilterChange,
+  onSelectFilterChange,
   onPresetChange,
   onFromDateChange,
   onToDateChange,
@@ -125,6 +137,27 @@ export function ReportFilterBar({
             className="qb-input min-w-[200px] rounded border border-slate-200 px-3 py-2 text-sm"
           />
         </label>
+      ) : null}
+      {selectFilters.length > 0 && onSelectFilterChange ? (
+        <>
+          {selectFilters.map((filter) => (
+            <label key={filter.id} className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+              {filter.label}
+              <select
+                value={selectFilterValues[filter.id] ?? ""}
+                onChange={(e) => onSelectFilterChange(filter.id, e.target.value)}
+                className="qb-input min-w-[200px] rounded border border-slate-200 px-3 py-2 text-sm"
+              >
+                <option value="">All</option>
+                {(filter.options ?? []).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </>
       ) : null}
       {showHideZero && onHideZeroChange ? (
         <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
