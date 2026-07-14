@@ -1,0 +1,1075 @@
+[2026-06-03 00:15:54 +0000] [1400653] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 00:15:54 +0000] [1400653] [INFO] Listening at: http://127.0.0.1:8003 (1400653)
+[2026-06-03 00:15:54 +0000] [1400653] [INFO] Using worker: gthread
+[2026-06-03 00:15:54 +0000] [1400679] [INFO] Booting worker with pid: 1400679
+[2026-06-03 00:15:54 +0000] [1400680] [INFO] Booting worker with pid: 1400680
+[2026-06-03 00:15:54 +0000] [1400683] [INFO] Booting worker with pid: 1400683
+[2026-06-03 00:15:54 +0000] [1400653] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 00:24:38 +0000] [1400653] [INFO] Handling signal: term
+[2026-06-03 00:24:38 +0000] [1400679] [INFO] Worker exiting (pid: 1400679)
+[2026-06-03 00:24:38 +0000] [1400683] [INFO] Worker exiting (pid: 1400683)
+[2026-06-03 00:24:38 +0000] [1400680] [INFO] Worker exiting (pid: 1400680)
+[2026-06-03 00:24:38 +0000] [1400653] [INFO] Shutting down: Master
+[2026-06-03 00:24:39 +0000] [1401587] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 00:24:39 +0000] [1401587] [INFO] Listening at: http://127.0.0.1:8003 (1401587)
+[2026-06-03 00:24:39 +0000] [1401587] [INFO] Using worker: gthread
+[2026-06-03 00:24:39 +0000] [1401590] [INFO] Booting worker with pid: 1401590
+[2026-06-03 00:24:39 +0000] [1401591] [INFO] Booting worker with pid: 1401591
+[2026-06-03 00:24:39 +0000] [1401592] [INFO] Booting worker with pid: 1401592
+[2026-06-03 00:24:39 +0000] [1401587] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 00:30:01 +0000] [1401587] [INFO] Handling signal: term
+[2026-06-03 00:30:01 +0000] [1401590] [INFO] Worker exiting (pid: 1401590)
+[2026-06-03 00:30:01 +0000] [1401591] [INFO] Worker exiting (pid: 1401591)
+[2026-06-03 00:30:01 +0000] [1401592] [INFO] Worker exiting (pid: 1401592)
+[2026-06-03 00:30:03 +0000] [1401587] [INFO] Shutting down: Master
+[2026-06-03 00:30:04 +0000] [1401697] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 00:30:04 +0000] [1401697] [INFO] Listening at: http://127.0.0.1:8003 (1401697)
+[2026-06-03 00:30:04 +0000] [1401697] [INFO] Using worker: gthread
+[2026-06-03 00:30:04 +0000] [1401698] [INFO] Booting worker with pid: 1401698
+[2026-06-03 00:30:04 +0000] [1401699] [INFO] Booting worker with pid: 1401699
+[2026-06-03 00:30:04 +0000] [1401700] [INFO] Booting worker with pid: 1401700
+[2026-06-03 00:30:04 +0000] [1401697] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 00:38:24 +0000] [1401697] [INFO] Handling signal: term
+[2026-06-03 00:38:24 +0000] [1401699] [INFO] Worker exiting (pid: 1401699)
+[2026-06-03 00:38:24 +0000] [1401700] [INFO] Worker exiting (pid: 1401700)
+[2026-06-03 00:38:24 +0000] [1401698] [INFO] Worker exiting (pid: 1401698)
+[2026-06-03 00:38:25 +0000] [1401697] [INFO] Shutting down: Master
+[2026-06-03 00:38:25 +0000] [1401940] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 00:38:25 +0000] [1401940] [INFO] Listening at: http://127.0.0.1:8003 (1401940)
+[2026-06-03 00:38:25 +0000] [1401940] [INFO] Using worker: gthread
+[2026-06-03 00:38:25 +0000] [1401942] [INFO] Booting worker with pid: 1401942
+[2026-06-03 00:38:25 +0000] [1401943] [INFO] Booting worker with pid: 1401943
+[2026-06-03 00:38:25 +0000] [1401944] [INFO] Booting worker with pid: 1401944
+[2026-06-03 00:38:25 +0000] [1401940] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 00:38:51 +0000] [1401940] [INFO] Handling signal: term
+[2026-06-03 00:38:51 +0000] [1401942] [INFO] Worker exiting (pid: 1401942)
+[2026-06-03 00:38:51 +0000] [1401944] [INFO] Worker exiting (pid: 1401944)
+[2026-06-03 00:38:51 +0000] [1401943] [INFO] Worker exiting (pid: 1401943)
+[2026-06-03 00:38:51 +0000] [1401940] [INFO] Shutting down: Master
+[2026-06-03 00:38:52 +0000] [1401975] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 00:38:52 +0000] [1401975] [INFO] Listening at: http://127.0.0.1:8003 (1401975)
+[2026-06-03 00:38:52 +0000] [1401975] [INFO] Using worker: gthread
+[2026-06-03 00:38:52 +0000] [1401977] [INFO] Booting worker with pid: 1401977
+[2026-06-03 00:38:52 +0000] [1401978] [INFO] Booting worker with pid: 1401978
+[2026-06-03 00:38:52 +0000] [1401979] [INFO] Booting worker with pid: 1401979
+[2026-06-03 00:38:52 +0000] [1401975] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 00:40:54 +0000] [1401975] [INFO] Handling signal: term
+[2026-06-03 00:40:54 +0000] [1401977] [INFO] Worker exiting (pid: 1401977)
+[2026-06-03 00:40:54 +0000] [1401978] [INFO] Worker exiting (pid: 1401978)
+[2026-06-03 00:40:54 +0000] [1401979] [INFO] Worker exiting (pid: 1401979)
+[2026-06-03 00:40:54 +0000] [1401975] [INFO] Shutting down: Master
+[2026-06-03 00:40:55 +0000] [1402142] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 00:40:55 +0000] [1402142] [INFO] Listening at: http://127.0.0.1:8003 (1402142)
+[2026-06-03 00:40:55 +0000] [1402142] [INFO] Using worker: gthread
+[2026-06-03 00:40:55 +0000] [1402144] [INFO] Booting worker with pid: 1402144
+[2026-06-03 00:40:55 +0000] [1402145] [INFO] Booting worker with pid: 1402145
+[2026-06-03 00:40:55 +0000] [1402146] [INFO] Booting worker with pid: 1402146
+[2026-06-03 00:40:55 +0000] [1402142] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 01:02:13 +0000] [1402142] [INFO] Handling signal: term
+[2026-06-03 01:02:13 +0000] [1402146] [INFO] Worker exiting (pid: 1402146)
+[2026-06-03 01:02:13 +0000] [1402144] [INFO] Worker exiting (pid: 1402144)
+[2026-06-03 01:02:13 +0000] [1402145] [INFO] Worker exiting (pid: 1402145)
+[2026-06-03 01:02:14 +0000] [1402142] [INFO] Shutting down: Master
+[2026-06-03 01:02:14 +0000] [1402701] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 01:02:14 +0000] [1402701] [INFO] Listening at: http://127.0.0.1:8003 (1402701)
+[2026-06-03 01:02:14 +0000] [1402701] [INFO] Using worker: gthread
+[2026-06-03 01:02:14 +0000] [1402705] [INFO] Booting worker with pid: 1402705
+[2026-06-03 01:02:14 +0000] [1402706] [INFO] Booting worker with pid: 1402706
+[2026-06-03 01:02:14 +0000] [1402707] [INFO] Booting worker with pid: 1402707
+[2026-06-03 01:02:14 +0000] [1402701] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 01:13:13 +0000] [1402701] [INFO] Handling signal: term
+[2026-06-03 01:13:13 +0000] [1402707] [INFO] Worker exiting (pid: 1402707)
+[2026-06-03 01:13:13 +0000] [1402706] [INFO] Worker exiting (pid: 1402706)
+[2026-06-03 01:13:13 +0000] [1402705] [INFO] Worker exiting (pid: 1402705)
+[2026-06-03 01:13:14 +0000] [1402701] [INFO] Shutting down: Master
+[2026-06-03 01:13:14 +0000] [1403600] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 01:13:14 +0000] [1403600] [INFO] Listening at: http://127.0.0.1:8003 (1403600)
+[2026-06-03 01:13:14 +0000] [1403600] [INFO] Using worker: gthread
+[2026-06-03 01:13:14 +0000] [1403601] [INFO] Booting worker with pid: 1403601
+[2026-06-03 01:13:14 +0000] [1403602] [INFO] Booting worker with pid: 1403602
+[2026-06-03 01:13:14 +0000] [1403603] [INFO] Booting worker with pid: 1403603
+[2026-06-03 01:13:14 +0000] [1403600] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 01:19:49 +0000] [1403600] [INFO] Handling signal: term
+[2026-06-03 01:19:49 +0000] [1403601] [INFO] Worker exiting (pid: 1403601)
+[2026-06-03 01:19:49 +0000] [1403602] [INFO] Worker exiting (pid: 1403602)
+[2026-06-03 01:19:49 +0000] [1403603] [INFO] Worker exiting (pid: 1403603)
+[2026-06-03 01:19:50 +0000] [1403600] [INFO] Shutting down: Master
+[2026-06-03 01:19:50 +0000] [1403819] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 01:19:50 +0000] [1403819] [INFO] Listening at: http://127.0.0.1:8003 (1403819)
+[2026-06-03 01:19:50 +0000] [1403819] [INFO] Using worker: gthread
+[2026-06-03 01:19:50 +0000] [1403822] [INFO] Booting worker with pid: 1403822
+[2026-06-03 01:19:50 +0000] [1403823] [INFO] Booting worker with pid: 1403823
+[2026-06-03 01:19:50 +0000] [1403824] [INFO] Booting worker with pid: 1403824
+[2026-06-03 01:19:50 +0000] [1403819] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 01:32:44 +0000] [1403819] [INFO] Handling signal: term
+[2026-06-03 01:32:44 +0000] [1403822] [INFO] Worker exiting (pid: 1403822)
+[2026-06-03 01:32:44 +0000] [1403823] [INFO] Worker exiting (pid: 1403823)
+[2026-06-03 01:32:44 +0000] [1403824] [INFO] Worker exiting (pid: 1403824)
+[2026-06-03 01:32:44 +0000] [1403819] [INFO] Shutting down: Master
+[2026-06-03 01:32:45 +0000] [1404238] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 01:32:45 +0000] [1404238] [INFO] Listening at: http://127.0.0.1:8003 (1404238)
+[2026-06-03 01:32:45 +0000] [1404238] [INFO] Using worker: gthread
+[2026-06-03 01:32:45 +0000] [1404241] [INFO] Booting worker with pid: 1404241
+[2026-06-03 01:32:45 +0000] [1404242] [INFO] Booting worker with pid: 1404242
+[2026-06-03 01:32:45 +0000] [1404243] [INFO] Booting worker with pid: 1404243
+[2026-06-03 01:32:45 +0000] [1404238] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 01:49:37 +0000] [1404238] [INFO] Handling signal: term
+[2026-06-03 01:49:37 +0000] [1404241] [INFO] Worker exiting (pid: 1404241)
+[2026-06-03 01:49:37 +0000] [1404243] [INFO] Worker exiting (pid: 1404243)
+[2026-06-03 01:49:37 +0000] [1404242] [INFO] Worker exiting (pid: 1404242)
+[2026-06-03 01:49:38 +0000] [1404238] [INFO] Shutting down: Master
+[2026-06-03 01:49:38 +0000] [1404773] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 01:49:38 +0000] [1404773] [INFO] Listening at: http://127.0.0.1:8003 (1404773)
+[2026-06-03 01:49:38 +0000] [1404773] [INFO] Using worker: gthread
+[2026-06-03 01:49:38 +0000] [1404777] [INFO] Booting worker with pid: 1404777
+[2026-06-03 01:49:38 +0000] [1404778] [INFO] Booting worker with pid: 1404778
+[2026-06-03 01:49:38 +0000] [1404779] [INFO] Booting worker with pid: 1404779
+[2026-06-03 01:49:38 +0000] [1404773] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 03:14:26 +0000] [1404773] [INFO] Handling signal: term
+[2026-06-03 03:14:26 +0000] [1404779] [INFO] Worker exiting (pid: 1404779)
+[2026-06-03 03:14:26 +0000] [1404777] [INFO] Worker exiting (pid: 1404777)
+[2026-06-03 03:14:26 +0000] [1404778] [INFO] Worker exiting (pid: 1404778)
+[2026-06-03 03:14:27 +0000] [1404773] [INFO] Shutting down: Master
+[2026-06-03 03:14:27 +0000] [1406919] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 03:14:27 +0000] [1406919] [INFO] Listening at: http://127.0.0.1:8003 (1406919)
+[2026-06-03 03:14:27 +0000] [1406919] [INFO] Using worker: gthread
+[2026-06-03 03:14:27 +0000] [1406922] [INFO] Booting worker with pid: 1406922
+[2026-06-03 03:14:27 +0000] [1406923] [INFO] Booting worker with pid: 1406923
+[2026-06-03 03:14:27 +0000] [1406924] [INFO] Booting worker with pid: 1406924
+[2026-06-03 03:14:27 +0000] [1406919] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-03 03:17:35 +0000] [1406919] [INFO] Handling signal: term
+[2026-06-03 03:17:35 +0000] [1406922] [INFO] Worker exiting (pid: 1406922)
+[2026-06-03 03:17:35 +0000] [1406923] [INFO] Worker exiting (pid: 1406923)
+[2026-06-03 03:17:35 +0000] [1406924] [INFO] Worker exiting (pid: 1406924)
+[2026-06-03 03:17:36 +0000] [1406919] [INFO] Shutting down: Master
+[2026-06-03 03:17:36 +0000] [1407152] [INFO] Starting gunicorn 26.0.0
+[2026-06-03 03:17:36 +0000] [1407152] [INFO] Listening at: http://127.0.0.1:8003 (1407152)
+[2026-06-03 03:17:36 +0000] [1407152] [INFO] Using worker: gthread
+[2026-06-03 03:17:36 +0000] [1407154] [INFO] Booting worker with pid: 1407154
+[2026-06-03 03:17:36 +0000] [1407155] [INFO] Booting worker with pid: 1407155
+[2026-06-03 03:17:36 +0000] [1407156] [INFO] Booting worker with pid: 1407156
+[2026-06-03 03:17:36 +0000] [1407152] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-07 03:04:57 +0000] [1407152] [INFO] Handling signal: term
+[2026-06-07 03:04:57 +0000] [1407154] [INFO] Worker exiting (pid: 1407154)
+[2026-06-07 03:04:57 +0000] [1407155] [INFO] Worker exiting (pid: 1407155)
+[2026-06-07 03:04:57 +0000] [1407156] [INFO] Worker exiting (pid: 1407156)
+[2026-06-07 03:04:58 +0000] [1407152] [INFO] Shutting down: Master
+[2026-06-07 03:04:58 +0000] [1533721] [INFO] Starting gunicorn 26.0.0
+[2026-06-07 03:04:58 +0000] [1533721] [INFO] Listening at: http://127.0.0.1:8003 (1533721)
+[2026-06-07 03:04:58 +0000] [1533721] [INFO] Using worker: gthread
+[2026-06-07 03:04:58 +0000] [1533724] [INFO] Booting worker with pid: 1533724
+[2026-06-07 03:04:58 +0000] [1533725] [INFO] Booting worker with pid: 1533725
+[2026-06-07 03:04:58 +0000] [1533726] [INFO] Booting worker with pid: 1533726
+[2026-06-07 03:04:58 +0000] [1533721] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-07 12:38:07 +0000] [1533721] [INFO] Handling signal: term
+[2026-06-07 12:38:07 +0000] [1533725] [INFO] Worker exiting (pid: 1533725)
+[2026-06-07 12:38:07 +0000] [1533724] [INFO] Worker exiting (pid: 1533724)
+[2026-06-07 12:38:07 +0000] [1533726] [INFO] Worker exiting (pid: 1533726)
+[2026-06-07 12:38:08 +0000] [1533721] [INFO] Shutting down: Master
+[2026-06-07 12:38:08 +0000] [1545405] [INFO] Starting gunicorn 26.0.0
+[2026-06-07 12:38:08 +0000] [1545405] [INFO] Listening at: http://127.0.0.1:8003 (1545405)
+[2026-06-07 12:38:08 +0000] [1545405] [INFO] Using worker: gthread
+[2026-06-07 12:38:08 +0000] [1545408] [INFO] Booting worker with pid: 1545408
+[2026-06-07 12:38:08 +0000] [1545409] [INFO] Booting worker with pid: 1545409
+[2026-06-07 12:38:08 +0000] [1545410] [INFO] Booting worker with pid: 1545410
+[2026-06-07 12:38:08 +0000] [1545405] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-08 12:38:55 +0000] [1545405] [INFO] Handling signal: term
+[2026-06-08 12:38:55 +0000] [1545408] [INFO] Worker exiting (pid: 1545408)
+[2026-06-08 12:38:55 +0000] [1545409] [INFO] Worker exiting (pid: 1545409)
+[2026-06-08 12:38:55 +0000] [1545410] [INFO] Worker exiting (pid: 1545410)
+[2026-06-08 12:38:55 +0000] [1545405] [INFO] Shutting down: Master
+[2026-06-08 12:38:56 +0000] [1575059] [INFO] Starting gunicorn 26.0.0
+[2026-06-08 12:38:56 +0000] [1575059] [INFO] Listening at: http://127.0.0.1:8003 (1575059)
+[2026-06-08 12:38:56 +0000] [1575059] [INFO] Using worker: gthread
+[2026-06-08 12:38:56 +0000] [1575063] [INFO] Booting worker with pid: 1575063
+[2026-06-08 12:38:56 +0000] [1575064] [INFO] Booting worker with pid: 1575064
+[2026-06-08 12:38:56 +0000] [1575066] [INFO] Booting worker with pid: 1575066
+[2026-06-08 12:38:56 +0000] [1575059] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-11 13:05:22 +0000] [1575059] [INFO] Handling signal: term
+[2026-06-11 13:05:22 +0000] [1575066] [INFO] Worker exiting (pid: 1575066)
+[2026-06-11 13:05:22 +0000] [1575064] [INFO] Worker exiting (pid: 1575064)
+[2026-06-11 13:05:22 +0000] [1575063] [INFO] Worker exiting (pid: 1575063)
+[2026-06-11 13:05:23 +0000] [1575059] [INFO] Shutting down: Master
+[2026-06-11 13:05:23 +0000] [1675007] [INFO] Starting gunicorn 26.0.0
+[2026-06-11 13:05:23 +0000] [1675007] [INFO] Listening at: http://127.0.0.1:8003 (1675007)
+[2026-06-11 13:05:23 +0000] [1675007] [INFO] Using worker: gthread
+[2026-06-11 13:05:23 +0000] [1675010] [INFO] Booting worker with pid: 1675010
+[2026-06-11 13:05:23 +0000] [1675011] [INFO] Booting worker with pid: 1675011
+[2026-06-11 13:05:23 +0000] [1675012] [INFO] Booting worker with pid: 1675012
+[2026-06-11 13:05:23 +0000] [1675007] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-11 13:25:58 +0000] [1675007] [INFO] Handling signal: term
+[2026-06-11 13:25:58 +0000] [1675012] [INFO] Worker exiting (pid: 1675012)
+[2026-06-11 13:25:58 +0000] [1675011] [INFO] Worker exiting (pid: 1675011)
+[2026-06-11 13:25:58 +0000] [1675010] [INFO] Worker exiting (pid: 1675010)
+[2026-06-11 13:25:58 +0000] [1675007] [INFO] Shutting down: Master
+[2026-06-11 13:25:58 +0000] [1675663] [INFO] Starting gunicorn 26.0.0
+[2026-06-11 13:25:58 +0000] [1675663] [INFO] Listening at: http://127.0.0.1:8003 (1675663)
+[2026-06-11 13:25:58 +0000] [1675663] [INFO] Using worker: gthread
+[2026-06-11 13:25:58 +0000] [1675667] [INFO] Booting worker with pid: 1675667
+[2026-06-11 13:25:58 +0000] [1675668] [INFO] Booting worker with pid: 1675668
+[2026-06-11 13:25:58 +0000] [1675669] [INFO] Booting worker with pid: 1675669
+[2026-06-11 13:25:59 +0000] [1675663] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-11 14:19:04 +0000] [1675663] [INFO] Handling signal: term
+[2026-06-11 14:19:04 +0000] [1675667] [INFO] Worker exiting (pid: 1675667)
+[2026-06-11 14:19:04 +0000] [1675669] [INFO] Worker exiting (pid: 1675669)
+[2026-06-11 14:19:04 +0000] [1675668] [INFO] Worker exiting (pid: 1675668)
+[2026-06-11 14:19:05 +0000] [1675663] [INFO] Shutting down: Master
+[2026-06-11 14:19:05 +0000] [1676978] [INFO] Starting gunicorn 26.0.0
+[2026-06-11 14:19:05 +0000] [1676978] [INFO] Listening at: http://127.0.0.1:8003 (1676978)
+[2026-06-11 14:19:05 +0000] [1676978] [INFO] Using worker: gthread
+[2026-06-11 14:19:05 +0000] [1676981] [INFO] Booting worker with pid: 1676981
+[2026-06-11 14:19:05 +0000] [1676982] [INFO] Booting worker with pid: 1676982
+[2026-06-11 14:19:05 +0000] [1676983] [INFO] Booting worker with pid: 1676983
+[2026-06-11 14:19:05 +0000] [1676978] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-12 19:53:32 +0000] [1676978] [INFO] Handling signal: term
+[2026-06-12 19:53:32 +0000] [1676983] [INFO] Worker exiting (pid: 1676983)
+[2026-06-12 19:53:32 +0000] [1676982] [INFO] Worker exiting (pid: 1676982)
+[2026-06-12 19:53:32 +0000] [1676981] [INFO] Worker exiting (pid: 1676981)
+[2026-06-12 19:53:33 +0000] [1676978] [INFO] Shutting down: Master
+[2026-06-12 19:53:33 +0000] [1711917] [INFO] Starting gunicorn 26.0.0
+[2026-06-12 19:53:33 +0000] [1711917] [INFO] Listening at: http://127.0.0.1:8003 (1711917)
+[2026-06-12 19:53:33 +0000] [1711917] [INFO] Using worker: gthread
+[2026-06-12 19:53:33 +0000] [1711921] [INFO] Booting worker with pid: 1711921
+[2026-06-12 19:53:33 +0000] [1711922] [INFO] Booting worker with pid: 1711922
+[2026-06-12 19:53:33 +0000] [1711923] [INFO] Booting worker with pid: 1711923
+[2026-06-12 19:53:33 +0000] [1711917] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-12 20:46:22 +0000] [1711917] [INFO] Handling signal: term
+[2026-06-12 20:46:22 +0000] [1711922] [INFO] Worker exiting (pid: 1711922)
+[2026-06-12 20:46:22 +0000] [1711921] [INFO] Worker exiting (pid: 1711921)
+[2026-06-12 20:46:22 +0000] [1711923] [INFO] Worker exiting (pid: 1711923)
+[2026-06-12 20:46:23 +0000] [1711917] [INFO] Shutting down: Master
+[2026-06-12 20:46:23 +0000] [1713443] [INFO] Starting gunicorn 26.0.0
+[2026-06-12 20:46:23 +0000] [1713443] [INFO] Listening at: http://127.0.0.1:8003 (1713443)
+[2026-06-12 20:46:23 +0000] [1713443] [INFO] Using worker: gthread
+[2026-06-12 20:46:23 +0000] [1713446] [INFO] Booting worker with pid: 1713446
+[2026-06-12 20:46:23 +0000] [1713447] [INFO] Booting worker with pid: 1713447
+[2026-06-12 20:46:23 +0000] [1713448] [INFO] Booting worker with pid: 1713448
+[2026-06-12 20:46:23 +0000] [1713443] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 19:13:23 +0000] [1713443] [INFO] Handling signal: term
+[2026-06-14 19:13:23 +0000] [1713448] [INFO] Worker exiting (pid: 1713448)
+[2026-06-14 19:13:23 +0000] [1713446] [INFO] Worker exiting (pid: 1713446)
+[2026-06-14 19:13:23 +0000] [1713447] [INFO] Worker exiting (pid: 1713447)
+[2026-06-14 19:13:23 +0000] [1713443] [INFO] Shutting down: Master
+[2026-06-14 19:13:23 +0000] [1774375] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 19:13:23 +0000] [1774375] [INFO] Listening at: http://127.0.0.1:8003 (1774375)
+[2026-06-14 19:13:23 +0000] [1774375] [INFO] Using worker: gthread
+[2026-06-14 19:13:23 +0000] [1774377] [INFO] Booting worker with pid: 1774377
+[2026-06-14 19:13:23 +0000] [1774378] [INFO] Booting worker with pid: 1774378
+[2026-06-14 19:13:24 +0000] [1774379] [INFO] Booting worker with pid: 1774379
+[2026-06-14 19:13:24 +0000] [1774375] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 19:16:50 +0000] [1774375] [INFO] Handling signal: term
+[2026-06-14 19:16:50 +0000] [1774379] [INFO] Worker exiting (pid: 1774379)
+[2026-06-14 19:16:50 +0000] [1774378] [INFO] Worker exiting (pid: 1774378)
+[2026-06-14 19:16:50 +0000] [1774377] [INFO] Worker exiting (pid: 1774377)
+[2026-06-14 19:16:50 +0000] [1774375] [INFO] Shutting down: Master
+[2026-06-14 19:16:50 +0000] [1774657] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 19:16:50 +0000] [1774657] [INFO] Listening at: http://127.0.0.1:8003 (1774657)
+[2026-06-14 19:16:50 +0000] [1774657] [INFO] Using worker: gthread
+[2026-06-14 19:16:50 +0000] [1774660] [INFO] Booting worker with pid: 1774660
+[2026-06-14 19:16:50 +0000] [1774661] [INFO] Booting worker with pid: 1774661
+[2026-06-14 19:16:50 +0000] [1774662] [INFO] Booting worker with pid: 1774662
+[2026-06-14 19:16:51 +0000] [1774657] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 20:48:23 +0000] [1774657] [INFO] Handling signal: term
+[2026-06-14 20:48:23 +0000] [1774660] [INFO] Worker exiting (pid: 1774660)
+[2026-06-14 20:48:23 +0000] [1774662] [INFO] Worker exiting (pid: 1774662)
+[2026-06-14 20:48:23 +0000] [1774661] [INFO] Worker exiting (pid: 1774661)
+[2026-06-14 20:48:23 +0000] [1774657] [INFO] Shutting down: Master
+[2026-06-14 20:48:24 +0000] [1776968] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 20:48:24 +0000] [1776968] [INFO] Listening at: http://127.0.0.1:8003 (1776968)
+[2026-06-14 20:48:24 +0000] [1776968] [INFO] Using worker: gthread
+[2026-06-14 20:48:24 +0000] [1776971] [INFO] Booting worker with pid: 1776971
+[2026-06-14 20:48:24 +0000] [1776972] [INFO] Booting worker with pid: 1776972
+[2026-06-14 20:48:24 +0000] [1776973] [INFO] Booting worker with pid: 1776973
+[2026-06-14 20:48:24 +0000] [1776968] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 22:01:02 +0000] [1776968] [INFO] Handling signal: term
+[2026-06-14 22:01:02 +0000] [1776972] [INFO] Worker exiting (pid: 1776972)
+[2026-06-14 22:01:02 +0000] [1776973] [INFO] Worker exiting (pid: 1776973)
+[2026-06-14 22:01:02 +0000] [1776971] [INFO] Worker exiting (pid: 1776971)
+[2026-06-14 22:01:03 +0000] [1776968] [INFO] Shutting down: Master
+[2026-06-14 22:01:03 +0000] [1778747] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 22:01:03 +0000] [1778747] [INFO] Listening at: http://127.0.0.1:8003 (1778747)
+[2026-06-14 22:01:03 +0000] [1778747] [INFO] Using worker: gthread
+[2026-06-14 22:01:03 +0000] [1778750] [INFO] Booting worker with pid: 1778750
+[2026-06-14 22:01:03 +0000] [1778751] [INFO] Booting worker with pid: 1778751
+[2026-06-14 22:01:03 +0000] [1778752] [INFO] Booting worker with pid: 1778752
+[2026-06-14 22:01:03 +0000] [1778747] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 22:23:20 +0000] [1778747] [INFO] Handling signal: term
+[2026-06-14 22:23:20 +0000] [1778751] [INFO] Worker exiting (pid: 1778751)
+[2026-06-14 22:23:20 +0000] [1778750] [INFO] Worker exiting (pid: 1778750)
+[2026-06-14 22:23:20 +0000] [1778752] [INFO] Worker exiting (pid: 1778752)
+[2026-06-14 22:23:20 +0000] [1778747] [INFO] Shutting down: Master
+[2026-06-14 22:23:21 +0000] [1779401] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 22:23:21 +0000] [1779401] [INFO] Listening at: http://127.0.0.1:8003 (1779401)
+[2026-06-14 22:23:21 +0000] [1779401] [INFO] Using worker: gthread
+[2026-06-14 22:23:21 +0000] [1779404] [INFO] Booting worker with pid: 1779404
+[2026-06-14 22:23:21 +0000] [1779405] [INFO] Booting worker with pid: 1779405
+[2026-06-14 22:23:21 +0000] [1779406] [INFO] Booting worker with pid: 1779406
+[2026-06-14 22:23:21 +0000] [1779401] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 22:50:21 +0000] [1779401] [INFO] Handling signal: term
+[2026-06-14 22:50:21 +0000] [1779405] [INFO] Worker exiting (pid: 1779405)
+[2026-06-14 22:50:21 +0000] [1779404] [INFO] Worker exiting (pid: 1779404)
+[2026-06-14 22:50:21 +0000] [1779406] [INFO] Worker exiting (pid: 1779406)
+[2026-06-14 22:50:22 +0000] [1779401] [INFO] Shutting down: Master
+[2026-06-14 22:50:22 +0000] [1780177] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 22:50:22 +0000] [1780177] [INFO] Listening at: http://127.0.0.1:8003 (1780177)
+[2026-06-14 22:50:22 +0000] [1780177] [INFO] Using worker: gthread
+[2026-06-14 22:50:22 +0000] [1780180] [INFO] Booting worker with pid: 1780180
+[2026-06-14 22:50:22 +0000] [1780181] [INFO] Booting worker with pid: 1780181
+[2026-06-14 22:50:22 +0000] [1780182] [INFO] Booting worker with pid: 1780182
+[2026-06-14 22:50:22 +0000] [1780177] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 23:04:00 +0000] [1780177] [INFO] Handling signal: term
+[2026-06-14 23:04:00 +0000] [1780181] [INFO] Worker exiting (pid: 1780181)
+[2026-06-14 23:04:00 +0000] [1780182] [INFO] Worker exiting (pid: 1780182)
+[2026-06-14 23:04:00 +0000] [1780180] [INFO] Worker exiting (pid: 1780180)
+[2026-06-14 23:04:00 +0000] [1780177] [INFO] Shutting down: Master
+[2026-06-14 23:04:01 +0000] [1780690] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 23:04:01 +0000] [1780690] [INFO] Listening at: http://127.0.0.1:8003 (1780690)
+[2026-06-14 23:04:01 +0000] [1780690] [INFO] Using worker: gthread
+[2026-06-14 23:04:01 +0000] [1780692] [INFO] Booting worker with pid: 1780692
+[2026-06-14 23:04:01 +0000] [1780693] [INFO] Booting worker with pid: 1780693
+[2026-06-14 23:04:01 +0000] [1780694] [INFO] Booting worker with pid: 1780694
+[2026-06-14 23:04:01 +0000] [1780690] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-14 23:48:18 +0000] [1780690] [INFO] Handling signal: term
+[2026-06-14 23:48:18 +0000] [1780694] [INFO] Worker exiting (pid: 1780694)
+[2026-06-14 23:48:18 +0000] [1780693] [INFO] Worker exiting (pid: 1780693)
+[2026-06-14 23:48:18 +0000] [1780692] [INFO] Worker exiting (pid: 1780692)
+[2026-06-14 23:48:19 +0000] [1780690] [INFO] Shutting down: Master
+[2026-06-14 23:48:19 +0000] [1781688] [INFO] Starting gunicorn 26.0.0
+[2026-06-14 23:48:19 +0000] [1781688] [INFO] Listening at: http://127.0.0.1:8003 (1781688)
+[2026-06-14 23:48:19 +0000] [1781688] [INFO] Using worker: gthread
+[2026-06-14 23:48:19 +0000] [1781690] [INFO] Booting worker with pid: 1781690
+[2026-06-14 23:48:19 +0000] [1781691] [INFO] Booting worker with pid: 1781691
+[2026-06-14 23:48:19 +0000] [1781692] [INFO] Booting worker with pid: 1781692
+[2026-06-14 23:48:19 +0000] [1781688] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-15 01:03:36 +0000] [1781688] [INFO] Handling signal: term
+[2026-06-15 01:03:36 +0000] [1781691] [INFO] Worker exiting (pid: 1781691)
+[2026-06-15 01:03:36 +0000] [1781690] [INFO] Worker exiting (pid: 1781690)
+[2026-06-15 01:03:36 +0000] [1781692] [INFO] Worker exiting (pid: 1781692)
+[2026-06-15 01:03:37 +0000] [1781688] [INFO] Shutting down: Master
+[2026-06-15 01:03:37 +0000] [1783499] [INFO] Starting gunicorn 26.0.0
+[2026-06-15 01:03:37 +0000] [1783499] [INFO] Listening at: http://127.0.0.1:8003 (1783499)
+[2026-06-15 01:03:37 +0000] [1783499] [INFO] Using worker: gthread
+[2026-06-15 01:03:37 +0000] [1783502] [INFO] Booting worker with pid: 1783502
+[2026-06-15 01:03:37 +0000] [1783503] [INFO] Booting worker with pid: 1783503
+[2026-06-15 01:03:37 +0000] [1783504] [INFO] Booting worker with pid: 1783504
+[2026-06-15 01:03:37 +0000] [1783499] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-15 01:44:56 +0000] [1783499] [INFO] Handling signal: term
+[2026-06-15 01:44:56 +0000] [1783504] [INFO] Worker exiting (pid: 1783504)
+[2026-06-15 01:44:56 +0000] [1783502] [INFO] Worker exiting (pid: 1783502)
+[2026-06-15 01:44:56 +0000] [1783503] [INFO] Worker exiting (pid: 1783503)
+[2026-06-15 01:44:56 +0000] [1783499] [INFO] Shutting down: Master
+[2026-06-15 01:44:57 +0000] [1784666] [INFO] Starting gunicorn 26.0.0
+[2026-06-15 01:44:57 +0000] [1784666] [INFO] Listening at: http://127.0.0.1:8003 (1784666)
+[2026-06-15 01:44:57 +0000] [1784666] [INFO] Using worker: gthread
+[2026-06-15 01:44:57 +0000] [1784670] [INFO] Booting worker with pid: 1784670
+[2026-06-15 01:44:57 +0000] [1784671] [INFO] Booting worker with pid: 1784671
+[2026-06-15 01:44:57 +0000] [1784672] [INFO] Booting worker with pid: 1784672
+[2026-06-15 01:44:57 +0000] [1784666] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-15 01:49:00 +0000] [1784666] [INFO] Handling signal: term
+[2026-06-15 01:49:00 +0000] [1784670] [INFO] Worker exiting (pid: 1784670)
+[2026-06-15 01:49:00 +0000] [1784671] [INFO] Worker exiting (pid: 1784671)
+[2026-06-15 01:49:00 +0000] [1784672] [INFO] Worker exiting (pid: 1784672)
+[2026-06-15 01:49:00 +0000] [1784666] [INFO] Shutting down: Master
+[2026-06-15 01:49:00 +0000] [1784930] [INFO] Starting gunicorn 26.0.0
+[2026-06-15 01:49:00 +0000] [1784930] [INFO] Listening at: http://127.0.0.1:8003 (1784930)
+[2026-06-15 01:49:00 +0000] [1784930] [INFO] Using worker: gthread
+[2026-06-15 01:49:00 +0000] [1784932] [INFO] Booting worker with pid: 1784932
+[2026-06-15 01:49:01 +0000] [1784933] [INFO] Booting worker with pid: 1784933
+[2026-06-15 01:49:01 +0000] [1784934] [INFO] Booting worker with pid: 1784934
+[2026-06-15 01:49:01 +0000] [1784930] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-15 21:56:14 +0000] [1784930] [INFO] Handling signal: term
+[2026-06-15 21:56:14 +0000] [1784933] [INFO] Worker exiting (pid: 1784933)
+[2026-06-15 21:56:14 +0000] [1784932] [INFO] Worker exiting (pid: 1784932)
+[2026-06-15 21:56:14 +0000] [1784934] [INFO] Worker exiting (pid: 1784934)
+[2026-06-15 21:56:15 +0000] [1784930] [INFO] Shutting down: Master
+[2026-06-15 21:56:15 +0000] [1810031] [INFO] Starting gunicorn 26.0.0
+[2026-06-15 21:56:15 +0000] [1810031] [INFO] Listening at: http://127.0.0.1:8003 (1810031)
+[2026-06-15 21:56:15 +0000] [1810031] [INFO] Using worker: gthread
+[2026-06-15 21:56:15 +0000] [1810034] [INFO] Booting worker with pid: 1810034
+[2026-06-15 21:56:15 +0000] [1810035] [INFO] Booting worker with pid: 1810035
+[2026-06-15 21:56:15 +0000] [1810036] [INFO] Booting worker with pid: 1810036
+[2026-06-15 21:56:16 +0000] [1810031] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-15 22:05:41 +0000] [1810031] [INFO] Handling signal: term
+[2026-06-15 22:05:41 +0000] [1810034] [INFO] Worker exiting (pid: 1810034)
+[2026-06-15 22:05:41 +0000] [1810036] [INFO] Worker exiting (pid: 1810036)
+[2026-06-15 22:05:41 +0000] [1810035] [INFO] Worker exiting (pid: 1810035)
+[2026-06-15 22:05:42 +0000] [1810031] [INFO] Shutting down: Master
+[2026-06-15 22:05:42 +0000] [1810485] [INFO] Starting gunicorn 26.0.0
+[2026-06-15 22:05:42 +0000] [1810485] [INFO] Listening at: http://127.0.0.1:8003 (1810485)
+[2026-06-15 22:05:42 +0000] [1810485] [INFO] Using worker: gthread
+[2026-06-15 22:05:42 +0000] [1810488] [INFO] Booting worker with pid: 1810488
+[2026-06-15 22:05:42 +0000] [1810489] [INFO] Booting worker with pid: 1810489
+[2026-06-15 22:05:42 +0000] [1810491] [INFO] Booting worker with pid: 1810491
+[2026-06-15 22:05:42 +0000] [1810485] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-16 04:03:07 +0000] [1810485] [INFO] Handling signal: term
+[2026-06-16 04:03:07 +0000] [1810489] [INFO] Worker exiting (pid: 1810489)
+[2026-06-16 04:03:07 +0000] [1810491] [INFO] Worker exiting (pid: 1810491)
+[2026-06-16 04:03:07 +0000] [1810488] [INFO] Worker exiting (pid: 1810488)
+[2026-06-16 04:03:07 +0000] [1810485] [INFO] Shutting down: Master
+[2026-06-16 04:03:08 +0000] [1819550] [INFO] Starting gunicorn 26.0.0
+[2026-06-16 04:03:08 +0000] [1819550] [INFO] Listening at: http://127.0.0.1:8003 (1819550)
+[2026-06-16 04:03:08 +0000] [1819550] [INFO] Using worker: gthread
+[2026-06-16 04:03:08 +0000] [1819554] [INFO] Booting worker with pid: 1819554
+[2026-06-16 04:03:08 +0000] [1819555] [INFO] Booting worker with pid: 1819555
+[2026-06-16 04:03:08 +0000] [1819556] [INFO] Booting worker with pid: 1819556
+[2026-06-16 04:03:08 +0000] [1819550] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-16 05:51:14 +0000] [1819550] [INFO] Handling signal: term
+[2026-06-16 05:51:14 +0000] [1819554] [INFO] Worker exiting (pid: 1819554)
+[2026-06-16 05:51:14 +0000] [1819556] [INFO] Worker exiting (pid: 1819556)
+[2026-06-16 05:51:14 +0000] [1819555] [INFO] Worker exiting (pid: 1819555)
+[2026-06-16 05:51:15 +0000] [1819550] [INFO] Shutting down: Master
+[2026-06-16 05:51:15 +0000] [1821999] [INFO] Starting gunicorn 26.0.0
+[2026-06-16 05:51:15 +0000] [1821999] [INFO] Listening at: http://127.0.0.1:8003 (1821999)
+[2026-06-16 05:51:15 +0000] [1821999] [INFO] Using worker: gthread
+[2026-06-16 05:51:15 +0000] [1822002] [INFO] Booting worker with pid: 1822002
+[2026-06-16 05:51:15 +0000] [1822003] [INFO] Booting worker with pid: 1822003
+[2026-06-16 05:51:15 +0000] [1822004] [INFO] Booting worker with pid: 1822004
+[2026-06-16 05:51:16 +0000] [1821999] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-16 10:40:19 +0000] [1821999] [INFO] Handling signal: term
+[2026-06-16 10:40:19 +0000] [1822002] [INFO] Worker exiting (pid: 1822002)
+[2026-06-16 10:40:19 +0000] [1822004] [INFO] Worker exiting (pid: 1822004)
+[2026-06-16 10:40:19 +0000] [1822003] [INFO] Worker exiting (pid: 1822003)
+[2026-06-16 10:40:20 +0000] [1821999] [INFO] Shutting down: Master
+[2026-06-16 10:40:20 +0000] [1829997] [INFO] Starting gunicorn 26.0.0
+[2026-06-16 10:40:20 +0000] [1829997] [INFO] Listening at: http://127.0.0.1:8003 (1829997)
+[2026-06-16 10:40:20 +0000] [1829997] [INFO] Using worker: gthread
+[2026-06-16 10:40:20 +0000] [1830000] [INFO] Booting worker with pid: 1830000
+[2026-06-16 10:40:20 +0000] [1830001] [INFO] Booting worker with pid: 1830001
+[2026-06-16 10:40:20 +0000] [1830002] [INFO] Booting worker with pid: 1830002
+[2026-06-16 10:40:21 +0000] [1829997] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-16 11:05:37 +0000] [1829997] [INFO] Handling signal: term
+[2026-06-16 11:05:37 +0000] [1830000] [INFO] Worker exiting (pid: 1830000)
+[2026-06-16 11:05:37 +0000] [1830001] [INFO] Worker exiting (pid: 1830001)
+[2026-06-16 11:05:37 +0000] [1830002] [INFO] Worker exiting (pid: 1830002)
+[2026-06-16 11:05:38 +0000] [1829997] [INFO] Shutting down: Master
+[2026-06-16 11:05:38 +0000] [1830692] [INFO] Starting gunicorn 26.0.0
+[2026-06-16 11:05:38 +0000] [1830692] [INFO] Listening at: http://127.0.0.1:8003 (1830692)
+[2026-06-16 11:05:38 +0000] [1830692] [INFO] Using worker: gthread
+[2026-06-16 11:05:38 +0000] [1830695] [INFO] Booting worker with pid: 1830695
+[2026-06-16 11:05:38 +0000] [1830696] [INFO] Booting worker with pid: 1830696
+[2026-06-16 11:05:38 +0000] [1830697] [INFO] Booting worker with pid: 1830697
+[2026-06-16 11:05:39 +0000] [1830692] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-16 11:19:11 +0000] [1830692] [INFO] Handling signal: term
+[2026-06-16 11:19:11 +0000] [1830696] [INFO] Worker exiting (pid: 1830696)
+[2026-06-16 11:19:11 +0000] [1830697] [INFO] Worker exiting (pid: 1830697)
+[2026-06-16 11:19:11 +0000] [1830695] [INFO] Worker exiting (pid: 1830695)
+[2026-06-16 11:19:12 +0000] [1830692] [INFO] Shutting down: Master
+[2026-06-16 11:19:12 +0000] [1831138] [INFO] Starting gunicorn 26.0.0
+[2026-06-16 11:19:12 +0000] [1831138] [INFO] Listening at: http://127.0.0.1:8003 (1831138)
+[2026-06-16 11:19:12 +0000] [1831138] [INFO] Using worker: gthread
+[2026-06-16 11:19:12 +0000] [1831143] [INFO] Booting worker with pid: 1831143
+[2026-06-16 11:19:12 +0000] [1831144] [INFO] Booting worker with pid: 1831144
+[2026-06-16 11:19:12 +0000] [1831145] [INFO] Booting worker with pid: 1831145
+[2026-06-16 11:19:12 +0000] [1831138] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-19 17:24:27 +0000] [1831138] [INFO] Handling signal: term
+[2026-06-19 17:24:27 +0000] [1831145] [INFO] Worker exiting (pid: 1831145)
+[2026-06-19 17:24:27 +0000] [1831143] [INFO] Worker exiting (pid: 1831143)
+[2026-06-19 17:24:27 +0000] [1831144] [INFO] Worker exiting (pid: 1831144)
+[2026-06-19 17:24:27 +0000] [1831138] [INFO] Shutting down: Master
+[2026-06-19 17:24:28 +0000] [1932834] [INFO] Starting gunicorn 26.0.0
+[2026-06-19 17:24:28 +0000] [1932834] [INFO] Listening at: http://127.0.0.1:8003 (1932834)
+[2026-06-19 17:24:28 +0000] [1932834] [INFO] Using worker: gthread
+[2026-06-19 17:24:28 +0000] [1932837] [INFO] Booting worker with pid: 1932837
+[2026-06-19 17:24:28 +0000] [1932838] [INFO] Booting worker with pid: 1932838
+[2026-06-19 17:24:28 +0000] [1932839] [INFO] Booting worker with pid: 1932839
+[2026-06-19 17:24:28 +0000] [1932834] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-19 18:07:59 +0000] [1932834] [INFO] Handling signal: term
+[2026-06-19 18:07:59 +0000] [1932837] [INFO] Worker exiting (pid: 1932837)
+[2026-06-19 18:07:59 +0000] [1932839] [INFO] Worker exiting (pid: 1932839)
+[2026-06-19 18:07:59 +0000] [1932838] [INFO] Worker exiting (pid: 1932838)
+[2026-06-19 18:08:00 +0000] [1932834] [INFO] Shutting down: Master
+[2026-06-19 18:08:00 +0000] [1934522] [INFO] Starting gunicorn 26.0.0
+[2026-06-19 18:08:00 +0000] [1934522] [INFO] Listening at: http://127.0.0.1:8003 (1934522)
+[2026-06-19 18:08:00 +0000] [1934522] [INFO] Using worker: gthread
+[2026-06-19 18:08:00 +0000] [1934525] [INFO] Booting worker with pid: 1934525
+[2026-06-19 18:08:00 +0000] [1934526] [INFO] Booting worker with pid: 1934526
+[2026-06-19 18:08:00 +0000] [1934527] [INFO] Booting worker with pid: 1934527
+[2026-06-19 18:08:00 +0000] [1934522] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-19 18:17:51 +0000] [1934522] [INFO] Handling signal: term
+[2026-06-19 18:17:51 +0000] [1934525] [INFO] Worker exiting (pid: 1934525)
+[2026-06-19 18:17:51 +0000] [1934527] [INFO] Worker exiting (pid: 1934527)
+[2026-06-19 18:17:51 +0000] [1934526] [INFO] Worker exiting (pid: 1934526)
+[2026-06-19 18:17:51 +0000] [1934522] [INFO] Shutting down: Master
+[2026-06-19 18:17:52 +0000] [1934936] [INFO] Starting gunicorn 26.0.0
+[2026-06-19 18:17:52 +0000] [1934936] [INFO] Listening at: http://127.0.0.1:8003 (1934936)
+[2026-06-19 18:17:52 +0000] [1934936] [INFO] Using worker: gthread
+[2026-06-19 18:17:52 +0000] [1934940] [INFO] Booting worker with pid: 1934940
+[2026-06-19 18:17:52 +0000] [1934941] [INFO] Booting worker with pid: 1934941
+[2026-06-19 18:17:52 +0000] [1934942] [INFO] Booting worker with pid: 1934942
+[2026-06-19 18:17:52 +0000] [1934936] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-20 03:26:04 +0000] [1934936] [INFO] Handling signal: term
+[2026-06-20 03:26:04 +0000] [1934940] [INFO] Worker exiting (pid: 1934940)
+[2026-06-20 03:26:04 +0000] [1934941] [INFO] Worker exiting (pid: 1934941)
+[2026-06-20 03:26:04 +0000] [1934942] [INFO] Worker exiting (pid: 1934942)
+[2026-06-20 03:26:05 +0000] [1934936] [INFO] Shutting down: Master
+[2026-06-20 03:26:05 +0000] [1946605] [INFO] Starting gunicorn 26.0.0
+[2026-06-20 03:26:05 +0000] [1946605] [INFO] Listening at: http://127.0.0.1:8003 (1946605)
+[2026-06-20 03:26:05 +0000] [1946605] [INFO] Using worker: gthread
+[2026-06-20 03:26:05 +0000] [1946608] [INFO] Booting worker with pid: 1946608
+[2026-06-20 03:26:05 +0000] [1946609] [INFO] Booting worker with pid: 1946609
+[2026-06-20 03:26:06 +0000] [1946610] [INFO] Booting worker with pid: 1946610
+[2026-06-20 03:26:06 +0000] [1946605] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-20 13:42:53 +0000] [1946605] [INFO] Handling signal: term
+[2026-06-20 13:42:53 +0000] [1946608] [INFO] Worker exiting (pid: 1946608)
+[2026-06-20 13:42:53 +0000] [1946610] [INFO] Worker exiting (pid: 1946610)
+[2026-06-20 13:42:53 +0000] [1946609] [INFO] Worker exiting (pid: 1946609)
+[2026-06-20 13:42:53 +0000] [1946605] [INFO] Shutting down: Master
+[2026-06-20 13:42:54 +0000] [1960047] [INFO] Starting gunicorn 26.0.0
+[2026-06-20 13:42:54 +0000] [1960047] [INFO] Listening at: http://127.0.0.1:8003 (1960047)
+[2026-06-20 13:42:54 +0000] [1960047] [INFO] Using worker: gthread
+[2026-06-20 13:42:54 +0000] [1960050] [INFO] Booting worker with pid: 1960050
+[2026-06-20 13:42:54 +0000] [1960051] [INFO] Booting worker with pid: 1960051
+[2026-06-20 13:42:54 +0000] [1960052] [INFO] Booting worker with pid: 1960052
+[2026-06-20 13:42:54 +0000] [1960047] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 06:02:44 +0000] [1960047] [INFO] Handling signal: term
+[2026-06-21 06:02:44 +0000] [1960051] [INFO] Worker exiting (pid: 1960051)
+[2026-06-21 06:02:44 +0000] [1960052] [INFO] Worker exiting (pid: 1960052)
+[2026-06-21 06:02:44 +0000] [1960050] [INFO] Worker exiting (pid: 1960050)
+[2026-06-21 06:02:45 +0000] [1960047] [INFO] Shutting down: Master
+[2026-06-21 06:02:45 +0000] [1979847] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 06:02:45 +0000] [1979847] [INFO] Listening at: http://127.0.0.1:8003 (1979847)
+[2026-06-21 06:02:45 +0000] [1979847] [INFO] Using worker: gthread
+[2026-06-21 06:02:45 +0000] [1979849] [INFO] Booting worker with pid: 1979849
+[2026-06-21 06:02:45 +0000] [1979850] [INFO] Booting worker with pid: 1979850
+[2026-06-21 06:02:46 +0000] [1979851] [INFO] Booting worker with pid: 1979851
+[2026-06-21 06:02:46 +0000] [1979847] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 06:04:26 +0000] [1979847] [INFO] Handling signal: term
+[2026-06-21 06:04:26 +0000] [1979849] [INFO] Worker exiting (pid: 1979849)
+[2026-06-21 06:04:26 +0000] [1979850] [INFO] Worker exiting (pid: 1979850)
+[2026-06-21 06:04:26 +0000] [1979851] [INFO] Worker exiting (pid: 1979851)
+[2026-06-21 06:04:27 +0000] [1979847] [INFO] Shutting down: Master
+[2026-06-21 06:04:27 +0000] [1980177] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 06:04:27 +0000] [1980177] [INFO] Listening at: http://127.0.0.1:8003 (1980177)
+[2026-06-21 06:04:27 +0000] [1980177] [INFO] Using worker: gthread
+[2026-06-21 06:04:27 +0000] [1980179] [INFO] Booting worker with pid: 1980179
+[2026-06-21 06:04:27 +0000] [1980180] [INFO] Booting worker with pid: 1980180
+[2026-06-21 06:04:27 +0000] [1980181] [INFO] Booting worker with pid: 1980181
+[2026-06-21 06:04:27 +0000] [1980177] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 07:04:58 +0000] [1980177] [INFO] Handling signal: term
+[2026-06-21 07:04:58 +0000] [1980181] [INFO] Worker exiting (pid: 1980181)
+[2026-06-21 07:04:58 +0000] [1980180] [INFO] Worker exiting (pid: 1980180)
+[2026-06-21 07:04:58 +0000] [1980179] [INFO] Worker exiting (pid: 1980179)
+[2026-06-21 07:04:59 +0000] [1980177] [INFO] Shutting down: Master
+[2026-06-21 07:04:59 +0000] [1981861] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 07:04:59 +0000] [1981861] [INFO] Listening at: http://127.0.0.1:8003 (1981861)
+[2026-06-21 07:04:59 +0000] [1981861] [INFO] Using worker: gthread
+[2026-06-21 07:04:59 +0000] [1981865] [INFO] Booting worker with pid: 1981865
+[2026-06-21 07:04:59 +0000] [1981866] [INFO] Booting worker with pid: 1981866
+[2026-06-21 07:04:59 +0000] [1981867] [INFO] Booting worker with pid: 1981867
+[2026-06-21 07:05:00 +0000] [1981861] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 07:23:27 +0000] [1981861] [INFO] Handling signal: term
+[2026-06-21 07:23:27 +0000] [1981866] [INFO] Worker exiting (pid: 1981866)
+[2026-06-21 07:23:27 +0000] [1981865] [INFO] Worker exiting (pid: 1981865)
+[2026-06-21 07:23:27 +0000] [1981867] [INFO] Worker exiting (pid: 1981867)
+[2026-06-21 07:23:28 +0000] [1981861] [INFO] Shutting down: Master
+[2026-06-21 07:23:28 +0000] [1982517] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 07:23:28 +0000] [1982517] [INFO] Listening at: http://127.0.0.1:8003 (1982517)
+[2026-06-21 07:23:28 +0000] [1982517] [INFO] Using worker: gthread
+[2026-06-21 07:23:28 +0000] [1982520] [INFO] Booting worker with pid: 1982520
+[2026-06-21 07:23:28 +0000] [1982521] [INFO] Booting worker with pid: 1982521
+[2026-06-21 07:23:28 +0000] [1982522] [INFO] Booting worker with pid: 1982522
+[2026-06-21 07:23:28 +0000] [1982517] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 08:41:26 +0000] [1982517] [INFO] Handling signal: term
+[2026-06-21 08:41:26 +0000] [1982522] [INFO] Worker exiting (pid: 1982522)
+[2026-06-21 08:41:26 +0000] [1982521] [INFO] Worker exiting (pid: 1982521)
+[2026-06-21 08:41:26 +0000] [1982520] [INFO] Worker exiting (pid: 1982520)
+[2026-06-21 08:41:27 +0000] [1982517] [INFO] Shutting down: Master
+[2026-06-21 08:41:27 +0000] [1985528] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 08:41:27 +0000] [1985528] [INFO] Listening at: http://127.0.0.1:8003 (1985528)
+[2026-06-21 08:41:27 +0000] [1985528] [INFO] Using worker: gthread
+[2026-06-21 08:41:27 +0000] [1985531] [INFO] Booting worker with pid: 1985531
+[2026-06-21 08:41:27 +0000] [1985532] [INFO] Booting worker with pid: 1985532
+[2026-06-21 08:41:27 +0000] [1985533] [INFO] Booting worker with pid: 1985533
+[2026-06-21 08:41:27 +0000] [1985528] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 19:06:36 +0000] [1985528] [INFO] Handling signal: term
+[2026-06-21 19:06:36 +0000] [1985533] [INFO] Worker exiting (pid: 1985533)
+[2026-06-21 19:06:36 +0000] [1985531] [INFO] Worker exiting (pid: 1985531)
+[2026-06-21 19:06:36 +0000] [1985532] [INFO] Worker exiting (pid: 1985532)
+[2026-06-21 19:06:37 +0000] [1985528] [INFO] Shutting down: Master
+[2026-06-21 19:06:37 +0000] [1999997] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 19:06:37 +0000] [1999997] [INFO] Listening at: http://127.0.0.1:8003 (1999997)
+[2026-06-21 19:06:37 +0000] [1999997] [INFO] Using worker: gthread
+[2026-06-21 19:06:37 +0000] [2000000] [INFO] Booting worker with pid: 2000000
+[2026-06-21 19:06:37 +0000] [2000001] [INFO] Booting worker with pid: 2000001
+[2026-06-21 19:06:37 +0000] [2000002] [INFO] Booting worker with pid: 2000002
+[2026-06-21 19:06:38 +0000] [1999997] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 19:25:21 +0000] [1999997] [INFO] Handling signal: term
+[2026-06-21 19:25:21 +0000] [2000000] [INFO] Worker exiting (pid: 2000000)
+[2026-06-21 19:25:21 +0000] [2000001] [INFO] Worker exiting (pid: 2000001)
+[2026-06-21 19:25:21 +0000] [2000002] [INFO] Worker exiting (pid: 2000002)
+[2026-06-21 19:25:21 +0000] [1999997] [INFO] Shutting down: Master
+[2026-06-21 19:25:22 +0000] [2000596] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 19:25:22 +0000] [2000596] [INFO] Listening at: http://127.0.0.1:8003 (2000596)
+[2026-06-21 19:25:22 +0000] [2000596] [INFO] Using worker: gthread
+[2026-06-21 19:25:22 +0000] [2000599] [INFO] Booting worker with pid: 2000599
+[2026-06-21 19:25:22 +0000] [2000600] [INFO] Booting worker with pid: 2000600
+[2026-06-21 19:25:22 +0000] [2000601] [INFO] Booting worker with pid: 2000601
+[2026-06-21 19:25:22 +0000] [2000596] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-21 19:53:34 +0000] [2000596] [INFO] Handling signal: term
+[2026-06-21 19:53:34 +0000] [2000600] [INFO] Worker exiting (pid: 2000600)
+[2026-06-21 19:53:34 +0000] [2000601] [INFO] Worker exiting (pid: 2000601)
+[2026-06-21 19:53:34 +0000] [2000599] [INFO] Worker exiting (pid: 2000599)
+[2026-06-21 19:53:35 +0000] [2000596] [INFO] Shutting down: Master
+[2026-06-21 19:53:35 +0000] [2001395] [INFO] Starting gunicorn 26.0.0
+[2026-06-21 19:53:35 +0000] [2001395] [INFO] Listening at: http://127.0.0.1:8003 (2001395)
+[2026-06-21 19:53:35 +0000] [2001395] [INFO] Using worker: gthread
+[2026-06-21 19:53:35 +0000] [2001399] [INFO] Booting worker with pid: 2001399
+[2026-06-21 19:53:35 +0000] [2001400] [INFO] Booting worker with pid: 2001400
+[2026-06-21 19:53:35 +0000] [2001401] [INFO] Booting worker with pid: 2001401
+[2026-06-21 19:53:35 +0000] [2001395] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 04:43:43 +0000] [2001395] [INFO] Handling signal: term
+[2026-06-24 04:43:43 +0000] [2001399] [INFO] Worker exiting (pid: 2001399)
+[2026-06-24 04:43:43 +0000] [2001401] [INFO] Worker exiting (pid: 2001401)
+[2026-06-24 04:43:43 +0000] [2001400] [INFO] Worker exiting (pid: 2001400)
+[2026-06-24 04:43:44 +0000] [2001395] [INFO] Shutting down: Master
+[2026-06-24 04:43:44 +0000] [2070137] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 04:43:44 +0000] [2070137] [INFO] Listening at: http://127.0.0.1:8003 (2070137)
+[2026-06-24 04:43:44 +0000] [2070137] [INFO] Using worker: gthread
+[2026-06-24 04:43:44 +0000] [2070139] [INFO] Booting worker with pid: 2070139
+[2026-06-24 04:43:45 +0000] [2070140] [INFO] Booting worker with pid: 2070140
+[2026-06-24 04:43:45 +0000] [2070141] [INFO] Booting worker with pid: 2070141
+[2026-06-24 04:43:45 +0000] [2070137] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 05:33:13 +0000] [2070137] [INFO] Handling signal: term
+[2026-06-24 05:33:13 +0000] [2070140] [INFO] Worker exiting (pid: 2070140)
+[2026-06-24 05:33:13 +0000] [2070141] [INFO] Worker exiting (pid: 2070141)
+[2026-06-24 05:33:13 +0000] [2070139] [INFO] Worker exiting (pid: 2070139)
+[2026-06-24 05:33:14 +0000] [2070137] [INFO] Shutting down: Master
+[2026-06-24 05:33:14 +0000] [2071521] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 05:33:14 +0000] [2071521] [INFO] Listening at: http://127.0.0.1:8003 (2071521)
+[2026-06-24 05:33:14 +0000] [2071521] [INFO] Using worker: gthread
+[2026-06-24 05:33:14 +0000] [2071523] [INFO] Booting worker with pid: 2071523
+[2026-06-24 05:33:14 +0000] [2071524] [INFO] Booting worker with pid: 2071524
+[2026-06-24 05:33:14 +0000] [2071525] [INFO] Booting worker with pid: 2071525
+[2026-06-24 05:33:14 +0000] [2071521] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 05:45:17 +0000] [2071521] [INFO] Handling signal: term
+[2026-06-24 05:45:17 +0000] [2071523] [INFO] Worker exiting (pid: 2071523)
+[2026-06-24 05:45:17 +0000] [2071525] [INFO] Worker exiting (pid: 2071525)
+[2026-06-24 05:45:17 +0000] [2071524] [INFO] Worker exiting (pid: 2071524)
+[2026-06-24 05:45:18 +0000] [2071521] [INFO] Shutting down: Master
+[2026-06-24 05:45:18 +0000] [2071994] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 05:45:18 +0000] [2071994] [INFO] Listening at: http://127.0.0.1:8003 (2071994)
+[2026-06-24 05:45:18 +0000] [2071994] [INFO] Using worker: gthread
+[2026-06-24 05:45:18 +0000] [2071999] [INFO] Booting worker with pid: 2071999
+[2026-06-24 05:45:18 +0000] [2072000] [INFO] Booting worker with pid: 2072000
+[2026-06-24 05:45:18 +0000] [2072001] [INFO] Booting worker with pid: 2072001
+[2026-06-24 05:45:18 +0000] [2071994] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 05:52:08 +0000] [2071994] [INFO] Handling signal: term
+[2026-06-24 05:52:08 +0000] [2071999] [INFO] Worker exiting (pid: 2071999)
+[2026-06-24 05:52:08 +0000] [2072001] [INFO] Worker exiting (pid: 2072001)
+[2026-06-24 05:52:08 +0000] [2072000] [INFO] Worker exiting (pid: 2072000)
+[2026-06-24 05:52:09 +0000] [2071994] [INFO] Shutting down: Master
+[2026-06-24 05:52:09 +0000] [2072347] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 05:52:09 +0000] [2072347] [INFO] Listening at: http://127.0.0.1:8003 (2072347)
+[2026-06-24 05:52:09 +0000] [2072347] [INFO] Using worker: gthread
+[2026-06-24 05:52:09 +0000] [2072350] [INFO] Booting worker with pid: 2072350
+[2026-06-24 05:52:09 +0000] [2072351] [INFO] Booting worker with pid: 2072351
+[2026-06-24 05:52:09 +0000] [2072352] [INFO] Booting worker with pid: 2072352
+[2026-06-24 05:52:09 +0000] [2072347] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 06:00:37 +0000] [2072347] [INFO] Handling signal: term
+[2026-06-24 06:00:37 +0000] [2072350] [INFO] Worker exiting (pid: 2072350)
+[2026-06-24 06:00:37 +0000] [2072351] [INFO] Worker exiting (pid: 2072351)
+[2026-06-24 06:00:37 +0000] [2072352] [INFO] Worker exiting (pid: 2072352)
+[2026-06-24 06:00:38 +0000] [2072347] [INFO] Shutting down: Master
+[2026-06-24 06:00:38 +0000] [2072684] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 06:00:38 +0000] [2072684] [INFO] Listening at: http://127.0.0.1:8003 (2072684)
+[2026-06-24 06:00:38 +0000] [2072684] [INFO] Using worker: gthread
+[2026-06-24 06:00:38 +0000] [2072688] [INFO] Booting worker with pid: 2072688
+[2026-06-24 06:00:38 +0000] [2072689] [INFO] Booting worker with pid: 2072689
+[2026-06-24 06:00:38 +0000] [2072690] [INFO] Booting worker with pid: 2072690
+[2026-06-24 06:00:38 +0000] [2072684] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 06:01:38 +0000] [2072684] [INFO] Handling signal: term
+[2026-06-24 06:01:38 +0000] [2072688] [INFO] Worker exiting (pid: 2072688)
+[2026-06-24 06:01:38 +0000] [2072689] [INFO] Worker exiting (pid: 2072689)
+[2026-06-24 06:01:38 +0000] [2072690] [INFO] Worker exiting (pid: 2072690)
+[2026-06-24 06:01:39 +0000] [2072684] [INFO] Shutting down: Master
+[2026-06-24 06:01:39 +0000] [2072730] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 06:01:39 +0000] [2072730] [INFO] Listening at: http://127.0.0.1:8003 (2072730)
+[2026-06-24 06:01:39 +0000] [2072730] [INFO] Using worker: gthread
+[2026-06-24 06:01:39 +0000] [2072731] [INFO] Booting worker with pid: 2072731
+[2026-06-24 06:01:39 +0000] [2072732] [INFO] Booting worker with pid: 2072732
+[2026-06-24 06:01:39 +0000] [2072733] [INFO] Booting worker with pid: 2072733
+[2026-06-24 06:01:39 +0000] [2072730] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 06:24:11 +0000] [2072730] [INFO] Handling signal: term
+[2026-06-24 06:24:11 +0000] [2072731] [INFO] Worker exiting (pid: 2072731)
+[2026-06-24 06:24:11 +0000] [2072733] [INFO] Worker exiting (pid: 2072733)
+[2026-06-24 06:24:11 +0000] [2072732] [INFO] Worker exiting (pid: 2072732)
+[2026-06-24 06:24:12 +0000] [2072730] [INFO] Shutting down: Master
+[2026-06-24 06:24:12 +0000] [2073485] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 06:24:12 +0000] [2073485] [INFO] Listening at: http://127.0.0.1:8003 (2073485)
+[2026-06-24 06:24:12 +0000] [2073485] [INFO] Using worker: gthread
+[2026-06-24 06:24:12 +0000] [2073488] [INFO] Booting worker with pid: 2073488
+[2026-06-24 06:24:12 +0000] [2073490] [INFO] Booting worker with pid: 2073490
+[2026-06-24 06:24:12 +0000] [2073491] [INFO] Booting worker with pid: 2073491
+[2026-06-24 06:24:12 +0000] [2073485] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 06:26:58 +0000] [2073485] [INFO] Handling signal: term
+[2026-06-24 06:26:58 +0000] [2073491] [INFO] Worker exiting (pid: 2073491)
+[2026-06-24 06:26:58 +0000] [2073488] [INFO] Worker exiting (pid: 2073488)
+[2026-06-24 06:26:58 +0000] [2073490] [INFO] Worker exiting (pid: 2073490)
+[2026-06-24 06:26:58 +0000] [2073485] [INFO] Shutting down: Master
+[2026-06-24 06:26:59 +0000] [2074308] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 06:26:59 +0000] [2074308] [INFO] Listening at: http://127.0.0.1:8003 (2074308)
+[2026-06-24 06:26:59 +0000] [2074308] [INFO] Using worker: gthread
+[2026-06-24 06:26:59 +0000] [2074309] [INFO] Booting worker with pid: 2074309
+[2026-06-24 06:26:59 +0000] [2074310] [INFO] Booting worker with pid: 2074310
+[2026-06-24 06:26:59 +0000] [2074311] [INFO] Booting worker with pid: 2074311
+[2026-06-24 06:26:59 +0000] [2074308] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 09:15:26 +0000] [2074308] [INFO] Handling signal: term
+[2026-06-24 09:15:26 +0000] [2074310] [INFO] Worker exiting (pid: 2074310)
+[2026-06-24 09:15:26 +0000] [2074309] [INFO] Worker exiting (pid: 2074309)
+[2026-06-24 09:15:26 +0000] [2074311] [INFO] Worker exiting (pid: 2074311)
+[2026-06-24 09:15:27 +0000] [2074308] [INFO] Shutting down: Master
+[2026-06-24 09:15:27 +0000] [2079628] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 09:15:27 +0000] [2079628] [INFO] Listening at: http://127.0.0.1:8003 (2079628)
+[2026-06-24 09:15:27 +0000] [2079628] [INFO] Using worker: gthread
+[2026-06-24 09:15:27 +0000] [2079630] [INFO] Booting worker with pid: 2079630
+[2026-06-24 09:15:27 +0000] [2079631] [INFO] Booting worker with pid: 2079631
+[2026-06-24 09:15:27 +0000] [2079632] [INFO] Booting worker with pid: 2079632
+[2026-06-24 09:15:27 +0000] [2079628] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 10:01:14 +0000] [2079628] [INFO] Handling signal: term
+[2026-06-24 10:01:14 +0000] [2079630] [INFO] Worker exiting (pid: 2079630)
+[2026-06-24 10:01:14 +0000] [2079631] [INFO] Worker exiting (pid: 2079631)
+[2026-06-24 10:01:14 +0000] [2079632] [INFO] Worker exiting (pid: 2079632)
+[2026-06-24 10:01:15 +0000] [2079628] [INFO] Shutting down: Master
+[2026-06-24 10:01:15 +0000] [2080853] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 10:01:15 +0000] [2080853] [INFO] Listening at: http://127.0.0.1:8003 (2080853)
+[2026-06-24 10:01:15 +0000] [2080853] [INFO] Using worker: gthread
+[2026-06-24 10:01:15 +0000] [2080856] [INFO] Booting worker with pid: 2080856
+[2026-06-24 10:01:15 +0000] [2080857] [INFO] Booting worker with pid: 2080857
+[2026-06-24 10:01:15 +0000] [2080858] [INFO] Booting worker with pid: 2080858
+[2026-06-24 10:01:16 +0000] [2080853] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 12:54:38 +0000] [2080853] [INFO] Handling signal: term
+[2026-06-24 12:54:38 +0000] [2080857] [INFO] Worker exiting (pid: 2080857)
+[2026-06-24 12:54:38 +0000] [2080856] [INFO] Worker exiting (pid: 2080856)
+[2026-06-24 12:54:38 +0000] [2080858] [INFO] Worker exiting (pid: 2080858)
+[2026-06-24 12:54:39 +0000] [2080853] [INFO] Shutting down: Master
+[2026-06-24 12:54:39 +0000] [2084715] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 12:54:39 +0000] [2084715] [INFO] Listening at: http://127.0.0.1:8003 (2084715)
+[2026-06-24 12:54:39 +0000] [2084715] [INFO] Using worker: gthread
+[2026-06-24 12:54:39 +0000] [2084718] [INFO] Booting worker with pid: 2084718
+[2026-06-24 12:54:39 +0000] [2084719] [INFO] Booting worker with pid: 2084719
+[2026-06-24 12:54:39 +0000] [2084720] [INFO] Booting worker with pid: 2084720
+[2026-06-24 12:54:39 +0000] [2084715] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-24 13:12:02 +0000] [2084715] [INFO] Handling signal: term
+[2026-06-24 13:12:02 +0000] [2084720] [INFO] Worker exiting (pid: 2084720)
+[2026-06-24 13:12:02 +0000] [2084718] [INFO] Worker exiting (pid: 2084718)
+[2026-06-24 13:12:02 +0000] [2084719] [INFO] Worker exiting (pid: 2084719)
+[2026-06-24 13:12:03 +0000] [2084715] [INFO] Shutting down: Master
+[2026-06-24 13:12:03 +0000] [2085361] [INFO] Starting gunicorn 26.0.0
+[2026-06-24 13:12:03 +0000] [2085361] [INFO] Listening at: http://127.0.0.1:8003 (2085361)
+[2026-06-24 13:12:03 +0000] [2085361] [INFO] Using worker: gthread
+[2026-06-24 13:12:03 +0000] [2085363] [INFO] Booting worker with pid: 2085363
+[2026-06-24 13:12:03 +0000] [2085364] [INFO] Booting worker with pid: 2085364
+[2026-06-24 13:12:03 +0000] [2085365] [INFO] Booting worker with pid: 2085365
+[2026-06-24 13:12:03 +0000] [2085361] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-25 11:15:51 +0000] [2085361] [INFO] Handling signal: term
+[2026-06-25 11:15:51 +0000] [2085364] [INFO] Worker exiting (pid: 2085364)
+[2026-06-25 11:15:51 +0000] [2085365] [INFO] Worker exiting (pid: 2085365)
+[2026-06-25 11:15:51 +0000] [2085363] [INFO] Worker exiting (pid: 2085363)
+[2026-06-25 11:15:52 +0000] [2085361] [INFO] Shutting down: Master
+[2026-06-25 11:15:52 +0000] [2112840] [INFO] Starting gunicorn 26.0.0
+[2026-06-25 11:15:52 +0000] [2112840] [INFO] Listening at: http://127.0.0.1:8003 (2112840)
+[2026-06-25 11:15:52 +0000] [2112840] [INFO] Using worker: gthread
+[2026-06-25 11:15:52 +0000] [2112843] [INFO] Booting worker with pid: 2112843
+[2026-06-25 11:15:53 +0000] [2112844] [INFO] Booting worker with pid: 2112844
+[2026-06-25 11:15:53 +0000] [2112845] [INFO] Booting worker with pid: 2112845
+[2026-06-25 11:15:53 +0000] [2112840] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-25 11:20:40 +0000] [2112840] [INFO] Handling signal: term
+[2026-06-25 11:20:40 +0000] [2112845] [INFO] Worker exiting (pid: 2112845)
+[2026-06-25 11:20:40 +0000] [2112843] [INFO] Worker exiting (pid: 2112843)
+[2026-06-25 11:20:40 +0000] [2112844] [INFO] Worker exiting (pid: 2112844)
+[2026-06-25 11:20:41 +0000] [2112840] [INFO] Shutting down: Master
+[2026-06-25 11:20:41 +0000] [2113110] [INFO] Starting gunicorn 26.0.0
+[2026-06-25 11:20:41 +0000] [2113110] [INFO] Listening at: http://127.0.0.1:8003 (2113110)
+[2026-06-25 11:20:41 +0000] [2113110] [INFO] Using worker: gthread
+[2026-06-25 11:20:41 +0000] [2113112] [INFO] Booting worker with pid: 2113112
+[2026-06-25 11:20:41 +0000] [2113113] [INFO] Booting worker with pid: 2113113
+[2026-06-25 11:20:41 +0000] [2113114] [INFO] Booting worker with pid: 2113114
+[2026-06-25 11:20:41 +0000] [2113110] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-25 11:33:50 +0000] [2113110] [INFO] Handling signal: term
+[2026-06-25 11:33:50 +0000] [2113114] [INFO] Worker exiting (pid: 2113114)
+[2026-06-25 11:33:50 +0000] [2113112] [INFO] Worker exiting (pid: 2113112)
+[2026-06-25 11:33:50 +0000] [2113113] [INFO] Worker exiting (pid: 2113113)
+[2026-06-25 11:33:50 +0000] [2113110] [INFO] Shutting down: Master
+[2026-06-25 11:33:51 +0000] [2113642] [INFO] Starting gunicorn 26.0.0
+[2026-06-25 11:33:51 +0000] [2113642] [INFO] Listening at: http://127.0.0.1:8003 (2113642)
+[2026-06-25 11:33:51 +0000] [2113642] [INFO] Using worker: gthread
+[2026-06-25 11:33:51 +0000] [2113645] [INFO] Booting worker with pid: 2113645
+[2026-06-25 11:33:51 +0000] [2113646] [INFO] Booting worker with pid: 2113646
+[2026-06-25 11:33:51 +0000] [2113647] [INFO] Booting worker with pid: 2113647
+[2026-06-25 11:33:51 +0000] [2113642] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-25 11:48:35 +0000] [2113642] [INFO] Handling signal: term
+[2026-06-25 11:48:35 +0000] [2113646] [INFO] Worker exiting (pid: 2113646)
+[2026-06-25 11:48:35 +0000] [2113645] [INFO] Worker exiting (pid: 2113645)
+[2026-06-25 11:48:35 +0000] [2113647] [INFO] Worker exiting (pid: 2113647)
+[2026-06-25 11:48:36 +0000] [2113642] [INFO] Shutting down: Master
+[2026-06-25 11:48:36 +0000] [2114370] [INFO] Starting gunicorn 26.0.0
+[2026-06-25 11:48:36 +0000] [2114370] [INFO] Listening at: http://127.0.0.1:8003 (2114370)
+[2026-06-25 11:48:36 +0000] [2114370] [INFO] Using worker: gthread
+[2026-06-25 11:48:36 +0000] [2114372] [INFO] Booting worker with pid: 2114372
+[2026-06-25 11:48:36 +0000] [2114373] [INFO] Booting worker with pid: 2114373
+[2026-06-25 11:48:36 +0000] [2114374] [INFO] Booting worker with pid: 2114374
+[2026-06-25 11:48:36 +0000] [2114370] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-25 11:48:46 +0000] [2114370] [INFO] Handling signal: term
+[2026-06-25 11:48:46 +0000] [2114372] [INFO] Worker exiting (pid: 2114372)
+[2026-06-25 11:48:46 +0000] [2114374] [INFO] Worker exiting (pid: 2114374)
+[2026-06-25 11:48:46 +0000] [2114373] [INFO] Worker exiting (pid: 2114373)
+[2026-06-25 11:48:46 +0000] [2114370] [INFO] Shutting down: Master
+[2026-06-25 11:48:46 +0000] [2114415] [INFO] Starting gunicorn 26.0.0
+[2026-06-25 11:48:46 +0000] [2114415] [INFO] Listening at: http://127.0.0.1:8003 (2114415)
+[2026-06-25 11:48:46 +0000] [2114415] [INFO] Using worker: gthread
+[2026-06-25 11:48:46 +0000] [2114418] [INFO] Booting worker with pid: 2114418
+[2026-06-25 11:48:46 +0000] [2114419] [INFO] Booting worker with pid: 2114419
+[2026-06-25 11:48:46 +0000] [2114420] [INFO] Booting worker with pid: 2114420
+[2026-06-25 11:48:46 +0000] [2114415] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-29 19:50:24 +0000] [2114415] [INFO] Handling signal: term
+[2026-06-29 19:50:24 +0000] [2114419] [INFO] Worker exiting (pid: 2114419)
+[2026-06-29 19:50:24 +0000] [2114420] [INFO] Worker exiting (pid: 2114420)
+[2026-06-29 19:50:24 +0000] [2114418] [INFO] Worker exiting (pid: 2114418)
+[2026-06-29 19:50:25 +0000] [2114415] [INFO] Shutting down: Master
+[2026-06-29 19:50:25 +0000] [2249387] [INFO] Starting gunicorn 26.0.0
+[2026-06-29 19:50:25 +0000] [2249387] [INFO] Listening at: http://127.0.0.1:8003 (2249387)
+[2026-06-29 19:50:25 +0000] [2249387] [INFO] Using worker: gthread
+[2026-06-29 19:50:25 +0000] [2249390] [INFO] Booting worker with pid: 2249390
+[2026-06-29 19:50:25 +0000] [2249391] [INFO] Booting worker with pid: 2249391
+[2026-06-29 19:50:25 +0000] [2249392] [INFO] Booting worker with pid: 2249392
+[2026-06-29 19:50:25 +0000] [2249387] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-29 20:03:11 +0000] [2249387] [INFO] Handling signal: term
+[2026-06-29 20:03:11 +0000] [2249390] [INFO] Worker exiting (pid: 2249390)
+[2026-06-29 20:03:11 +0000] [2249391] [INFO] Worker exiting (pid: 2249391)
+[2026-06-29 20:03:11 +0000] [2249392] [INFO] Worker exiting (pid: 2249392)
+[2026-06-29 20:03:12 +0000] [2249387] [INFO] Shutting down: Master
+[2026-06-29 20:03:12 +0000] [2249770] [INFO] Starting gunicorn 26.0.0
+[2026-06-29 20:03:12 +0000] [2249770] [INFO] Listening at: http://127.0.0.1:8003 (2249770)
+[2026-06-29 20:03:12 +0000] [2249770] [INFO] Using worker: gthread
+[2026-06-29 20:03:12 +0000] [2249772] [INFO] Booting worker with pid: 2249772
+[2026-06-29 20:03:12 +0000] [2249773] [INFO] Booting worker with pid: 2249773
+[2026-06-29 20:03:12 +0000] [2249774] [INFO] Booting worker with pid: 2249774
+[2026-06-29 20:03:12 +0000] [2249770] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 09:50:15 +0000] [2249770] [INFO] Handling signal: term
+[2026-06-30 09:50:15 +0000] [2249773] [INFO] Worker exiting (pid: 2249773)
+[2026-06-30 09:50:15 +0000] [2249772] [INFO] Worker exiting (pid: 2249772)
+[2026-06-30 09:50:15 +0000] [2249774] [INFO] Worker exiting (pid: 2249774)
+[2026-06-30 09:50:15 +0000] [2249770] [INFO] Shutting down: Master
+[2026-06-30 09:50:16 +0000] [2265918] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 09:50:16 +0000] [2265918] [INFO] Listening at: http://127.0.0.1:8003 (2265918)
+[2026-06-30 09:50:16 +0000] [2265918] [INFO] Using worker: gthread
+[2026-06-30 09:50:16 +0000] [2265924] [INFO] Booting worker with pid: 2265924
+[2026-06-30 09:50:16 +0000] [2265925] [INFO] Booting worker with pid: 2265925
+[2026-06-30 09:50:16 +0000] [2265926] [INFO] Booting worker with pid: 2265926
+[2026-06-30 09:50:16 +0000] [2265918] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 09:56:46 +0000] [2265918] [INFO] Handling signal: term
+[2026-06-30 09:56:46 +0000] [2265925] [INFO] Worker exiting (pid: 2265925)
+[2026-06-30 09:56:46 +0000] [2265926] [INFO] Worker exiting (pid: 2265926)
+[2026-06-30 09:56:46 +0000] [2265924] [INFO] Worker exiting (pid: 2265924)
+[2026-06-30 09:56:47 +0000] [2265918] [INFO] Shutting down: Master
+[2026-06-30 09:56:47 +0000] [2266172] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 09:56:47 +0000] [2266172] [INFO] Listening at: http://127.0.0.1:8003 (2266172)
+[2026-06-30 09:56:47 +0000] [2266172] [INFO] Using worker: gthread
+[2026-06-30 09:56:47 +0000] [2266179] [INFO] Booting worker with pid: 2266179
+[2026-06-30 09:56:47 +0000] [2266180] [INFO] Booting worker with pid: 2266180
+[2026-06-30 09:56:47 +0000] [2266181] [INFO] Booting worker with pid: 2266181
+[2026-06-30 09:56:47 +0000] [2266172] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 10:09:54 +0000] [2266172] [INFO] Handling signal: term
+[2026-06-30 10:09:54 +0000] [2266180] [INFO] Worker exiting (pid: 2266180)
+[2026-06-30 10:09:54 +0000] [2266181] [INFO] Worker exiting (pid: 2266181)
+[2026-06-30 10:09:54 +0000] [2266179] [INFO] Worker exiting (pid: 2266179)
+[2026-06-30 10:09:55 +0000] [2266172] [INFO] Shutting down: Master
+[2026-06-30 10:09:55 +0000] [2266501] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 10:09:55 +0000] [2266501] [INFO] Listening at: http://127.0.0.1:8003 (2266501)
+[2026-06-30 10:09:55 +0000] [2266501] [INFO] Using worker: gthread
+[2026-06-30 10:09:55 +0000] [2266507] [INFO] Booting worker with pid: 2266507
+[2026-06-30 10:09:55 +0000] [2266508] [INFO] Booting worker with pid: 2266508
+[2026-06-30 10:09:55 +0000] [2266509] [INFO] Booting worker with pid: 2266509
+[2026-06-30 10:09:55 +0000] [2266501] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 10:23:09 +0000] [2266501] [INFO] Handling signal: term
+[2026-06-30 10:23:09 +0000] [2266507] [INFO] Worker exiting (pid: 2266507)
+[2026-06-30 10:23:09 +0000] [2266508] [INFO] Worker exiting (pid: 2266508)
+[2026-06-30 10:23:09 +0000] [2266509] [INFO] Worker exiting (pid: 2266509)
+[2026-06-30 10:23:09 +0000] [2266501] [INFO] Shutting down: Master
+[2026-06-30 10:23:10 +0000] [2266740] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 10:23:10 +0000] [2266740] [INFO] Listening at: http://127.0.0.1:8003 (2266740)
+[2026-06-30 10:23:10 +0000] [2266740] [INFO] Using worker: gthread
+[2026-06-30 10:23:10 +0000] [2266743] [INFO] Booting worker with pid: 2266743
+[2026-06-30 10:23:10 +0000] [2266744] [INFO] Booting worker with pid: 2266744
+[2026-06-30 10:23:10 +0000] [2266745] [INFO] Booting worker with pid: 2266745
+[2026-06-30 10:23:10 +0000] [2266740] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 10:32:38 +0000] [2266740] [INFO] Handling signal: term
+[2026-06-30 10:32:38 +0000] [2266743] [INFO] Worker exiting (pid: 2266743)
+[2026-06-30 10:32:38 +0000] [2266744] [INFO] Worker exiting (pid: 2266744)
+[2026-06-30 10:32:38 +0000] [2266745] [INFO] Worker exiting (pid: 2266745)
+[2026-06-30 10:32:38 +0000] [2266740] [INFO] Shutting down: Master
+[2026-06-30 10:32:38 +0000] [2266939] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 10:32:38 +0000] [2266939] [INFO] Listening at: http://127.0.0.1:8003 (2266939)
+[2026-06-30 10:32:38 +0000] [2266939] [INFO] Using worker: gthread
+[2026-06-30 10:32:38 +0000] [2266940] [INFO] Booting worker with pid: 2266940
+[2026-06-30 10:32:39 +0000] [2266941] [INFO] Booting worker with pid: 2266941
+[2026-06-30 10:32:39 +0000] [2266942] [INFO] Booting worker with pid: 2266942
+[2026-06-30 10:32:39 +0000] [2266939] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 10:37:43 +0000] [2266939] [INFO] Handling signal: term
+[2026-06-30 10:37:43 +0000] [2266940] [INFO] Worker exiting (pid: 2266940)
+[2026-06-30 10:37:43 +0000] [2266942] [INFO] Worker exiting (pid: 2266942)
+[2026-06-30 10:37:43 +0000] [2266941] [INFO] Worker exiting (pid: 2266941)
+[2026-06-30 10:37:44 +0000] [2266939] [INFO] Shutting down: Master
+[2026-06-30 10:37:44 +0000] [2267126] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 10:37:44 +0000] [2267126] [INFO] Listening at: http://127.0.0.1:8003 (2267126)
+[2026-06-30 10:37:44 +0000] [2267126] [INFO] Using worker: gthread
+[2026-06-30 10:37:44 +0000] [2267128] [INFO] Booting worker with pid: 2267128
+[2026-06-30 10:37:44 +0000] [2267129] [INFO] Booting worker with pid: 2267129
+[2026-06-30 10:37:44 +0000] [2267130] [INFO] Booting worker with pid: 2267130
+[2026-06-30 10:37:44 +0000] [2267126] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 12:16:04 +0000] [2267126] [INFO] Handling signal: term
+[2026-06-30 12:16:04 +0000] [2267129] [INFO] Worker exiting (pid: 2267129)
+[2026-06-30 12:16:04 +0000] [2267128] [INFO] Worker exiting (pid: 2267128)
+[2026-06-30 12:16:04 +0000] [2267130] [INFO] Worker exiting (pid: 2267130)
+[2026-06-30 12:16:04 +0000] [2267126] [INFO] Shutting down: Master
+[2026-06-30 12:16:05 +0000] [2269249] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 12:16:05 +0000] [2269249] [INFO] Listening at: http://127.0.0.1:8003 (2269249)
+[2026-06-30 12:16:05 +0000] [2269249] [INFO] Using worker: gthread
+[2026-06-30 12:16:05 +0000] [2269251] [INFO] Booting worker with pid: 2269251
+[2026-06-30 12:16:05 +0000] [2269252] [INFO] Booting worker with pid: 2269252
+[2026-06-30 12:16:05 +0000] [2269253] [INFO] Booting worker with pid: 2269253
+[2026-06-30 12:16:05 +0000] [2269249] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 12:26:33 +0000] [2269249] [INFO] Handling signal: term
+[2026-06-30 12:26:33 +0000] [2269251] [INFO] Worker exiting (pid: 2269251)
+[2026-06-30 12:26:33 +0000] [2269253] [INFO] Worker exiting (pid: 2269253)
+[2026-06-30 12:26:33 +0000] [2269252] [INFO] Worker exiting (pid: 2269252)
+[2026-06-30 12:26:34 +0000] [2269249] [INFO] Shutting down: Master
+[2026-06-30 12:26:34 +0000] [2269756] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 12:26:34 +0000] [2269756] [INFO] Listening at: http://127.0.0.1:8003 (2269756)
+[2026-06-30 12:26:34 +0000] [2269756] [INFO] Using worker: gthread
+[2026-06-30 12:26:34 +0000] [2269758] [INFO] Booting worker with pid: 2269758
+[2026-06-30 12:26:34 +0000] [2269759] [INFO] Booting worker with pid: 2269759
+[2026-06-30 12:26:34 +0000] [2269760] [INFO] Booting worker with pid: 2269760
+[2026-06-30 12:26:34 +0000] [2269756] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 12:29:39 +0000] [2269756] [INFO] Handling signal: term
+[2026-06-30 12:29:39 +0000] [2269760] [INFO] Worker exiting (pid: 2269760)
+[2026-06-30 12:29:39 +0000] [2269759] [INFO] Worker exiting (pid: 2269759)
+[2026-06-30 12:29:39 +0000] [2269758] [INFO] Worker exiting (pid: 2269758)
+[2026-06-30 12:29:40 +0000] [2269756] [INFO] Shutting down: Master
+[2026-06-30 12:29:40 +0000] [2269939] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 12:29:40 +0000] [2269939] [INFO] Listening at: http://127.0.0.1:8003 (2269939)
+[2026-06-30 12:29:40 +0000] [2269939] [INFO] Using worker: gthread
+[2026-06-30 12:29:40 +0000] [2269940] [INFO] Booting worker with pid: 2269940
+[2026-06-30 12:29:40 +0000] [2269941] [INFO] Booting worker with pid: 2269941
+[2026-06-30 12:29:40 +0000] [2269942] [INFO] Booting worker with pid: 2269942
+[2026-06-30 12:29:41 +0000] [2269939] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-06-30 13:10:08 +0000] [2269939] [INFO] Handling signal: term
+[2026-06-30 13:10:08 +0000] [2269942] [INFO] Worker exiting (pid: 2269942)
+[2026-06-30 13:10:08 +0000] [2269940] [INFO] Worker exiting (pid: 2269940)
+[2026-06-30 13:10:08 +0000] [2269941] [INFO] Worker exiting (pid: 2269941)
+[2026-06-30 13:10:09 +0000] [2269939] [INFO] Shutting down: Master
+[2026-06-30 13:10:09 +0000] [2271432] [INFO] Starting gunicorn 26.0.0
+[2026-06-30 13:10:09 +0000] [2271432] [INFO] Listening at: http://127.0.0.1:8003 (2271432)
+[2026-06-30 13:10:09 +0000] [2271432] [INFO] Using worker: gthread
+[2026-06-30 13:10:09 +0000] [2271433] [INFO] Booting worker with pid: 2271433
+[2026-06-30 13:10:09 +0000] [2271434] [INFO] Booting worker with pid: 2271434
+[2026-06-30 13:10:09 +0000] [2271435] [INFO] Booting worker with pid: 2271435
+[2026-06-30 13:10:09 +0000] [2271432] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-12 20:29:48 +0000] [2271432] [INFO] Handling signal: term
+[2026-07-12 20:29:48 +0000] [2271435] [INFO] Worker exiting (pid: 2271435)
+[2026-07-12 20:29:48 +0000] [2271434] [INFO] Worker exiting (pid: 2271434)
+[2026-07-12 20:29:48 +0000] [2271433] [INFO] Worker exiting (pid: 2271433)
+[2026-07-12 20:29:49 +0000] [2271432] [INFO] Shutting down: Master
+[2026-07-12 20:29:49 +0000] [2661192] [INFO] Starting gunicorn 26.0.0
+[2026-07-12 20:29:49 +0000] [2661192] [INFO] Listening at: http://127.0.0.1:8003 (2661192)
+[2026-07-12 20:29:49 +0000] [2661192] [INFO] Using worker: gthread
+[2026-07-12 20:29:49 +0000] [2661194] [INFO] Booting worker with pid: 2661194
+[2026-07-12 20:29:49 +0000] [2661195] [INFO] Booting worker with pid: 2661195
+[2026-07-12 20:29:49 +0000] [2661196] [INFO] Booting worker with pid: 2661196
+[2026-07-12 20:29:50 +0000] [2661192] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-12 20:40:01 +0000] [2661192] [INFO] Handling signal: term
+[2026-07-12 20:40:01 +0000] [2661194] [INFO] Worker exiting (pid: 2661194)
+[2026-07-12 20:40:01 +0000] [2661195] [INFO] Worker exiting (pid: 2661195)
+[2026-07-12 20:40:01 +0000] [2661196] [INFO] Worker exiting (pid: 2661196)
+[2026-07-12 20:40:02 +0000] [2661192] [INFO] Shutting down: Master
+[2026-07-12 20:40:02 +0000] [2661715] [INFO] Starting gunicorn 26.0.0
+[2026-07-12 20:40:02 +0000] [2661715] [INFO] Listening at: http://127.0.0.1:8003 (2661715)
+[2026-07-12 20:40:02 +0000] [2661715] [INFO] Using worker: gthread
+[2026-07-12 20:40:02 +0000] [2661717] [INFO] Booting worker with pid: 2661717
+[2026-07-12 20:40:03 +0000] [2661718] [INFO] Booting worker with pid: 2661718
+[2026-07-12 20:40:03 +0000] [2661719] [INFO] Booting worker with pid: 2661719
+[2026-07-12 20:40:03 +0000] [2661715] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-12 20:40:19 +0000] [2661715] [INFO] Handling signal: term
+[2026-07-12 20:40:19 +0000] [2661718] [INFO] Worker exiting (pid: 2661718)
+[2026-07-12 20:40:19 +0000] [2661719] [INFO] Worker exiting (pid: 2661719)
+[2026-07-12 20:40:19 +0000] [2661717] [INFO] Worker exiting (pid: 2661717)
+[2026-07-12 20:40:20 +0000] [2661715] [INFO] Shutting down: Master
+[2026-07-12 20:40:20 +0000] [2661737] [INFO] Starting gunicorn 26.0.0
+[2026-07-12 20:40:20 +0000] [2661737] [INFO] Listening at: http://127.0.0.1:8003 (2661737)
+[2026-07-12 20:40:20 +0000] [2661737] [INFO] Using worker: gthread
+[2026-07-12 20:40:20 +0000] [2661739] [INFO] Booting worker with pid: 2661739
+[2026-07-12 20:40:20 +0000] [2661740] [INFO] Booting worker with pid: 2661740
+[2026-07-12 20:40:20 +0000] [2661741] [INFO] Booting worker with pid: 2661741
+[2026-07-12 20:40:20 +0000] [2661737] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-12 20:44:08 +0000] [2661737] [INFO] Handling signal: term
+[2026-07-12 20:44:08 +0000] [2661739] [INFO] Worker exiting (pid: 2661739)
+[2026-07-12 20:44:08 +0000] [2661740] [INFO] Worker exiting (pid: 2661740)
+[2026-07-12 20:44:08 +0000] [2661741] [INFO] Worker exiting (pid: 2661741)
+[2026-07-12 20:44:09 +0000] [2661737] [INFO] Shutting down: Master
+[2026-07-12 20:44:09 +0000] [2661949] [INFO] Starting gunicorn 26.0.0
+[2026-07-12 20:44:09 +0000] [2661949] [INFO] Listening at: http://127.0.0.1:8003 (2661949)
+[2026-07-12 20:44:09 +0000] [2661949] [INFO] Using worker: gthread
+[2026-07-12 20:44:09 +0000] [2661950] [INFO] Booting worker with pid: 2661950
+[2026-07-12 20:44:09 +0000] [2661951] [INFO] Booting worker with pid: 2661951
+[2026-07-12 20:44:09 +0000] [2661952] [INFO] Booting worker with pid: 2661952
+[2026-07-12 20:44:09 +0000] [2661949] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-12 21:00:58 +0000] [2661949] [INFO] Handling signal: term
+[2026-07-12 21:00:58 +0000] [2661951] [INFO] Worker exiting (pid: 2661951)
+[2026-07-12 21:00:58 +0000] [2661952] [INFO] Worker exiting (pid: 2661952)
+[2026-07-12 21:00:58 +0000] [2661950] [INFO] Worker exiting (pid: 2661950)
+[2026-07-12 21:00:59 +0000] [2661949] [INFO] Shutting down: Master
+[2026-07-12 21:00:59 +0000] [2662644] [INFO] Starting gunicorn 26.0.0
+[2026-07-12 21:00:59 +0000] [2662644] [INFO] Listening at: http://127.0.0.1:8003 (2662644)
+[2026-07-12 21:00:59 +0000] [2662644] [INFO] Using worker: gthread
+[2026-07-12 21:00:59 +0000] [2662646] [INFO] Booting worker with pid: 2662646
+[2026-07-12 21:00:59 +0000] [2662647] [INFO] Booting worker with pid: 2662647
+[2026-07-12 21:00:59 +0000] [2662648] [INFO] Booting worker with pid: 2662648
+[2026-07-12 21:00:59 +0000] [2662644] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-13 16:55:28 +0000] [2662644] [INFO] Handling signal: term
+[2026-07-13 16:55:28 +0000] [2662646] [INFO] Worker exiting (pid: 2662646)
+[2026-07-13 16:55:28 +0000] [2662648] [INFO] Worker exiting (pid: 2662648)
+[2026-07-13 16:55:28 +0000] [2662647] [INFO] Worker exiting (pid: 2662647)
+[2026-07-13 16:55:29 +0000] [2662644] [INFO] Shutting down: Master
+[2026-07-13 16:55:29 +0000] [2688673] [INFO] Starting gunicorn 26.0.0
+[2026-07-13 16:55:29 +0000] [2688673] [INFO] Listening at: http://127.0.0.1:8003 (2688673)
+[2026-07-13 16:55:29 +0000] [2688673] [INFO] Using worker: gthread
+[2026-07-13 16:55:29 +0000] [2688674] [INFO] Booting worker with pid: 2688674
+[2026-07-13 16:55:29 +0000] [2688675] [INFO] Booting worker with pid: 2688675
+[2026-07-13 16:55:29 +0000] [2688676] [INFO] Booting worker with pid: 2688676
+[2026-07-13 16:55:29 +0000] [2688673] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-13 16:59:53 +0000] [2688673] [INFO] Handling signal: term
+[2026-07-13 16:59:53 +0000] [2688675] [INFO] Worker exiting (pid: 2688675)
+[2026-07-13 16:59:53 +0000] [2688674] [INFO] Worker exiting (pid: 2688674)
+[2026-07-13 16:59:53 +0000] [2688676] [INFO] Worker exiting (pid: 2688676)
+[2026-07-13 16:59:53 +0000] [2688673] [INFO] Shutting down: Master
+[2026-07-13 16:59:54 +0000] [2688912] [INFO] Starting gunicorn 26.0.0
+[2026-07-13 16:59:54 +0000] [2688912] [INFO] Listening at: http://127.0.0.1:8003 (2688912)
+[2026-07-13 16:59:54 +0000] [2688912] [INFO] Using worker: gthread
+[2026-07-13 16:59:54 +0000] [2688915] [INFO] Booting worker with pid: 2688915
+[2026-07-13 16:59:54 +0000] [2688916] [INFO] Booting worker with pid: 2688916
+[2026-07-13 16:59:54 +0000] [2688917] [INFO] Booting worker with pid: 2688917
+[2026-07-13 16:59:54 +0000] [2688912] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-13 17:04:51 +0000] [2688912] [INFO] Handling signal: term
+[2026-07-13 17:04:51 +0000] [2688916] [INFO] Worker exiting (pid: 2688916)
+[2026-07-13 17:04:51 +0000] [2688917] [INFO] Worker exiting (pid: 2688917)
+[2026-07-13 17:04:51 +0000] [2688915] [INFO] Worker exiting (pid: 2688915)
+[2026-07-13 17:04:51 +0000] [2688912] [INFO] Shutting down: Master
+[2026-07-13 17:04:52 +0000] [2689300] [INFO] Starting gunicorn 26.0.0
+[2026-07-13 17:04:52 +0000] [2689300] [INFO] Listening at: http://127.0.0.1:8003 (2689300)
+[2026-07-13 17:04:52 +0000] [2689300] [INFO] Using worker: gthread
+[2026-07-13 17:04:52 +0000] [2689302] [INFO] Booting worker with pid: 2689302
+[2026-07-13 17:04:52 +0000] [2689303] [INFO] Booting worker with pid: 2689303
+[2026-07-13 17:04:52 +0000] [2689304] [INFO] Booting worker with pid: 2689304
+[2026-07-13 17:04:52 +0000] [2689300] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
+[2026-07-14 09:24:13 +0000] [2689300] [INFO] Handling signal: term
+[2026-07-14 09:24:13 +0000] [2689302] [INFO] Worker exiting (pid: 2689302)
+[2026-07-14 09:24:13 +0000] [2689304] [INFO] Worker exiting (pid: 2689304)
+[2026-07-14 09:24:13 +0000] [2689303] [INFO] Worker exiting (pid: 2689303)
+[2026-07-14 09:24:14 +0000] [2689300] [INFO] Shutting down: Master
+[2026-07-14 09:24:14 +0000] [2715127] [INFO] Starting gunicorn 26.0.0
+[2026-07-14 09:24:14 +0000] [2715127] [INFO] Listening at: http://127.0.0.1:8003 (2715127)
+[2026-07-14 09:24:14 +0000] [2715127] [INFO] Using worker: gthread
+[2026-07-14 09:24:14 +0000] [2715129] [INFO] Booting worker with pid: 2715129
+[2026-07-14 09:24:14 +0000] [2715130] [INFO] Booting worker with pid: 2715130
+[2026-07-14 09:24:15 +0000] [2715131] [INFO] Booting worker with pid: 2715131
+[2026-07-14 09:24:15 +0000] [2715127] [INFO] Control socket listening at /home/stayline/.gunicorn/gunicorn.ctl
