@@ -98,7 +98,7 @@ class ResolveProjectFromGlTests(TestCase):
         label = normalize_gl_customer_unit_label(name="Cash customer EGP:Unit 108", customer_col="")
         self.assertEqual(label, "Unit 108")
 
-    def test_bare_number_search_matches_numbers_containing_token(self) -> None:
+    def test_bare_number_search_matches_exact_unit_or_ref_only(self) -> None:
         unit_2 = CustomerProject.objects.create(
             customer=self.customer,
             name="Unit 2",
@@ -116,7 +116,7 @@ class ResolveProjectFromGlTests(TestCase):
 
         ids = {row["id"] for row in result["results"]}
         self.assertIn(unit_2.id, ids)
-        self.assertIn(unit_102.id, ids)
+        self.assertNotIn(unit_102.id, ids)
 
     def test_explicit_unit_search_remains_exact(self) -> None:
         unit_2 = CustomerProject.objects.create(

@@ -68,11 +68,10 @@ def classify_project_kind(project: CustomerProject) -> str:
 
 
 def _project_search_filter(term: str) -> Q:
-    """Search broadly, with exact matching only for explicit unit queries.
+    """Search projects, keeping unit/ref number lookups exact.
 
-    A bare number is intentionally a substring search: ``2`` should find Unit 2,
-    Unit 20, Unit 102, matching external references, and customer names. Users can
-    still request an exact unit with an explicit query such as ``unit 2``.
+    A bare unit number is treated the same as ``unit <number>`` so searching for
+    ``2`` finds Unit 2 / external ref 2 without also matching Unit 102.
     """
     import re
 
@@ -81,12 +80,13 @@ def _project_search_filter(term: str) -> Q:
         return Q()
 
     unit_match = re.fullmatch(r"(?:unit|unit#|unit##)\s*#?\s*(\d+[a-zA-Z]?)", raw, re.I)
-    if unit_match:
-        token = unit_match.group(1).strip()
+    bare_ref_match = re.fullmatch(r"\d+[a-zA-Z]?", raw)
+    if unit_match or bare_ref_match:
+        token = (unit_match.group(1) if unit_match else raw).strip()
         escaped = re.escape(token)
         unit_regex = rf"(^|[^0-9A-Za-z])unit\s*#*\s*{escaped}([^0-9A-Za-z]|$)"
         ref_regex = rf"^{escaped}$"
-        return Q(name__iregex=unit_regex) | Q(external_ref__iregex=ref_regex)
+        return Q(name__iregex=unit_regex) | Q(external_ref__iregex=ref_regex) | Q(name__iexact=token)
 
     return (
         Q(name__icontains=raw)
