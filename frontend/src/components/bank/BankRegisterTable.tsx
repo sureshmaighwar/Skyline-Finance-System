@@ -42,13 +42,11 @@ type BankRegisterTableProps = {
 };
 
 function rowCanEdit(row: RegisterEntryRow): boolean {
-  if (row.can_edit === true && typeof row.id === "number") return true;
-  return row.source === "manual" && row.editable !== false && typeof row.id === "number";
+  return typeof row.id === "number";
 }
 
 function rowCanDelete(row: RegisterEntryRow): boolean {
-  if (row.can_delete === true && typeof row.id === "number") return true;
-  return row.source === "manual" && row.editable !== false && typeof row.id === "number";
+  return typeof row.id === "number";
 }
 
 const REGISTER_SOURCE_LABELS: Record<string, { label: string; className: string }> = {

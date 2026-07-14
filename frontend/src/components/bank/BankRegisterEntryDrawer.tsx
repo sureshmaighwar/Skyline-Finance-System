@@ -81,10 +81,11 @@ export function BankRegisterEntryDrawer({
   const [roomSearch, setRoomSearch] = useState("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
-  const inlineEditable = row?.source === "manual" && row?.editable !== false && mode === "edit";
+  const linkedPath = row?.linked_doc_path || row?.source_edit_path;
+  const inlineEditable = !!row && !linkedPath && mode === "edit";
   const readOnly = mode === "view" || !inlineEditable;
-  const canEdit = row?.can_edit === true || inlineEditable;
-  const canDelete = row?.can_delete === true || (row?.source === "manual" && row?.editable !== false);
+  const canEdit = typeof row?.id === "number";
+  const canDelete = typeof row?.id === "number";
   const badge = sourceBadge(row?.source);
 
   const currenciesQuery = useQuery({
@@ -262,11 +263,11 @@ export function BankRegisterEntryDrawer({
         readOnly ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2">
-              {(row.linked_doc_path || row.source_edit_path) ? (
+              {linkedPath ? (
                 <button
                   type="button"
                   onClick={() => {
-                    navigate(row.linked_doc_path || row.source_edit_path!);
+                    navigate(linkedPath);
                     onClose();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 hover:bg-sky-100"

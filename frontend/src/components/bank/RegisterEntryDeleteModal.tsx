@@ -18,7 +18,9 @@ const SOURCE_LABELS: Record<string, string> = {
   receptionist: "Receptionist",
   journal: "Journal",
   transfer: "Transfer",
+  bill: "Bill",
   bill_payment: "Bill payment",
+  invoice: "Invoice",
   invoice_payment: "Invoice payment",
 };
 

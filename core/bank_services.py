@@ -152,18 +152,14 @@ def _register_entry_actions(row: BankRegisterEntry) -> dict[str, Any]:
     """Derive edit/delete permissions and deep-link paths for register rows."""
     source_type = getattr(row, "source_type", BankRegisterEntry.SOURCE_MANUAL) or BankRegisterEntry.SOURCE_MANUAL
     source_id = getattr(row, "source_id", None)
-    can_edit = False
-    can_delete = False
-    delete_action: str | None = None
+    can_edit = True
+    can_delete = True
+    delete_action: str | None = "delete"
     source_edit_path: str | None = None
 
     if source_type == BankRegisterEntry.SOURCE_MANUAL:
-        can_edit = True
-        can_delete = True
         delete_action = "delete"
     elif source_type == BankRegisterEntry.SOURCE_EXPENSE and source_id:
-        can_edit = True
-        can_delete = True
         delete_action = "delete"
         source_edit_path = f"/dashboard/accounting-team/expenses/{source_id}"
     elif source_type == BankRegisterEntry.SOURCE_JOURNAL and source_id:
@@ -172,21 +168,21 @@ def _register_entry_actions(row: BankRegisterEntry) -> dict[str, Any]:
         je = JournalEntry.objects.filter(pk=source_id).only("is_posted", "voided_at").first()
         source_edit_path = f"/dashboard/accounting-team/journal-entries/{source_id}"
         if je and not je.voided_at:
-            can_edit = True
             if je.is_posted:
-                can_delete = True
                 delete_action = "void"
             else:
-                can_delete = True
                 delete_action = "delete"
     elif source_type == BankRegisterEntry.SOURCE_TRANSFER and source_id:
         source_edit_path = f"/dashboard/accounting-team/transfers/{source_id}"
     elif source_type == BankRegisterEntry.SOURCE_BILL_PAYMENT and source_id:
         source_edit_path = "/dashboard/accounting-team/pay-bills"
     elif source_type == BankRegisterEntry.SOURCE_INVOICE_PAYMENT and source_id:
-        can_delete = True
         delete_action = "delete"
         source_edit_path = f"/dashboard/accounting-team/receive-payment/{source_id}"
+    elif source_type == BankRegisterEntry.SOURCE_BILL and source_id:
+        source_edit_path = f"/dashboard/accounting-team/bills/{source_id}"
+    elif source_type == BankRegisterEntry.SOURCE_INVOICE and source_id:
+        source_edit_path = f"/dashboard/accounting-team/invoices/{source_id}/edit"
 
     return {
         "source_id": source_id,
@@ -287,7 +283,7 @@ def serialize_register_entry(
     return {
         "id": row.id,
         "source": source_key,
-        "editable": source_type == BankRegisterEntry.SOURCE_MANUAL,
+        "editable": True,
         **actions,
         "entry_date": row.entry_date.isoformat(),
         "recorded_at": row.created_at.isoformat() if row.created_at else None,
@@ -1538,8 +1534,6 @@ def update_register_entry(account: BankAccount, entry_id: int, payload: dict, us
         ).get(pk=entry_id, bank_account=account)
     except BankRegisterEntry.DoesNotExist:
         raise ValueError("Register entry not found.")
-    if row.source_type != BankRegisterEntry.SOURCE_MANUAL:
-        raise ValueError("Cannot edit system-posted register entries.")
     tx_type = BankTransactionType.objects.get(pk=payload["transaction_type_id"])
     side = payload.get("side") or default_side_for_kind(tx_type.kind)
     fx = _resolve_register_fx(account, payload)
@@ -1611,7 +1605,7 @@ def delete_register_entry(account: BankAccount, entry_id: int, user=None) -> Non
 
         invoice_services.delete_invoice_payment(row.source_id, user)
         return
-    raise ValueError("Cannot delete system-posted register entries.")
+    row.delete()
 
 
 def export_bank_accounts_csv(filters: dict) -> str:

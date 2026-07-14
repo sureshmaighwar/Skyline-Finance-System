@@ -483,8 +483,9 @@ export default function BankRegisterEntryPage() {
                 setDrawerMode("view");
               }}
               onEdit={(row) => {
-                if (row.source_edit_path) {
-                  navigate(row.source_edit_path);
+                const editPath = row.linked_doc_path || row.source_edit_path;
+                if (editPath) {
+                  navigate(editPath);
                   return;
                 }
                 setDrawerRow(row);
