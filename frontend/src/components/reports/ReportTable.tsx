@@ -31,6 +31,33 @@ function formatPeriod(meta: ReportResult["meta"]): string {
   return "";
 }
 
+function displayColumn(col: ReportColumnDef, reportId?: string): ReportColumnDef {
+  if (reportId === "transaction_detail_by_account" && col.id === "source") {
+    return { ...col, id: "transaction_type", label: "Transaction Type" };
+  }
+  if (reportId === "transaction_detail_by_account" && col.id === "transaction_type") {
+    return { ...col, label: "Transaction Type" };
+  }
+  return col;
+}
+
+function sourceFallbackLabel(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  const labels: Record<string, string> = {
+    bill: "Bill",
+    bill_payment: "Bill Payment",
+    expense: "Expense",
+    invoice: "Invoice",
+    invoice_payment: "Invoice Payment",
+    journal: "Journal Entry",
+    manual: "Manual",
+    receptionist: "Receptionist Payment",
+    register: "Register",
+    transfer: "Transfer",
+  };
+  return labels[raw] ?? raw.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
 export function ReportTable({
   result,
   loading,
@@ -43,7 +70,8 @@ export function ReportTable({
   totalPages,
   onPageChange,
 }: Props) {
-  const columns = result?.columns ?? [];
+  const reportId = result?.meta.report_id;
+  const columns = (result?.columns ?? []).map((col) => displayColumn(col, reportId));
 
   if (initializing || (loading && !result)) {
     return <p className="py-8 text-center text-sm text-slate-500">Loading report…</p>;
@@ -53,17 +81,16 @@ export function ReportTable({
     return null;
   }
 
-  if (!result.rows?.length) {
-    return <p className="py-8 text-center text-sm text-slate-500">No transactions for this period.</p>;
-  }
-
   const registerHrefForRow = (row: ReportResult["rows"][0]) => {
     const accountId = parseAccountId(row.account_id);
     return accountId ? buildAccountRegisterHref(accountId, result.meta) : null;
   };
 
   const renderCell = (row: ReportResult["rows"][0], col: ReportColumnDef) => {
-    const raw = row[col.id];
+    const raw =
+      reportId === "transaction_detail_by_account" && col.id === "transaction_type"
+        ? row.transaction_type || sourceFallbackLabel(row.source)
+        : row[col.id];
     const text = raw == null ? "" : String(raw);
     const isNegative = text.startsWith("-") || text.startsWith("(");
     const alignRight = col.align === "right" || isReportMoneyColumn(col.id);
@@ -140,21 +167,29 @@ export function ReportTable({
               </tr>
             </thead>
             <tbody>
-              {result.rows.map((row, idx) => (
-                <tr key={idx} className="border-b border-slate-100">
-                  {columns.map((col) => (
-                    <td
-                      key={col.id}
-                      className={cn(
-                        "px-3 py-2",
-                        (col.align === "right" || isReportMoneyColumn(col.id)) && "text-right",
-                      )}
-                    >
-                      {renderCell(row, col)}
-                    </td>
-                  ))}
+              {result.rows?.length ? (
+                result.rows.map((row, idx) => (
+                  <tr key={idx} className="border-b border-slate-100">
+                    {columns.map((col) => (
+                      <td
+                        key={col.id}
+                        className={cn(
+                          "px-3 py-2",
+                          (col.align === "right" || isReportMoneyColumn(col.id)) && "text-right",
+                        )}
+                      >
+                        {renderCell(row, col)}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={Math.max(columns.length, 1)} className="px-3 py-8 text-center text-sm text-slate-500">
+                    No transactions for this period.
+                  </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>

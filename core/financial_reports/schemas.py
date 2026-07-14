@@ -104,6 +104,26 @@ GENERAL_LEDGER_COLUMNS: list[ColumnDef] = [
     {"id": "balance", "label": "Balance", "default_visible": False, "sortable": True, "align": "right"},
 ]
 
+TRANSACTION_DETAIL_BY_ACCOUNT_COLUMNS: list[ColumnDef] = [
+    {"id": "entry_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
+    {
+        "id": "transaction_type",
+        "label": "Transaction Type",
+        "default_visible": True,
+        "sortable": True,
+        "align": "left",
+    },
+    {"id": "reference", "label": "Reference", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "account_code", "label": "Account", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "account_name", "label": "Account Name", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "description", "label": "Description", "default_visible": True, "sortable": True, "align": "left"},
+    {"id": "memo", "label": "Memo", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "journal_no", "label": "Journal No.", "default_visible": False, "sortable": True, "align": "left"},
+    {"id": "debit", "label": "Debit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "credit", "label": "Credit", "default_visible": True, "sortable": True, "align": "right"},
+    {"id": "balance", "label": "Balance", "default_visible": False, "sortable": True, "align": "right"},
+]
+
 TRANSACTION_LIST_COLUMNS: list[ColumnDef] = [
     {"id": "entry_date", "label": "Date", "default_visible": True, "sortable": True, "align": "left"},
     {"id": "source", "label": "Source", "default_visible": True, "sortable": True, "align": "left"},
@@ -329,7 +349,7 @@ REPORT_COLUMN_DEFS: dict[str, list[ColumnDef]] = {
     + [{"id": "customer", "label": "Customer", "default_visible": True, "sortable": True, "align": "left"}],
     "transaction_list_by_supplier": TRANSACTION_BY_PARTY_COLUMNS
     + [{"id": "supplier", "label": "Supplier", "default_visible": True, "sortable": True, "align": "left"}],
-    "transaction_detail_by_account": GENERAL_LEDGER_COLUMNS,
+    "transaction_detail_by_account": TRANSACTION_DETAIL_BY_ACCOUNT_COLUMNS,
     "trial_balance": TRIAL_BALANCE_COLUMNS,
     "account_list": ACCOUNT_LIST_COLUMNS,
     "account_balances": ACCOUNT_BALANCES_COLUMNS,
@@ -554,6 +574,13 @@ def default_column_ids(report_id: str) -> list[str]:
     return [col["id"] for col in defs if col.get("default_visible", True)]
 
 
+def normalize_column_id(report_id: str, column_id: str | None) -> str | None:
+    """Normalize legacy/client column ids for a report."""
+    if report_id == "transaction_detail_by_account" and column_id == "source":
+        return "transaction_type"
+    return column_id
+
+
 def resolve_columns(report_id: str, selected: list[str] | None) -> list[ColumnDef]:
     """Return column defs, optionally filtered to selected ids in client order."""
     defs = REPORT_COLUMN_DEFS.get(report_id, [])
@@ -563,6 +590,11 @@ def resolve_columns(report_id: str, selected: list[str] | None) -> list[ColumnDe
             selected = defaults
         else:
             return list(defs)
+    selected = [
+        normalized
+        for col_id in selected
+        if (normalized := normalize_column_id(report_id, col_id))
+    ]
     allowed = {col["id"] for col in defs}
     ids = [col_id for col_id in selected if col_id in allowed]
     if not ids:
@@ -586,6 +618,7 @@ def validate_sort(report_id: str, sort_by: str | None, sort_dir: str | None) -> 
         raise ValueError("sort_dir must be asc or desc.")
     if not sort_by:
         return None, direction
+    sort_by = normalize_column_id(report_id, sort_by)
     if sort_by not in allowed:
         raise ValueError(f"sort_by {sort_by!r} is not allowed for this report.")
     return sort_by, direction
