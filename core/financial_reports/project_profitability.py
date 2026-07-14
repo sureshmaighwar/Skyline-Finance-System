@@ -5,12 +5,11 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from django.conf import settings
-
+from core.company_profile import letterhead_meta_dict
 from core.financial_reports.number_format import apply_number_format_to_rows
+from core.financial_reports.project_period_activity import summarize_project_period
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
 from core.models import CustomerProject
-from core.project_services import project_summary
 
 STATUS_LABELS = dict(CustomerProject.STATUS_CHOICES)
 
@@ -34,7 +33,7 @@ def run_project_profitability(params: BaseReportParams) -> dict[str, Any]:
             customer_name = project.customer.display_name if project.customer_id else ""
             if search not in customer_name.lower():
                 continue
-        summary = project_summary(project.id)
+        summary = summarize_project_period(project, params.from_date, params.to_date)
         income = Decimal(summary["income"])
         costs = Decimal(summary["costs"])
         profit = Decimal(summary["profit"])
@@ -44,6 +43,9 @@ def run_project_profitability(params: BaseReportParams) -> dict[str, Any]:
         total_income += income
         total_costs += costs
         total_profit += profit
+        margin = Decimal("0")
+        if income:
+            margin = (profit / income * Decimal("100")).quantize(Decimal("0.01"))
         rows.append(
             {
                 "project_name": project.name,
@@ -52,20 +54,21 @@ def run_project_profitability(params: BaseReportParams) -> dict[str, Any]:
                 "income": summary["income"],
                 "costs": summary["costs"],
                 "profit": summary["profit"],
-                "profit_margin_pct": summary["profit_margin_pct"],
+                "profit_margin_pct": f"{margin}%",
             }
         )
 
     columns = resolve_columns("project_profitability", params.columns)
     rows = apply_number_format_to_rows(rows, columns, params.number_format)
 
-    company_name = getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours")
     return {
         "meta": {
-            "company_name": company_name,
+            **letterhead_meta_dict(),
             "title": REPORT_TITLES["project_profitability"],
+            "report_id": "project_profitability",
             "from_date": params.from_date.isoformat(),
             "to_date": params.to_date.isoformat(),
+            "render_mode": "table",
         },
         "columns": columns,
         "rows": rows,

@@ -25,7 +25,13 @@ from core.financial_reports.general_ledger import run_general_ledger
 from core.financial_reports.profit_loss_by_customer import _customer_id, _to_egp
 from core.financial_reports.profit_loss_by_month import run_profit_loss_by_month
 from core.financial_reports.project_profitability_detail import run_project_profitability_detail
-from core.financial_reports.statement_of_cash_flows import run_statement_of_cash_flows
+from core.financial_reports.project_profitability import run_project_profitability
+from core.financial_reports.statement_of_cash_flows import (
+    FINANCING,
+    OPERATING,
+    _cash_flow_section,
+    run_statement_of_cash_flows,
+)
 from core.financial_reports.profit_loss import run_profit_loss
 from core.financial_reports.hierarchy import HierarchyAccountLine, build_hierarchy_rows
 from core.financial_reports.schemas import BaseReportParams, ReportDatePreset, validate_sort
@@ -355,6 +361,12 @@ class NewManagementReportTests(SimpleTestCase):
         self.assertEqual(result["totals"]["closing_cash"], "150.00")
         self.assertIsNone(result["meta"]["balance_warning"])
 
+    def test_cash_flow_classifies_working_capital_as_operating(self) -> None:
+        self.assertEqual(_cash_flow_section(SimpleNamespace(account_type="accounts_payable")), OPERATING)
+        self.assertEqual(_cash_flow_section(SimpleNamespace(account_type="current_liabilities")), OPERATING)
+        self.assertEqual(_cash_flow_section(SimpleNamespace(account_type="equity")), FINANCING)
+        self.assertEqual(_cash_flow_section(SimpleNamespace(account_type="non_current_liabilities")), FINANCING)
+
     def test_customer_helpers_resolve_project_and_convert_currency(self) -> None:
         self.assertEqual(_customer_id(9, 2, {9: 7}), 7)
         self.assertEqual(_customer_id(None, 2, {9: 7}), 2)
@@ -444,6 +456,34 @@ class NewManagementReportTests(SimpleTestCase):
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["rows"][0]["row_type"], "section_header")
         self.assertEqual(result["totals"]["total_profit"], "500.00")
+
+    @patch("core.financial_reports.project_profitability.summarize_project_period")
+    @patch("core.financial_reports.project_profitability.CustomerProject")
+    def test_project_profitability_uses_selected_period(self, mock_project, mock_summary) -> None:
+        project = SimpleNamespace(
+            id=3,
+            name="Unit 3",
+            customer_id=1,
+            customer=SimpleNamespace(display_name="Owner", name="Owner"),
+            status="in_progress",
+        )
+        mock_project.objects.filter.return_value.select_related.return_value.order_by.return_value = [project]
+        mock_summary.return_value = {
+            "income": Decimal("500.00"),
+            "costs": Decimal("125.00"),
+            "profit": Decimal("375.00"),
+        }
+        params = BaseReportParams(
+            report_id="project_profitability",
+            from_date=date(2026, 2, 1),
+            to_date=date(2026, 2, 28),
+        )
+
+        result = run_project_profitability(params)
+
+        mock_summary.assert_called_once_with(project, params.from_date, params.to_date)
+        self.assertEqual(result["totals"]["total_profit"], "375.00")
+        self.assertEqual(result["meta"]["report_id"], "project_profitability")
 
 
 class FinancialReportExportTests(SimpleTestCase):

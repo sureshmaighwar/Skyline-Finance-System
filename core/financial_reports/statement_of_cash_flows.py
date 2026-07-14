@@ -9,7 +9,6 @@ from typing import Any
 
 from core.bank_constants import SIDE_DEBIT
 from core.company_profile import letterhead_meta_dict
-from core.financial_reports.balance_sheet import _section_for_account_type
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.report_balance_engine import bulk_balances_as_of
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -38,8 +37,11 @@ def _cash_flow_section(counter_account: BankAccount | None) -> str:
     account_type = counter_account.account_type
     if account_type in {"fixed_assets", "non_current_assets"}:
         return INVESTING
-    section = _section_for_account_type(account_type)
-    if section in {"LIABILITY", "EQUITY"}:
+    # Direct-method cash flow should keep ordinary working-capital movements
+    # (A/R, A/P, current liabilities, credit cards used for operations) in
+    # operating activities. Financing is reserved for owner/equity and long-term
+    # debt style accounts.
+    if account_type in {"equity", "non_current_liabilities"}:
         return FINANCING
     return OPERATING
 

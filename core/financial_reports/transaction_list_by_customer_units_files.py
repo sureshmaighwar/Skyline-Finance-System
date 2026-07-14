@@ -24,9 +24,10 @@ from typing import Any
 
 from core.company_profile import letterhead_meta_dict
 from core.financial_reports.number_format import apply_number_format_to_rows
+from core.financial_reports.project_transaction_batch import collect_project_transactions_bulk
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
 from core.models import CustomerProject
-from core.project_services import _posting_flag, classify_project_kind, list_project_transactions
+from core.project_services import _posting_flag, classify_project_kind
 
 REPORT_ID = "transaction_list_by_customer_units_files"
 TWO = Decimal("0.01")
@@ -78,6 +79,14 @@ def run_transaction_list_by_customer_units_files(params: BaseReportParams) -> di
         if not enabled.get(kind, False):
             continue
         buckets[kind].append(project)
+    kept_projects = [project for kind in CATEGORY_ORDER for project in buckets[kind]]
+    transactions_by_project = collect_project_transactions_bulk(
+        kept_projects,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
+        ordering="date",
+    )
 
     rows: list[dict[str, Any]] = []
     grand_total = Decimal("0")
@@ -98,16 +107,7 @@ def run_transaction_list_by_customer_units_files(params: BaseReportParams) -> di
         )
         category_total = Decimal("0")
         for project in buckets[kind]:
-            tx = list_project_transactions(
-                project.id,
-                search=search,
-                date_from=date_from,
-                date_to=date_to,
-                ordering="date",
-                page=1,
-                limit=100000,
-            )
-            project_rows = tx.get("results", [])
+            project_rows = transactions_by_project.get(project.id, [])
             if not project_rows:
                 # QuickBooks omits parties with no activity in the period.
                 continue

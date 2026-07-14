@@ -7,9 +7,10 @@ from typing import Any
 
 from core.company_profile import letterhead_meta_dict
 from core.financial_reports.number_format import apply_number_format_to_rows
+from core.financial_reports.project_transaction_batch import collect_project_transactions_bulk
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
 from core.models import Customer, CustomerProject, ExpenseLine, JournalEntryLine
-from core.project_services import _posting_flag, list_project_transactions
+from core.project_services import _posting_flag
 
 REPORT_ID = "transaction_list_by_customer"
 TWO = Decimal("0.01")
@@ -34,18 +35,20 @@ def _customer_filter(params: BaseReportParams) -> tuple[int | None, str]:
     return None, search
 
 
-def _collect_orphan_customer_rows(
-    customer_id: int,
+def _collect_orphan_customer_rows_bulk(
+    customer_ids: list[int],
     *,
     from_date,
     to_date,
     search: str,
-) -> list[dict[str, Any]]:
+) -> dict[int, list[dict[str, Any]]]:
     """Journal/expense lines tied to customer but not to a project."""
-    rows: list[dict[str, Any]] = []
+    rows_by_customer: dict[int, list[dict[str, Any]]] = {customer_id: [] for customer_id in customer_ids}
+    if not customer_ids:
+        return rows_by_customer
 
     journal_qs = JournalEntryLine.objects.filter(
-        customer_id=customer_id,
+        customer_id__in=customer_ids,
         project_id__isnull=True,
         journal_entry__journal_date__gte=from_date,
         journal_entry__journal_date__lte=to_date,
@@ -59,7 +62,7 @@ def _collect_orphan_customer_rows(
         debit = _quantize(Decimal(str(line.debit or "0")))
         credit = _quantize(Decimal(str(line.credit or "0")))
         amount = debit if debit > 0 else -credit
-        rows.append(
+        rows_by_customer.setdefault(line.customer_id, []).append(
             {
                 "date": je.journal_date.isoformat(),
                 "type": "Journal",
@@ -75,7 +78,7 @@ def _collect_orphan_customer_rows(
         )
 
     expense_line_qs = ExpenseLine.objects.filter(
-        customer_id=customer_id,
+        customer_id__in=customer_ids,
         project_id__isnull=True,
         expense__payment_date__gte=from_date,
         expense__payment_date__lte=to_date,
@@ -86,7 +89,7 @@ def _collect_orphan_customer_rows(
     for line in expense_line_qs.order_by("expense__payment_date", "id"):
         expense = line.expense
         amount = _quantize(Decimal(str(line.amount or "0")))
-        rows.append(
+        rows_by_customer.setdefault(line.customer_id, []).append(
             {
                 "date": expense.payment_date.isoformat(),
                 "type": "Expense",
@@ -101,7 +104,7 @@ def _collect_orphan_customer_rows(
             }
         )
 
-    return rows
+    return rows_by_customer
 
 
 def run_transaction_list_by_customer(params: BaseReportParams) -> dict[str, Any]:
@@ -115,31 +118,42 @@ def run_transaction_list_by_customer(params: BaseReportParams) -> dict[str, Any]
         customers_qs = customers_qs.filter(pk=customer_id_filter)
     elif search:
         customers_qs = customers_qs.filter(display_name__icontains=search)
+    customers = list(customers_qs)
+    customer_ids = [customer.id for customer in customers]
+    projects_by_customer: dict[int, list[CustomerProject]] = {customer_id: [] for customer_id in customer_ids}
+    projects = list(
+        CustomerProject.objects.filter(customer_id__in=customer_ids, is_active=True)
+        .select_related("customer")
+        .order_by("name")
+    )
+    for project in projects:
+        projects_by_customer.setdefault(project.customer_id, []).append(project)
+    transactions_by_project = collect_project_transactions_bulk(
+        projects,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
+        ordering="date",
+    )
+    orphan_rows_by_customer = _collect_orphan_customer_rows_bulk(
+        customer_ids,
+        from_date=params.from_date,
+        to_date=params.to_date,
+        search=search,
+    )
 
     rows: list[dict[str, Any]] = []
     grand_total = Decimal("0")
 
-    for customer in customers_qs:
+    for customer in customers:
         customer_label = customer.display_name or customer.name or f"Customer {customer.id}"
-        projects = list(
-            CustomerProject.objects.filter(customer_id=customer.id, is_active=True).order_by("name")
-        )
 
         section_rows: list[dict[str, Any]] = []
         customer_tx_count = 0
         customer_total = Decimal("0")
 
-        for project in projects:
-            tx = list_project_transactions(
-                project.id,
-                search=search,
-                date_from=date_from,
-                date_to=date_to,
-                ordering="date",
-                page=1,
-                limit=100000,
-            )
-            project_rows = tx.get("results", [])
+        for project in projects_by_customer.get(customer.id, []):
+            project_rows = transactions_by_project.get(project.id, [])
             if not project_rows:
                 continue
 
@@ -192,12 +206,7 @@ def run_transaction_list_by_customer(params: BaseReportParams) -> dict[str, Any]
                 }
             )
 
-        orphan_rows = _collect_orphan_customer_rows(
-            customer.id,
-            from_date=params.from_date,
-            to_date=params.to_date,
-            search=search,
-        )
+        orphan_rows = orphan_rows_by_customer.get(customer.id, [])
         if orphan_rows:
             txn_count = len(orphan_rows)
             customer_tx_count += txn_count

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -74,7 +75,12 @@ def normalize_number_format(opts: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def parse_decimal_value(value: Decimal | str | int | float | None) -> Decimal | None:
-    """Parse raw or display-formatted money strings (commas, accounting parentheses)."""
+    """Parse raw or display-formatted money strings.
+
+    Report rows can contain the configured currency prefix/suffix, grouping
+    commas, and accounting parentheses. Totals/export helpers need to be able to
+    round-trip those strings back to Decimal safely.
+    """
     if value is None or value == "":
         return None
     if isinstance(value, Decimal):
@@ -82,9 +88,14 @@ def parse_decimal_value(value: Decimal | str | int | float | None) -> Decimal | 
     text = str(value).strip()
     if not text or text == "—":
         return None
-    if text.startswith("(") and text.endswith(")"):
-        text = f"-{text[1:-1]}"
+    negative_parentheses = text.startswith("(") and text.endswith(")")
+    if negative_parentheses:
+        text = text[1:-1].strip()
     text = text.replace(",", "")
+    text = re.sub(r"^[^\d.-]+", "", text)
+    text = re.sub(r"[^\d.]+$", "", text)
+    if negative_parentheses:
+        text = f"-{text.lstrip('-')}"
     try:
         return Decimal(text)
     except InvalidOperation:

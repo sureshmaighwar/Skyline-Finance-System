@@ -16,6 +16,28 @@ def _quantize(value: Decimal) -> Decimal:
     return value.quantize(TWO, rounding=ROUND_HALF_UP)
 
 
+def _to_egp(value, currency_code: str, exchange_rate) -> Decimal:
+    amount = Decimal(str(value or "0"))
+    if (currency_code or "EGP").upper() != "EGP":
+        amount *= Decimal(str(exchange_rate or "1"))
+    return _quantize(amount)
+
+
+def _expense_line_egp(line: ExpenseLine) -> Decimal:
+    expense_total = Decimal(str(line.expense.total or "0"))
+    if expense_total:
+        effective_rate = Decimal(str(line.expense.total_egp or "0")) / expense_total
+    else:
+        effective_rate = Decimal("1")
+    if effective_rate <= 0 and line.expense.currency_id:
+        effective_rate = Decimal(str(line.expense.currency.conversion_rate_to_egp or "1"))
+    return _to_egp(
+        line.amount,
+        line.expense.currency.code if line.expense.currency_id else "EGP",
+        effective_rate,
+    )
+
+
 def collect_project_period_activity(project, from_date: date, to_date: date) -> list[dict[str, Any]]:
     """Collect the same linked sources as project_summary, constrained to a date range."""
     rows: list[dict[str, Any]] = []
@@ -25,10 +47,12 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
         journal_entry__journal_date__gte=from_date,
         journal_entry__journal_date__lte=to_date,
         journal_entry__voided_at__isnull=True,
-    ).select_related("journal_entry", "bank_account")
+        journal_entry__is_posted=True,
+    ).select_related("journal_entry", "journal_entry__currency", "bank_account")
     for line in journals:
-        income = _quantize(Decimal(str(line.credit or "0")))
-        costs = _quantize(Decimal(str(line.debit or "0")))
+        currency_code = line.journal_entry.currency.code if line.journal_entry.currency_id else "EGP"
+        income = _to_egp(line.credit, currency_code, line.journal_entry.exchange_rate)
+        costs = _to_egp(line.debit, currency_code, line.journal_entry.exchange_rate)
         rows.append(
             {
                 "id": f"journal:{line.id}",
@@ -48,7 +72,7 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
             invoice_filter,
             invoice_date__gte=from_date,
             invoice_date__lte=to_date,
-        ).prefetch_related("lines")
+        ).select_related("currency").prefetch_related("lines")
         if invoice_filter
         else Invoice.objects.none()
     )
@@ -66,7 +90,11 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
                 "reference": invoice.invoice_no or str(invoice.id),
                 "description": invoice.memo or invoice.customer_unit_label or "",
                 "account": "",
-                "income": _quantize(amount),
+                "income": _to_egp(
+                    amount,
+                    invoice.currency.code if invoice.currency_id else "EGP",
+                    invoice.exchange_rate,
+                ),
                 "costs": Decimal("0"),
             }
         )
@@ -75,7 +103,7 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
         project_id=project.id,
         expense__payment_date__gte=from_date,
         expense__payment_date__lte=to_date,
-    ).select_related("expense", "chart_account")
+    ).select_related("expense", "expense__currency", "chart_account")
     for line in expenses:
         rows.append(
             {
@@ -90,7 +118,7 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
                     else ""
                 ),
                 "income": Decimal("0"),
-                "costs": _quantize(Decimal(str(line.amount or "0"))),
+                "costs": _expense_line_egp(line),
             }
         )
 
@@ -99,7 +127,7 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
             project_id=project.id,
             bill__bill_date__gte=from_date,
             bill__bill_date__lte=to_date,
-        ).select_related("bill", "bill__supplier")
+        ).select_related("bill", "bill__currency", "bill__supplier")
         for line in lines:
             description = line.description or line.bill.memo or ""
             supplier = line.bill.supplier.display_name if line.bill.supplier_id else ""
@@ -112,7 +140,11 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
                     "description": description or supplier,
                     "account": "",
                     "income": Decimal("0"),
-                    "costs": _quantize(Decimal(str(line.amount or "0"))),
+                    "costs": _to_egp(
+                        line.amount,
+                        line.bill.currency.code if line.bill.currency_id else "EGP",
+                        line.bill.exchange_rate,
+                    ),
                 }
             )
 

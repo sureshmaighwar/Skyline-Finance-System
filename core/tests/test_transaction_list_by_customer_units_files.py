@@ -14,6 +14,7 @@ from core.financial_reports.export import (
     build_report_pdf_bytes,
     build_report_xlsx_bytes,
 )
+from core.financial_reports.number_format import parse_decimal_value
 from core.financial_reports.schemas import BaseReportParams
 from core.financial_reports.transaction_list_by_customer_units_files import (
     run_transaction_list_by_customer_units_files,
@@ -128,7 +129,7 @@ class TransactionListByCustomerUnitsFilesTests(TestCase):
     def test_grand_total_sums_categories(self) -> None:
         result = run_transaction_list_by_customer_units_files(_params(include_units=True, include_files=True))
         grand = next(r for r in result["rows"] if r["row_type"] == "grand_total")
-        self.assertEqual(Decimal(str(grand["amount"]).replace(",", "")), Decimal("800.00"))
+        self.assertEqual(parse_decimal_value(grand["amount"]), Decimal("800.00"))
 
     def test_exports_smoke(self) -> None:
         result = run_transaction_list_by_customer_units_files(_params(include_units=True, include_files=True))
