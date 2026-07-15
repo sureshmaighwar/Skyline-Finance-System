@@ -126,6 +126,20 @@ TRANSACTION_TYPE_FILTER_OPTIONS: list[dict[str, str]] = [
 
 # Report-specific filters that prepend to the common set in the catalog.
 REPORT_EXTRA_FILTERS: dict[str, list[dict[str, Any]]] = {
+    "profit_loss": [
+        {
+            "id": "account_scope",
+            "label": "Account",
+            "type": "select",
+            "required": True,
+            "default": "all",
+            "options": [
+                {"value": "all", "label": "All"},
+                {"value": "units", "label": "Units"},
+                {"value": "company", "label": "Company"},
+            ],
+        },
+    ],
     "transaction_detail_by_account": [
         {
             "id": "transaction_type",

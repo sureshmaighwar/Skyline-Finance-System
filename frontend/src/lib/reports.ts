@@ -30,7 +30,8 @@ export type ReportFilterDef = {
   id: string;
   label: string;
   type: "boolean" | "text" | "select";
-  default?: boolean;
+  default?: boolean | string;
+  required?: boolean;
   options?: Array<{ value: string; label: string }>;
 };
 

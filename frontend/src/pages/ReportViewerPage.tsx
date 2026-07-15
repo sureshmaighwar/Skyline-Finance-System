@@ -120,12 +120,17 @@ export default function ReportViewerPage() {
     setNumberFormat(saved?.numberFormat ?? {});
 
     const boolDefaults: Record<string, boolean> = {};
+    const selectDefaults: Record<string, string> = {};
     for (const filter of catalogItem.filters ?? []) {
       if (filter.type === "boolean" && filter.id !== "hide_zero_balances") {
         boolDefaults[filter.id] = filter.default ?? true;
       }
+      if (filter.type === "select" && typeof filter.default === "string") {
+        selectDefaults[filter.id] = filter.default;
+      }
     }
     setBooleanFilters(boolDefaults);
+    setSelectFilters(selectDefaults);
   }, [reportId, catalogItem?.id]);
 
   const extraBooleanFilters = useMemo(

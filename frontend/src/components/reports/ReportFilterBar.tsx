@@ -13,6 +13,7 @@ type BooleanFilterDef = {
 type SelectFilterDef = {
   id: string;
   label: string;
+  required?: boolean;
   options?: Array<{ value: string; label: string }>;
 };
 
@@ -148,7 +149,7 @@ export function ReportFilterBar({
                 onChange={(e) => onSelectFilterChange(filter.id, e.target.value)}
                 className="qb-input min-w-[200px] rounded border border-slate-200 px-3 py-2 text-sm"
               >
-                <option value="">All</option>
+                {!filter.required ? <option value="">All</option> : null}
                 {(filter.options ?? []).map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}

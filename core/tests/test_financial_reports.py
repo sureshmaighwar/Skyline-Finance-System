@@ -288,6 +288,52 @@ class ProfitLossReportTests(SimpleTestCase):
         self.assertEqual(Decimal(result["totals"]["gross_profit"]), Decimal("700.00"))
         self.assertEqual(Decimal(result["totals"]["net_income"]), Decimal("500.00"))
 
+    @patch("core.financial_reports.profit_loss._scoped_register_deltas")
+    @patch("core.financial_reports.profit_loss.bulk_register_deltas")
+    @patch("core.financial_reports.profit_loss.BankAccount")
+    def test_profit_loss_account_scope_uses_scoped_deltas(
+        self,
+        mock_bank_account: MagicMock,
+        mock_deltas: MagicMock,
+        mock_scoped_deltas: MagicMock,
+    ) -> None:
+        unit_income = SimpleNamespace(
+            id=1,
+            code="11107",
+            name="Units Rental Revenues",
+            account_type="cash_and_equivalents",
+            parent_id=None,
+        )
+        expense = SimpleNamespace(
+            id=2,
+            code="6000",
+            name="Rent",
+            account_type="expense",
+            parent_id=None,
+        )
+        chain = mock_bank_account.objects.filter.return_value
+        chain.select_related.return_value.order_by.return_value = [unit_income, expense]
+        mock_scoped_deltas.return_value = {
+            1: Decimal("1000.00"),
+            2: Decimal("250.00"),
+        }
+        params = BaseReportParams(
+            report_id="profit_loss",
+            from_date=date(2024, 1, 1),
+            to_date=date(2026, 6, 20),
+            filters={"account_scope": "units"},
+        )
+
+        result = run_profit_loss(params)
+
+        mock_deltas.assert_not_called()
+        mock_scoped_deltas.assert_called_once()
+        self.assertEqual(result["meta"]["account_scope"], "units")
+        self.assertEqual(result["meta"]["account_scope_codes"], ["11107"])
+        self.assertEqual(Decimal(result["totals"]["total_income"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(result["totals"]["total_expense"]), Decimal("250.00"))
+        self.assertEqual(Decimal(result["totals"]["net_income"]), Decimal("750.00"))
+
 
 class GeneralLedgerReportTests(SimpleTestCase):
     @patch("core.financial_reports.general_ledger.collect_ledger_rows", return_value=[])
