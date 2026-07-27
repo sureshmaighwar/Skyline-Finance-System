@@ -8,6 +8,7 @@ from typing import Any
 from django.conf import settings
 from django.db.models import Count, Sum
 
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta, scoped_invoice_ids
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.models import Invoice
@@ -28,6 +29,8 @@ def _quantize(value: Decimal) -> Decimal:
 def run_sales_by_customer_summary(params: BaseReportParams) -> dict[str, Any]:
     """Aggregate invoice totals by customer label over the selected period."""
     qs = Invoice.objects.filter(invoice_date__gte=params.from_date, invoice_date__lte=params.to_date)
+    if account_scope_codes(params):
+        qs = qs.filter(id__in=scoped_invoice_ids(params))
     grouped = (
         qs.values("customer_unit_label")
         .annotate(invoice_count=Count("id"), total_sales=Sum("total"), balance_due=Sum("balance_due"))
@@ -56,6 +59,7 @@ def run_sales_by_customer_summary(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             "company_name": getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
+            **account_scope_meta(params),
             "title": "Sales by Customer Summary",
             "report_id": "sales_by_customer_summary",
             "from_date": params.from_date.isoformat(),

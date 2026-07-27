@@ -29,7 +29,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--csv-dir",
             type=str,
-            default=r"C:\Users\sures\Downloads\Documents\DATA",
+            default="",
             help="Directory with GL CSVs, Projects xlsx, and Unpaid Bills.xls.",
         )
         parser.add_argument(
@@ -96,11 +96,11 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options) -> None:
-        csv_dir = Path(options["csv_dir"]).expanduser()
-        if not csv_dir.is_dir():
-            raise CommandError(f"Directory not found: {csv_dir}")
-
         confirm = options["confirm"]
+        csv_dir = Path(options["csv_dir"]).expanduser() if options.get("csv_dir") else Path.cwd()
+        csv_dir_exists = csv_dir.is_dir()
+        if confirm and not options["reset_only"] and not csv_dir_exists:
+            raise CommandError(f"Directory not found: {csv_dir}")
         include_suppliers = options["include_suppliers"]
         unpaid_raw = (options.get("unpaid_xls") or "").strip()
         unpaid_xls = Path(unpaid_raw).expanduser() if unpaid_raw else csv_dir / "Unpaid Bills.xls"
@@ -110,15 +110,15 @@ class Command(BaseCommand):
         for label, count in counts.items():
             self.stdout.write(f"  {label}: {count}")
 
-        paths = resolve_gl_csv_paths(csv_dir)
+        paths = resolve_gl_csv_paths(csv_dir) if csv_dir_exists else []
         self.stdout.write(f"\nGL files resolved ({len(paths)}):")
         for path in paths:
             self.stdout.write(f"  - {path.name}")
 
         from core.import_services.gl_reimport import resolve_coa_csv_path, resolve_suppliers_path
 
-        coa_path = resolve_coa_csv_path(csv_dir)
-        suppliers_path = resolve_suppliers_path(csv_dir)
+        coa_path = resolve_coa_csv_path(csv_dir) if csv_dir_exists else None
+        suppliers_path = resolve_suppliers_path(csv_dir) if csv_dir_exists else None
         if coa_path:
             self.stdout.write(f"COA file: {coa_path.name}")
         if suppliers_path:
@@ -135,10 +135,6 @@ class Command(BaseCommand):
             )
             return
 
-        user = resolve_reimport_user(options.get("user_email") or "")
-        if not user:
-            raise CommandError("No user found. Pass --user-email.")
-
         if options["reset_only"]:
             from core.import_services.gl_reimport import execute_qb_reset
 
@@ -147,7 +143,11 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS("Reset complete."))
             return
 
-        self.stdout.write(f"Using user: {user.email}")
+        user = resolve_reimport_user(options.get("user_email") or "")
+        if not user:
+            self.stdout.write(self.style.WARNING("No user found; imported records will have no created_by user."))
+
+        self.stdout.write(f"Using user: {user.email if user else 'system'}")
         report = run_gl_reimport_pipeline(
             csv_dir,
             user,

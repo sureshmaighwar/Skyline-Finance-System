@@ -16,6 +16,13 @@ from typing import Any, Iterable
 
 from django.db.models import Sum
 
+from core.financial_reports.account_scope import (
+    account_scope_codes,
+    scoped_bill_ids,
+    scoped_expense_ids,
+    scoped_invoice_ids,
+    scoped_register_source_ids,
+)
 from core.models import (
     BillCategoryLine,
     BillItemLine,
@@ -154,6 +161,7 @@ def collect_project_transactions_bulk(
     date_from: str | date | None = "",
     date_to: str | date | None = "",
     ordering: str = "date",
+    params: Any | None = None,
 ) -> dict[int, list[dict[str, Any]]]:
     """Return ``project_id -> transaction rows`` using batched source queries."""
     project_list = list(projects)
@@ -169,6 +177,7 @@ def collect_project_transactions_bulk(
 
     rows_by_project: dict[int, list[dict[str, Any]]] = defaultdict(list)
     seen_by_project: dict[int, set[tuple[str, str, str]]] = defaultdict(set)
+    has_scope = bool(account_scope_codes(params)) if params is not None else False
 
     journal_qs = JournalEntryLine.objects.filter(
         project_id__in=project_ids,
@@ -178,6 +187,12 @@ def collect_project_transactions_bulk(
         journal_qs = journal_qs.filter(journal_entry__journal_date__gte=start_date)
     if end_date:
         journal_qs = journal_qs.filter(journal_entry__journal_date__lte=end_date)
+    if has_scope:
+        scoped_journal_ids = scoped_register_source_ids(params, source_type="journal")
+        journal_qs = journal_qs.filter(bank_account__code__in=account_scope_codes(params)) | journal_qs.filter(
+            journal_entry_id__in=scoped_journal_ids
+        )
+        journal_qs = journal_qs.distinct().select_related("journal_entry", "journal_entry__currency", "bank_account")
     for line in journal_qs:
         entry = line.journal_entry
         amount = line.debit if line.debit > 0 else line.credit
@@ -209,6 +224,8 @@ def collect_project_transactions_bulk(
         expense_qs = expense_qs.filter(expense__payment_date__gte=start_date)
     if end_date:
         expense_qs = expense_qs.filter(expense__payment_date__lte=end_date)
+    if has_scope:
+        expense_qs = expense_qs.filter(expense_id__in=scoped_expense_ids(params))
     for line in expense_qs:
         expense = line.expense
         _add_row(
@@ -243,6 +260,8 @@ def collect_project_transactions_bulk(
         bill_category_qs = bill_category_qs.filter(bill__bill_date__gte=start_date)
     if end_date:
         bill_category_qs = bill_category_qs.filter(bill__bill_date__lte=end_date)
+    if has_scope:
+        bill_category_qs = bill_category_qs.filter(bill_id__in=scoped_bill_ids(params))
     for line in bill_category_qs:
         bill = line.bill
         _add_row(
@@ -273,6 +292,8 @@ def collect_project_transactions_bulk(
         bill_item_qs = bill_item_qs.filter(bill__bill_date__gte=start_date)
     if end_date:
         bill_item_qs = bill_item_qs.filter(bill__bill_date__lte=end_date)
+    if has_scope:
+        bill_item_qs = bill_item_qs.filter(bill_id__in=scoped_bill_ids(params))
     for line in bill_item_qs:
         bill = line.bill
         _add_row(
@@ -305,6 +326,8 @@ def collect_project_transactions_bulk(
         .select_related("currency")
         .annotate(line_amount=Sum("lines__amount"))
     )
+    if has_scope:
+        invoice_qs = invoice_qs.filter(id__in=scoped_invoice_ids(params))
     for invoice in invoice_qs:
         matched_project_ids = _project_ids_for_label(invoice.customer_unit_label, exact_labels, labels_by_ref)
         if not matched_project_ids:
@@ -361,6 +384,9 @@ def collect_project_transactions_bulk(
         payment_qs = payment_qs.filter(payment_date__gte=start_date)
     if end_date:
         payment_qs = payment_qs.filter(payment_date__lte=end_date)
+    if has_scope:
+        scoped_payment_ids = scoped_register_source_ids(params, source_type="invoice_payment")
+        payment_qs = payment_qs.filter(id__in=scoped_payment_ids)
     for payment in payment_qs:
         amount = _quantize(payment.amount_received or payment.amount_applied)
         for project_id in payment_projects.get(payment.id, set()):
@@ -387,6 +413,8 @@ def collect_project_transactions_bulk(
 
     for project_id in project_ids:
         for row in load_project_gl_cache(project_id):
+            if has_scope:
+                continue
             if not _date_in_range(str(row.get("date") or ""), start_text, end_text):
                 continue
             _add_row(rows_by_project, seen_by_project, project_id, row)

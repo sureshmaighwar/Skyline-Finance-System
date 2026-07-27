@@ -1,5 +1,5 @@
 import type { BillCategoryLine, BillItemLine, JournalEntryLine } from "./accountingDocs";
-import { computeLineTotals, type ExpenseTaxMode } from "./expenses";
+import { computeLineTotals, parseAmount, type ExpenseTaxMode } from "./expenses";
 
 export type TaxRateRow = { id: number; rate_percent: string };
 
@@ -14,11 +14,6 @@ function quantizeMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function parseAmount(raw: string | number): number {
-  const n = Number.parseFloat(String(raw ?? 0).replace(/,/g, ""));
-  return Number.isFinite(n) ? n : 0;
-}
-
 export function buildTaxRatesById(rates: TaxRateRow[]): Record<number, string> {
   const map: Record<number, string> = {};
   for (const rate of rates) {
@@ -28,11 +23,11 @@ export function buildTaxRatesById(rates: TaxRateRow[]): Record<number, string> {
 }
 
 function resolveBillItemAmount(line: BillItemLine): number {
-  const amount = parseAmount(line.amount);
-  if (amount > 0) return quantizeMoney(amount);
   const qty = parseAmount(line.qty || "1");
   const rate = parseAmount(line.rate);
-  return quantizeMoney(qty * rate);
+  const calculated = quantizeMoney(qty * rate);
+  if (calculated > 0) return calculated;
+  return quantizeMoney(parseAmount(line.amount));
 }
 
 function aggregateLineTotals(

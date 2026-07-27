@@ -19,6 +19,7 @@ import {
   type ClearanceStatus,
   type ClearanceTogglePayload,
   type DropdownUser,
+  dropdownUserLabel,
   formatDateTime,
   PaymentSummaryCards,
   type PaymentClearanceRow,
@@ -892,7 +893,7 @@ export default function HeadDashboard() {
                     <option value="">Anyone</option>
                     {(accountingUsersQuery.data || []).map((user) => (
                       <option key={user.id} value={user.id}>
-                        {user.full_name || user.email}
+                        {dropdownUserLabel(user)}
                       </option>
                     ))}
                   </Select>
@@ -1658,7 +1659,7 @@ export default function HeadDashboard() {
                 <option value="">Anyone</option>
                 {(accountingUsersQuery.data || []).map((user) => (
                   <option key={user.id} value={user.id}>
-                    {user.full_name || user.email}
+                    {dropdownUserLabel(user)}
                   </option>
                 ))}
               </Select>
@@ -1873,7 +1874,7 @@ export default function HeadDashboard() {
                 <option value="">Select accounting team member</option>
                 {(accountingUsersQuery.data || []).map((user) => (
                   <option key={user.id} value={user.id}>
-                    {user.full_name || user.email}
+                    {dropdownUserLabel(user)}
                   </option>
                 ))}
               </Select>

@@ -30,6 +30,7 @@ type Props = {
   accountId?: number | "";
   accountOptions?: AccountOption[];
   accountRequired?: boolean;
+  accountLabel?: string;
   booleanFilters?: BooleanFilterDef[];
   booleanFilterValues?: Record<string, boolean>;
   selectFilters?: SelectFilterDef[];
@@ -58,6 +59,7 @@ export function ReportFilterBar({
   accountId = "",
   accountOptions = [],
   accountRequired = false,
+  accountLabel = "Specific account",
   booleanFilters = [],
   booleanFilterValues = {},
   selectFilters = [],
@@ -112,7 +114,8 @@ export function ReportFilterBar({
       </label>
       {showAccountFilter && onAccountChange ? (
         <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-          Account{accountRequired ? " *" : ""}
+          {accountLabel}
+          {accountRequired ? " *" : ""}
           <select
             value={accountId === "" ? "" : String(accountId)}
             onChange={(e) => onAccountChange(e.target.value ? Number(e.target.value) : "")}

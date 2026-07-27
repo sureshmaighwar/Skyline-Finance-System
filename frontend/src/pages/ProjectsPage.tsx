@@ -14,7 +14,8 @@ import { ImportToolbarButton } from "../components/import/ImportToolbarButton";
 import { ProjectFormDrawer } from "../components/projects/ProjectFormDrawer";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { deleteProject, fetchProjects, type ProjectListRow } from "../lib/projects";
-import { formatAccountingMoney } from "../lib/utils";
+import { readSessionRole } from "../lib/roleAccess";
+import { formatAccountingMoney, type AppRole } from "../lib/utils";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -39,6 +40,17 @@ function parseMoney(value: string | undefined): number {
 export default function ProjectsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const layoutRole: AppRole = readSessionRole() ?? "accounting_team";
+  const fallbackPath =
+    layoutRole === "receptionist"
+      ? "/dashboard/receptionist"
+      : layoutRole === "accounting_head"
+        ? "/dashboard/accounting-head"
+        : layoutRole === "ceo"
+          ? "/dashboard/ceo"
+          : layoutRole === "admin"
+            ? "/dashboard/admin"
+            : "/dashboard/accounting-team/bank-accounts";
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
@@ -98,8 +110,8 @@ export default function ProjectsPage() {
   const totalCount = listQuery.data?.count ?? 0;
 
   return (
-    <DashboardLayout role="accounting_team" contentWidth="wide" title="Projects" subtitle="Track jobs, files, and profitability.">
-      <QbBackButton fallbackPath="/dashboard/accounting-team/bank-accounts" />
+    <DashboardLayout role={layoutRole} contentWidth="wide" title="Projects" subtitle="Track jobs, files, and profitability.">
+      <QbBackButton fallbackPath={fallbackPath} />
       <QbPageShell
         title="Projects"
         className="qb-page-compact"

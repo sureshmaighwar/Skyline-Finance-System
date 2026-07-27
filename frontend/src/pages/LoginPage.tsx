@@ -13,7 +13,7 @@ import { csrfValidateStatus, loginValidateStatus } from "../lib/apiEnv";
 import { Button, Card, Field, Input } from "../components/ui";
 
 const loginSchema = z.object({
-  email: z.string().email("Enter a valid work email."),
+  identifier: z.string().min(3, "Enter your mobile number."),
   password: z.string().min(8, "Password must be at least 8 characters."),
 });
 
@@ -35,17 +35,17 @@ export default function LoginPage() {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: "",
+      identifier: "",
       password: "",
     },
   });
 
-  const emailValue = watch("email");
+  const identifierValue = watch("identifier");
   const passwordValue = watch("password");
 
   useEffect(() => {
     setFormError(null);
-  }, [emailValue, passwordValue]);
+  }, [identifierValue, passwordValue]);
 
   function showLoginError(message: string) {
     setFormError(message);
@@ -61,7 +61,7 @@ export default function LoginPage() {
 
       if (res.status === 401) {
         showLoginError(
-          getApiErrorFromResponse(res, "Incorrect email or password. Please check and try again."),
+          getApiErrorFromResponse(res, "Incorrect mobile number or password. Please check and try again."),
         );
         return;
       }
@@ -176,13 +176,13 @@ export default function LoginPage() {
               <p className="text-sm font-medium uppercase tracking-[0.32em] text-indigo-100">Welcome back</p>
               <h2 className="mt-3 text-2xl font-semibold sm:text-3xl">Sign in to Skyline Finance</h2>
               <p className="mt-2 text-sm text-indigo-100/90">
-                Use your work email and assigned password to continue.
+                Use your mobile number and assigned password to continue.
               </p>
             </div>
 
             <form className="space-y-5 px-6 py-6 sm:px-8 sm:py-8" onSubmit={handleSubmit(onSubmit)}>
-              <Field label="Work email" error={errors.email?.message}>
-                <Input type="email" autoComplete="username" placeholder="admin@staylinefinance.com" {...register("email")} />
+              <Field label="Mobile number" error={errors.identifier?.message}>
+                <Input type="tel" autoComplete="username" placeholder="+201001234567" {...register("identifier")} />
               </Field>
 
               <Field label="Password" error={errors.password?.message}>

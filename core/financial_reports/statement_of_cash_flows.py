@@ -9,6 +9,7 @@ from typing import Any
 
 from core.bank_constants import SIDE_DEBIT
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_meta, filter_account_queryset
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.report_balance_engine import bulk_balances_as_of
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -48,8 +49,9 @@ def _cash_flow_section(counter_account: BankAccount | None) -> str:
 
 def run_statement_of_cash_flows(params: BaseReportParams) -> dict[str, Any]:
     """Classify cash inflows/outflows and reconcile opening to closing cash."""
+    cash_qs = BankAccount.objects.filter(is_active=True, account_type="cash_and_equivalents")
     cash_accounts = list(
-        BankAccount.objects.filter(is_active=True, account_type="cash_and_equivalents").only(
+        filter_account_queryset(cash_qs, params).only(
             "id", "code", "name", "currency_id", "starting_balance"
         )
     )
@@ -165,6 +167,7 @@ def run_statement_of_cash_flows(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES[REPORT_ID],
             "report_id": REPORT_ID,
             "from_date": params.from_date.isoformat(),

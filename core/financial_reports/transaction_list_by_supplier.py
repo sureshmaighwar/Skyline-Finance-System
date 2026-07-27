@@ -6,6 +6,13 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import (
+    account_scope_codes,
+    account_scope_meta,
+    scoped_bill_ids,
+    scoped_expense_ids,
+    scoped_register_source_ids,
+)
 from core.financial_reports.ledger_rows import apply_ledger_sort, strip_ledger_sort_keys
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -39,11 +46,14 @@ def _supplier_filter(params: BaseReportParams) -> tuple[int | None, str]:
 def _collect_supplier_rows(params: BaseReportParams) -> list[dict[str, Any]]:
     supplier_id, search = _supplier_filter(params)
     rows: list[dict[str, Any]] = []
+    has_scope = bool(account_scope_codes(params))
 
     bill_qs = Bill.objects.filter(
         bill_date__gte=params.from_date,
         bill_date__lte=params.to_date,
     ).select_related("supplier")
+    if has_scope:
+        bill_qs = bill_qs.filter(id__in=scoped_bill_ids(params))
     if supplier_id:
         bill_qs = bill_qs.filter(supplier_id=supplier_id)
     elif search:
@@ -73,6 +83,8 @@ def _collect_supplier_rows(params: BaseReportParams) -> list[dict[str, Any]]:
         payment_date__gte=params.from_date,
         payment_date__lte=params.to_date,
     ).prefetch_related("lines__bill__supplier")
+    if has_scope:
+        payment_qs = payment_qs.filter(id__in=scoped_register_source_ids(params, source_type="bill_payment"))
     if supplier_id:
         payment_qs = payment_qs.filter(lines__bill__supplier_id=supplier_id).distinct()
     elif search:
@@ -107,6 +119,8 @@ def _collect_supplier_rows(params: BaseReportParams) -> list[dict[str, Any]]:
         payment_date__lte=params.to_date,
         supplier_id__isnull=False,
     ).select_related("supplier", "payment_account")
+    if has_scope:
+        expense_qs = expense_qs.filter(id__in=scoped_expense_ids(params))
     if supplier_id:
         expense_qs = expense_qs.filter(supplier_id=supplier_id)
     elif search:
@@ -158,6 +172,7 @@ def run_transaction_list_by_supplier(params: BaseReportParams) -> dict[str, Any]
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES["transaction_list_by_supplier"],
             "report_id": "transaction_list_by_supplier",
             "from_date": params.from_date.isoformat(),

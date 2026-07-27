@@ -7,6 +7,7 @@ from typing import Any
 
 from django.conf import settings
 
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta, scoped_bill_ids, scoped_invoice_ids
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.models import Bill, Invoice
@@ -72,12 +73,15 @@ def _meta(params: BaseReportParams, title: str, report_id: str) -> dict[str, Any
         "from_date": params.from_date.isoformat(),
         "to_date": params.to_date.isoformat(),
         "render_mode": "table",
+        **account_scope_meta(params),
     }
 
 
 def run_ar_aging_summary(params: BaseReportParams) -> dict[str, Any]:
     rows_by_party: dict[str, dict[str, Any]] = {}
     qs = Invoice.objects.filter(status__in=[Invoice.STATUS_OPEN, Invoice.STATUS_PARTIAL], balance_due__gt=0)
+    if account_scope_codes(params):
+        qs = qs.filter(id__in=scoped_invoice_ids(params))
     for inv in qs.select_related("customer_room"):
         party = inv.customer_unit_label or inv.customer_email or "Unknown customer"
         days = (params.to_date - inv.due_date).days if inv.due_date else 0
@@ -94,6 +98,8 @@ def run_ar_aging_summary(params: BaseReportParams) -> dict[str, Any]:
 
 def run_ar_aging_detail(params: BaseReportParams) -> dict[str, Any]:
     qs = Invoice.objects.filter(status__in=[Invoice.STATUS_OPEN, Invoice.STATUS_PARTIAL], balance_due__gt=0).order_by("due_date", "invoice_date", "id")
+    if account_scope_codes(params):
+        qs = qs.filter(id__in=scoped_invoice_ids(params))
     rows = []
     for inv in qs:
         days = (params.to_date - inv.due_date).days if inv.due_date else 0
@@ -116,6 +122,8 @@ def run_ar_aging_detail(params: BaseReportParams) -> dict[str, Any]:
 def run_ap_aging_summary(params: BaseReportParams) -> dict[str, Any]:
     rows_by_party: dict[str, dict[str, Any]] = {}
     qs = Bill.objects.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL], balance_due__gt=0)
+    if account_scope_codes(params):
+        qs = qs.filter(id__in=scoped_bill_ids(params))
     for bill in qs.select_related("supplier"):
         party = bill.supplier.display_name if bill.supplier_id else "Unknown supplier"
         days = (params.to_date - bill.due_date).days if bill.due_date else 0
@@ -132,6 +140,8 @@ def run_ap_aging_summary(params: BaseReportParams) -> dict[str, Any]:
 
 def run_ap_aging_detail(params: BaseReportParams) -> dict[str, Any]:
     qs = Bill.objects.filter(status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL], balance_due__gt=0).select_related("supplier").order_by("due_date", "bill_date", "id")
+    if account_scope_codes(params):
+        qs = qs.filter(id__in=scoped_bill_ids(params))
     rows = []
     for bill in qs:
         days = (params.to_date - bill.due_date).days if bill.due_date else 0

@@ -23,6 +23,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_meta
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.project_transaction_batch import collect_project_transactions_bulk
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -86,6 +87,7 @@ def run_transaction_list_by_customer_units_files(params: BaseReportParams) -> di
         date_from=date_from,
         date_to=date_to,
         ordering="date",
+        params=params,
     )
 
     rows: list[dict[str, Any]] = []
@@ -187,6 +189,7 @@ def run_transaction_list_by_customer_units_files(params: BaseReportParams) -> di
 
     meta: dict[str, Any] = {
         **letterhead_meta_dict(),
+        **account_scope_meta(params),
         "title": REPORT_TITLES.get(REPORT_ID, "Transaction List by Customer"),
         "report_id": REPORT_ID,
         "from_date": params.from_date.isoformat(),

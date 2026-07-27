@@ -7,6 +7,7 @@ from typing import Any
 
 from django.conf import settings
 
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta, scoped_bill_ids
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.models import Bill
@@ -38,6 +39,8 @@ def run_unpaid_bills(params: BaseReportParams) -> dict[str, Any]:
         .select_related("supplier", "currency")
         .order_by("due_date", "bill_date", "id")
     )
+    if account_scope_codes(params):
+        qs = qs.filter(id__in=scoped_bill_ids(params))
     rows: list[dict[str, Any]] = []
     total_balance_due = Decimal("0")
     for bill in qs:
@@ -59,6 +62,7 @@ def run_unpaid_bills(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             "company_name": getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
+            **account_scope_meta(params),
             "title": "Unpaid Bills",
             "report_id": "unpaid_bills",
             "from_date": params.from_date.isoformat(),

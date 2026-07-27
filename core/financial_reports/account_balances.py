@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_meta, filter_account_queryset
 from core.financial_reports.balance_sheet import _account_type_label, _quantize, _section_for_account_type
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.report_balance_engine import bulk_balances_as_of, bulk_register_deltas
@@ -37,9 +38,12 @@ def run_account_balances(params: BaseReportParams) -> dict[str, Any]:
     sort_by, sort_dir = validate_sort("account_balances", params.sort_by, params.sort_dir)
 
     accounts = list(
-        BankAccount.objects.filter(is_active=True)
-        .select_related("currency")
-        .order_by("account_type", "code")
+        filter_account_queryset(
+            BankAccount.objects.filter(is_active=True)
+            .select_related("currency")
+            .order_by("account_type", "code"),
+            params,
+        )
     )
     account_ids = [account.id for account in accounts]
     deltas = bulk_register_deltas(account_ids, as_of=as_of)
@@ -74,6 +78,7 @@ def run_account_balances(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES["account_balances"],
             "report_id": "account_balances",
             "from_date": None,

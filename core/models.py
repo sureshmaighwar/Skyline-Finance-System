@@ -136,7 +136,7 @@ class User(AbstractBaseUser):
     firstname = models.CharField(max_length=100)
     middlename = models.CharField(max_length=100, blank=True, null=True)
     lastname = models.CharField(max_length=100)
-    email = models.EmailField(unique=True, max_length=255)
+    email = models.EmailField(max_length=255, blank=True, null=True)
     nationality = models.CharField(max_length=100, blank=True, null=True)
     preferred_language = models.CharField(max_length=10, blank=True, null=True)
     mobile = models.CharField(max_length=20, blank=True, null=True)
@@ -149,12 +149,12 @@ class User(AbstractBaseUser):
         related_name="users",
     )
     username = models.CharField(max_length=150, unique=True, blank=True, null=True)
-    is_active = models.BooleanField()
-    is_verified = models.BooleanField()
-    auth_provider = models.CharField(max_length=20)
-    product_announcement_opt_in = models.BooleanField()
+    is_active = models.BooleanField(default=True)
+    is_verified = models.BooleanField(default=True)
+    auth_provider = models.CharField(max_length=20, default="email")
+    product_announcement_opt_in = models.BooleanField(default=False)
 
-    USERNAME_FIELD = "email"
+    USERNAME_FIELD = "username"
     REQUIRED_FIELDS = ["firstname", "lastname"]
 
     class Meta:
@@ -162,7 +162,7 @@ class User(AbstractBaseUser):
         db_table = "users"
 
     def __str__(self) -> str:
-        return self.email
+        return self.email or self.mobile or str(self.pk)
 
     def get_full_name(self) -> str:
         parts = [self.firstname or "", self.middlename or "", self.lastname or ""]

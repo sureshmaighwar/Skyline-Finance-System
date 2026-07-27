@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from core.console_safe import console_safe
 
-from core.import_services.account_resolve import clear_bank_account_cache, prefetch_bank_accounts, resolve_bank_account
+from core.import_services.account_resolve import clear_bank_account_cache, prefetch_bank_accounts, resolve_bank_account, resolve_split_account
 from core.import_services.gl_all_accounts_router import preview_workbook_route_target, route_gl_row
 from core.import_services.gl_fingerprints import (
     build_business_event_fingerprint,
@@ -33,9 +33,22 @@ from core.import_services.gl_fingerprints import (
 from core.import_services.gl_transaction_router import prefetch_gl_import_state, prefetch_suppliers, resolve_supplier
 from core.import_services.gl_workbook_parser import compute_source_file_hash, iter_workbook_rows
 from core.import_services.gl_workbook_reconcile import reconcile_import_run
-from core.models import BankRegisterEntry, BankTransactionType, ImportRun, ImportRunAuditEvent, RawLedgerRow
+from core.import_services.qb_label_maps import qb_transaction_kind
+from core.models import BankAccount, BankRegisterEntry, BankTransactionType, ImportRun, ImportRunAuditEvent, RawLedgerRow
+from core.register_metadata import register_create_kwargs_from_import_row
 
 BATCH_SIZE = 500
+
+_REGISTER_SOURCE_BY_ROUTE_TARGET = {
+    "expense": BankRegisterEntry.SOURCE_EXPENSE,
+    "journal_entry": BankRegisterEntry.SOURCE_JOURNAL,
+    "bill": BankRegisterEntry.SOURCE_BILL,
+    "vendor_credit": BankRegisterEntry.SOURCE_BILL,
+    "bill_payment": BankRegisterEntry.SOURCE_BILL_PAYMENT,
+    "invoice": BankRegisterEntry.SOURCE_INVOICE,
+    "invoice_payment": BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+    "transfer": BankRegisterEntry.SOURCE_TRANSFER,
+}
 
 
 @dataclass(frozen=True)
@@ -162,6 +175,7 @@ class GlAllAccountsPipeline:
         self.policy = GlImportStopGoPolicy.from_settings(stop_go_overrides)
         self.quarantine_count = 0
         self.staged_count = 0
+        self._contra_account_cache: dict[tuple[str, int | None], BankAccount | None] = {}
         self.progress = GlImportProgress(
             import_run,
             callback=progress_callback,
@@ -188,6 +202,126 @@ class GlAllAccountsPipeline:
             if account:
                 return account
         return None
+
+    def _resolve_contra_account(self, payload: dict[str, str], primary_account: BankAccount | None) -> BankAccount | None:
+        """Resolve the opposite/category account from the QB row.
+
+        A GL all-accounts row normally stores the posting account in Distribution
+        Account/Account and the other side in Split. Reports need that split kept
+        on the register row; otherwise scoped P&L filters can only see the cash
+        account and imported rows look like orphan manual activity.
+        """
+        primary_id = primary_account.id if primary_account else None
+        for label in (
+            payload.get("Split") or "",
+            payload.get("Distribution Account") or "",
+            payload.get("Account") or "",
+        ):
+            text = (label or "").strip()
+            if not text:
+                continue
+            cache_key = (text.lower(), primary_id)
+            if cache_key in self._contra_account_cache:
+                cached = self._contra_account_cache[cache_key]
+                if cached is not None:
+                    return cached
+                continue
+            account, _warning = resolve_split_account(text)
+            if not account:
+                account = resolve_bank_account(text)
+            if account and account.id != primary_id:
+                self._contra_account_cache[cache_key] = account
+                return account
+            self._contra_account_cache[cache_key] = None
+        return None
+
+    def _metadata_row(
+        self,
+        row: RawLedgerRow,
+        payload: dict[str, Any],
+        *,
+        register_account: BankAccount | None,
+        entry_date: date | None,
+        side: str,
+        amount: Decimal,
+    ) -> dict[str, Any]:
+        return {
+            "transaction_type": payload.get("Transaction Type") or "",
+            "bank_account_id": register_account.id if register_account else None,
+            "bank_account_code": register_account.code if register_account else "",
+            "section_account": row.source_sheet_name or "",
+            "entry_date": entry_date.isoformat() if entry_date else "",
+            "amount": str(amount),
+            "side": side,
+            "num": payload.get("Num") or "",
+            "number": payload.get("Num") or "",
+            "entry_name": payload.get("Name") or "",
+            "name": payload.get("Name") or "",
+            "memo": payload.get("Memo/Description") or "",
+            "split_account_raw": payload.get("Split") or "",
+            "distribution_account": payload.get("Distribution Account") or "",
+            "customer": payload.get("Customer") or "",
+            "supplier": payload.get("Supplier") or "",
+            "project": payload.get("Customer") or "",
+            "product_service": payload.get("Product/Service") or "",
+            "raw_row_fingerprint": row.raw_row_fingerprint or "",
+        }
+
+    def _initial_source_type_for_row(
+        self,
+        metadata_row: dict[str, Any],
+        register_account: BankAccount | None,
+    ) -> str:
+        target = preview_workbook_route_target(metadata_row, register_account)
+        return _REGISTER_SOURCE_BY_ROUTE_TARGET.get(target, BankRegisterEntry.SOURCE_MANUAL)
+
+    def _sync_register_route_metadata(
+        self,
+        register: BankRegisterEntry,
+        route_row: dict[str, Any],
+        result,
+    ) -> None:
+        """Link the staged register row to the document created by Stage 3."""
+        source_type = _REGISTER_SOURCE_BY_ROUTE_TARGET.get(str(result.document_type or ""))
+        if not source_type:
+            return
+
+        update_fields: list[str] = []
+        if register.source_type != source_type:
+            register.source_type = source_type
+            update_fields.append("source_type")
+        if result.document_id and register.source_id != int(result.document_id):
+            register.source_id = int(result.document_id)
+            update_fields.append("source_id")
+
+        chart_account = self._resolve_contra_account(
+            {
+                "Split": str(route_row.get("split_account_raw") or ""),
+                "Distribution Account": str(route_row.get("distribution_account") or ""),
+                "Account": "",
+            },
+            register.bank_account,
+        )
+        if chart_account and register.chart_account_id != chart_account.id:
+            register.chart_account = chart_account
+            update_fields.append("chart_account")
+
+        meta_kwargs = register_create_kwargs_from_import_row(route_row)
+        if meta_kwargs.get("ref_number") and register.ref_number != meta_kwargs["ref_number"]:
+            register.ref_number = meta_kwargs["ref_number"]
+            update_fields.append("ref_number")
+        if meta_kwargs.get("unit_label") and register.unit_label != meta_kwargs["unit_label"]:
+            register.unit_label = meta_kwargs["unit_label"]
+            update_fields.append("unit_label")
+        if meta_kwargs.get("qb_extra"):
+            current_extra = dict(register.qb_extra or {})
+            next_extra = {**current_extra, **meta_kwargs["qb_extra"]}
+            if next_extra != current_extra:
+                register.qb_extra = next_extra
+                update_fields.append("qb_extra")
+
+        if update_fields:
+            register.save(update_fields=sorted(set(update_fields)))
 
     def _quarantine_row(self, row: RawLedgerRow, reason: str, detail: str = "") -> None:
         row.parse_status = RawLedgerRow.STATUS_QUARANTINED
@@ -415,10 +549,24 @@ class GlAllAccountsPipeline:
             tx_name = (payload.get("Transaction Type") or "Other").strip()[:100] or "Other"
             tx_type = tx_type_cache.get(tx_name)
             if tx_type is None:
-                tx_type, _ = BankTransactionType.objects.get_or_create(name=tx_name, defaults={"kind": "other"})
+                tx_type, _ = BankTransactionType.objects.get_or_create(
+                    name=tx_name,
+                    defaults={"kind": qb_transaction_kind(tx_name)},
+                )
                 tx_type_cache[tx_name] = tx_type
 
             side, amount = _signed_amount(payload.get("Amount") or "0")
+            chart_account = self._resolve_contra_account(payload, account)
+            metadata_row = self._metadata_row(
+                row,
+                payload,
+                register_account=account,
+                entry_date=entry_date,
+                side=side,
+                amount=amount,
+            )
+            source_type = self._initial_source_type_for_row(metadata_row, account)
+            meta_kwargs = register_create_kwargs_from_import_row(metadata_row)
             affects_balance = not (
                 self.mode == ImportRun.MODE_INCREMENTAL
                 and lock_date
@@ -433,14 +581,15 @@ class GlAllAccountsPipeline:
                     transaction_type=tx_type,
                     entry_name=(payload.get("Name") or "")[:500],
                     memo=(payload.get("Memo/Description") or "")[:5000],
+                    chart_account=chart_account,
                     side=side,
                     amount=amount,
-                    source_type=BankRegisterEntry.SOURCE_MANUAL,
+                    source_type=source_type,
                     source_sheet_name=row.source_sheet_name,
                     source_row_number=row.source_row_number,
-                raw_row_fingerprint=row.raw_row_fingerprint,
                     affects_balance=affects_balance,
                     created_by=self.user,
+                    **meta_kwargs,
                 )
             )
             batch_row_ids.append(row.id)
@@ -488,6 +637,9 @@ class GlAllAccountsPipeline:
                     deferred_payment_match=deferred_payment_match,
                     supplier_fx_index=supplier_fx_index,
                 )
+                register = register_by_fp.get(row.raw_row_fingerprint)
+                if register and result.status in {"created", "updated"}:
+                    self._sync_register_route_metadata(register, route_row, result)
                 defer_kind = self._apply_route_result(row, result, batch_rows)
             if len(batch_rows) >= BATCH_SIZE:
                 flush_routes()

@@ -39,6 +39,8 @@ const roleNav: Record<AppRole, NavItem[]> = {
   receptionist: [
     { label: "Reception Desk", href: "/dashboard/receptionist", icon: ReceiptText },
     { label: "Payment Transactions", href: "/dashboard/receptionist/payments", icon: CreditCard },
+    { label: "Projects", href: "/dashboard/accounting-team/projects", icon: BriefcaseBusiness },
+    { label: "Clients", href: "/dashboard/accounting-team/dropdown-setup?tab=customers-projects", icon: Users },
   ],
   accounting_team: [
     { label: "Chart of Account", href: "/dashboard/accounting-team/chart-of-accounts", icon: BookOpen },
@@ -56,8 +58,16 @@ const roleNav: Record<AppRole, NavItem[]> = {
     { label: "Reports", href: "/dashboard/accounting-team/reports", icon: BarChart3 },
     { label: "Dropdown Setup", href: "/dashboard/accounting-team/dropdown-setup", icon: FolderTree },
   ],
-  accounting_head: [{ label: "Finance Control", href: "/dashboard/accounting-head", icon: BriefcaseBusiness }],
-  ceo: [{ label: "Executive Review", href: "/dashboard/ceo", icon: Crown }],
+  accounting_head: [
+    { label: "Finance Control", href: "/dashboard/accounting-head", icon: BriefcaseBusiness },
+    { label: "Projects", href: "/dashboard/accounting-team/projects", icon: BriefcaseBusiness },
+    { label: "Clients", href: "/dashboard/accounting-team/dropdown-setup?tab=customers-projects", icon: Users },
+  ],
+  ceo: [
+    { label: "Executive Review", href: "/dashboard/ceo", icon: Crown },
+    { label: "Projects", href: "/dashboard/accounting-team/projects", icon: BriefcaseBusiness },
+    { label: "Clients", href: "/dashboard/accounting-team/dropdown-setup?tab=customers-projects", icon: Users },
+  ],
   admin: [
     { label: "Overview", href: "/dashboard/admin", icon: LayoutDashboard },
     { label: "User Management", href: "/dashboard/admin/users", icon: Users },
@@ -137,10 +147,11 @@ export function DashboardLayout({
       <nav className="flex-1 space-y-2 px-3 py-4">
         {navItems.map((item) => {
           const Icon = item.icon;
+          const itemPath = item.href.split("?")[0];
           const active =
-            item.href === "/dashboard/accounting-team"
-              ? location.pathname === item.href
-              : location.pathname === item.href || location.pathname.startsWith(`${item.href}/`);
+            itemPath === "/dashboard/accounting-team"
+              ? location.pathname === itemPath
+              : location.pathname === itemPath || location.pathname.startsWith(`${itemPath}/`);
           return (
             <Link
               key={item.href}

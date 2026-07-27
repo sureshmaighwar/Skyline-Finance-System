@@ -13,6 +13,7 @@ from core.financial_reports.ledger_rows import (
     strip_ledger_sort_keys,
 )
 from core.financial_reports.number_format import apply_number_format_to_rows, apply_number_format_to_totals
+from core.financial_reports.account_scope import account_scope_meta
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns, validate_sort
 from core.models import BankAccount
 
@@ -54,6 +55,7 @@ def run_general_ledger(params: BaseReportParams) -> dict[str, Any]:
 
     meta: dict[str, Any] = {
         "company_name": company_name,
+        **account_scope_meta(params),
         "title": REPORT_TITLES["general_ledger"],
         "report_id": "general_ledger",
         "from_date": params.from_date.isoformat(),

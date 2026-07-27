@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import api from "../../../api";
 import { apiData } from "../../../envelope";
 import type { BillItemLine } from "../../../lib/accountingDocs";
+import { parseAmount } from "../../../lib/expenses";
 import { QbEditableLineTable } from "./QbEditableLineTable";
 import { formatNameSelection, parseNameSelection } from "./QbNameSelect";
 import { QbBillCustomerProjectSelect } from "./QbBillCustomerProjectSelect";
@@ -18,6 +19,16 @@ type BillItemLineGridProps = {
   onCopyLine: (index: number) => void;
   onRemoveLine: (index: number) => void;
 };
+
+function calculatedLineAmount(qty: string, rate: string): string {
+  return (parseAmount(qty || "1") * parseAmount(rate)).toFixed(2);
+}
+
+function rateFromAmount(qty: string, amount: string): string | undefined {
+  const qtyValue = parseAmount(qty || "1");
+  if (qtyValue <= 0) return undefined;
+  return (parseAmount(amount) / qtyValue).toFixed(2);
+}
 
 function BillItemLineFields({
   line,
@@ -67,8 +78,7 @@ function BillItemLineFields({
       value={line.qty}
       onChange={(e) => {
         const qty = e.target.value;
-        const rate = Number.parseFloat(line.rate) || 0;
-        onUpdateLine(index, { qty, amount: ((Number.parseFloat(qty) || 0) * rate).toFixed(2) });
+        onUpdateLine(index, { qty, amount: calculatedLineAmount(qty, line.rate) });
       }}
       className={`${inputClass} text-right`}
     />
@@ -80,14 +90,20 @@ function BillItemLineFields({
       currencyCode={currencyCode}
       onChange={(v) => {
         const rate = v;
-        const qty = Number.parseFloat(line.qty) || 0;
-        onUpdateLine(index, { rate, amount: (qty * (Number.parseFloat(rate) || 0)).toFixed(2) });
+        onUpdateLine(index, { rate, amount: calculatedLineAmount(line.qty, rate) });
       }}
     />
   );
 
   const amountField = (
-    <QbAmountInput value={line.amount} currencyCode={currencyCode} onChange={(v) => onUpdateLine(index, { amount: v })} />
+    <QbAmountInput
+      value={line.amount}
+      currencyCode={currencyCode}
+      onChange={(amount) => {
+        const rate = rateFromAmount(line.qty, amount);
+        onUpdateLine(index, rate === undefined ? { amount } : { amount, rate });
+      }}
+    />
   );
 
   const taxField = (

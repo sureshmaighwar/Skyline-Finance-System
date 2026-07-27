@@ -8,6 +8,7 @@ from django.contrib.auth.password_validation import validate_password
 
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.models import Currency, PaymentClearance, User
 from core.sanitization import strip_html_tags
@@ -33,6 +34,15 @@ class RateToEgpField(serializers.DecimalField):
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    username_field = "identifier"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["identifier"] = serializers.CharField(required=False, allow_blank=True)
+        self.fields["mobile"] = serializers.CharField(required=False, allow_blank=True)
+        self.fields["email"] = serializers.CharField(required=False, allow_blank=True)
+        self.fields["username"] = serializers.CharField(required=False, allow_blank=True)
+
     @classmethod
     def get_token(cls, user: User):
         token = super().get_token(user)
@@ -41,6 +51,29 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         ut = getattr(user, "user_type", None)
         token["user_type"] = ut.type if ut is not None else None
         return token
+
+    def validate(self, attrs: dict) -> dict:
+        from django.contrib.auth import authenticate
+
+        identifier = (
+            attrs.get("identifier")
+            or attrs.get("mobile")
+            or attrs.get("email")
+            or attrs.get("username")
+            or ""
+        )
+        password = attrs.get("password") or ""
+        if not identifier or not password:
+            raise serializers.ValidationError("Enter your mobile number and password.")
+        self.user = authenticate(
+            request=self.context.get("request"),
+            username=str(identifier).strip(),
+            password=password,
+        )
+        if self.user is None:
+            raise serializers.ValidationError("No active account found with the given credentials.")
+        refresh = RefreshToken.for_user(self.user)
+        return {"refresh": str(refresh), "access": str(refresh.access_token)}
 
 
 class CurrencySerializer(serializers.ModelSerializer):
@@ -245,7 +278,7 @@ class DropdownUserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "firstname", "lastname", "email", "full_name")
+        fields = ("id", "firstname", "lastname", "email", "mobile", "full_name")
 
     def get_full_name(self, obj: User) -> str:
         return obj.get_full_name()
@@ -373,8 +406,8 @@ class PaymentTotalsQuerySerializer(serializers.Serializer):
 class AdminUserCreateSerializer(serializers.Serializer):
     firstname = serializers.CharField(max_length=100)
     lastname = serializers.CharField(max_length=100)
-    email = serializers.EmailField()
-    mobile = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    mobile = serializers.CharField(max_length=20)
     password = serializers.CharField(write_only=True, min_length=10)
     user_type_id = serializers.IntegerField()
     role = serializers.ChoiceField(
@@ -390,7 +423,7 @@ class AdminUserCreateSerializer(serializers.Serializer):
 class AdminUserUpdateSerializer(serializers.Serializer):
     firstname = serializers.CharField(max_length=100, required=False)
     lastname = serializers.CharField(max_length=100, required=False)
-    email = serializers.EmailField(required=False)
+    email = serializers.EmailField(required=False, allow_blank=True)
     mobile = serializers.CharField(max_length=20, required=False, allow_blank=True)
     user_type_id = serializers.IntegerField(required=False)
     role = serializers.ChoiceField(

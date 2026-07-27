@@ -34,6 +34,10 @@ class RegisterMetadataTests(SimpleTestCase):
         label = parse_unit_label_from_import_row({"unit": "Unit13"})
         self.assertEqual(label, "Unit13")
 
+    def test_parse_unit_from_customer_column(self) -> None:
+        label = parse_unit_label_from_import_row({"customer": "Cash customer EGP: Unit8"})
+        self.assertEqual(label, "Unit8")
+
     def test_build_qb_extra_from_gl_row(self) -> None:
         extra = build_qb_extra_from_import_row(
             {

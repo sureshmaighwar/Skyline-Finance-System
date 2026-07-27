@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_meta
 from core.financial_reports.balance_sheet import _account_type_label, _quantize
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.profit_loss import (
@@ -15,6 +16,8 @@ from core.financial_reports.profit_loss import (
     PL_INCOME_SECTION,
     SECTION_LABELS,
     _pl_bucket,
+    _scoped_register_deltas,
+    _selected_account_scope,
     _signed_period_amount,
 )
 from core.financial_reports.report_balance_engine import bulk_register_deltas
@@ -31,11 +34,16 @@ def run_profit_loss_detail(params: BaseReportParams) -> dict[str, Any]:
         .order_by("account_type", "code")
     )
     account_ids = [account.id for account in accounts]
-    deltas = bulk_register_deltas(
-        account_ids,
-        from_date=params.from_date,
-        to_date=params.to_date,
-    )
+    selected_scope = _selected_account_scope(params)
+    if selected_scope:
+        _, scope = selected_scope
+        deltas = _scoped_register_deltas(params, accounts, scope)
+    else:
+        deltas = bulk_register_deltas(
+            account_ids,
+            from_date=params.from_date,
+            to_date=params.to_date,
+        )
 
     rows: list[dict[str, Any]] = []
     bucket_totals: dict[str, Decimal] = {key: Decimal("0") for key in PL_DISPLAY_SECTIONS}
@@ -44,6 +52,8 @@ def run_profit_loss_detail(params: BaseReportParams) -> dict[str, Any]:
         section_lines: list[tuple[BankAccount, Decimal]] = []
         for account in accounts:
             acct_bucket = _pl_bucket(account.account_type)
+            if selected_scope and str(account.code or "") in set(selected_scope[1].get("direct_income_codes") or ()):
+                acct_bucket = PL_INCOME_SECTION
             if acct_bucket != bucket:
                 continue
             amount = _signed_period_amount(bucket, deltas.get(account.id, Decimal("0")))
@@ -124,6 +134,7 @@ def run_profit_loss_detail(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES["profit_loss_detail"],
             "report_id": "profit_loss_detail",
             "from_date": params.from_date.isoformat(),

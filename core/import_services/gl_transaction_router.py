@@ -901,6 +901,15 @@ def preview_route(
         }
 
     key = build_gl_row_fingerprint_from_row(row)
+    explicit_target = str(row.get("_target") or "").strip().lower()
+    if explicit_target in LINKED_DOCUMENT_TARGETS:
+        route_meta = _route_target_for_type(tx_type)
+        route_meta["target_document"] = explicit_target
+        return {
+            **route_meta,
+            "idempotency_key": key,
+            "match_action": route_meta.get("match_action") or "create",
+        }
     match = None
     if skip_duplicates and not update_existing and known_keys and key in known_keys:
         return {
@@ -1179,15 +1188,21 @@ def route_gl_row(
                     document_type="expense",
                     message="GL expense already imported for vendor+date+amount",
                 )
-            from core.project_services import resolve_project_from_gl
+            project = None
+            project_col = str(row.get("project") or "")
+            unit_col = str(row.get("unit") or "")
+            customer_col = str(row.get("customer") or "")
+            project_hint_text = " ".join([project_col, unit_col, customer_col, name, memo])
+            if project_col or unit_col or re.search(r"\b(unit|file|fill|فايل)\b", project_hint_text, re.I):
+                from core.project_services import resolve_project_from_gl
 
-            project = resolve_project_from_gl(
-                name=name,
-                customer_col=str(row.get("customer") or ""),
-                memo=memo,
-                project_col=str(row.get("project") or ""),
-                unit_col=str(row.get("unit") or ""),
-            )
+                project = resolve_project_from_gl(
+                    name=name,
+                    customer_col=customer_col,
+                    memo=memo,
+                    project_col=project_col,
+                    unit_col=unit_col,
+                )
             expense_line: dict[str, Any] = {
                 "chart_account_id": split_account.id,
                 "description": name or memo or "GL Expense",
@@ -1267,7 +1282,8 @@ def route_gl_row(
             return RouteResult(status="created", document_type="journal_entry", document_id=detail.get("id"))
 
         if target == "bill":
-            if not is_ap_bill_source_row(tx_type, str(row.get("distribution_account") or "")):
+            explicit_bill_target = str(row.get("_target") or "").lower() == "bill"
+            if not explicit_bill_target and not is_ap_bill_source_row(tx_type, str(row.get("distribution_account") or "")):
                 return RouteResult(
                     status="skipped",
                     document_type="bill",

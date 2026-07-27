@@ -53,6 +53,14 @@ class RegisterManualRouterIntegrationTests(TestCase):
             currency=self.currency,
             starting_balance=Decimal("0"),
         )
+        self.ap_account = BankAccount.objects.create(
+            code="RM21100",
+            name="RM Accounts Payable",
+            account_type="accounts_payable",
+            detail_type="accounts_payable",
+            currency=self.currency,
+            starting_balance=Decimal("0"),
+        )
         self.cash_account = BankAccount.objects.create(
             code="RM11101",
             name="RM Cash",
@@ -576,6 +584,14 @@ class RegisterManualRouterIntegrationTests(TestCase):
             currency=sar,
             starting_balance=Decimal("0"),
         )
+        BankAccount.objects.create(
+            code="RM24300",
+            name="RM SAR Accounts Payable",
+            account_type="accounts_payable",
+            detail_type="accounts_payable",
+            currency=sar,
+            starting_balance=Decimal("0"),
+        )
         create_register_entry(
             sar_cash,
             {
@@ -598,7 +614,7 @@ class RegisterManualRouterIntegrationTests(TestCase):
 
 
 class CreateRegisterEntryRouterDelegationTests(SimpleTestCase):
-    @patch("core.bank_services.route_register_manual_entry")
+    @patch("core.register_manual_services.route_register_manual_entry")
     def test_delegates_to_router(self, mock_route) -> None:
         mock_route.return_value = {"id": 1}
         account = BankAccount(id=5)

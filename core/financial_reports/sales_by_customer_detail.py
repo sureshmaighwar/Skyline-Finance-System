@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta, scoped_invoice_ids
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.models import InvoiceLine
@@ -38,6 +39,8 @@ def run_sales_by_customer_detail(params: BaseReportParams) -> dict[str, Any]:
         .order_by("invoice__customer_unit_label", "invoice__invoice_date", "id")
     )
     search = (params.filters.get("search") or "").strip()
+    if account_scope_codes(params):
+        qs = qs.filter(invoice_id__in=scoped_invoice_ids(params))
     if search:
         qs = qs.filter(invoice__customer_unit_label__icontains=search)
 
@@ -67,6 +70,7 @@ def run_sales_by_customer_detail(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": "Sales by Customer Detail",
             "report_id": "sales_by_customer_detail",
             "from_date": params.from_date.isoformat(),

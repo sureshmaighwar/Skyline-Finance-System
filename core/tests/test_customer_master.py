@@ -102,6 +102,8 @@ class CustomerMasterServiceTests(TestCase):
 
 
 class CustomerMasterPermissionTests(SimpleTestCase):
+    databases = {"default"}
+
     def setUp(self) -> None:
         self.factory = APIRequestFactory()
 

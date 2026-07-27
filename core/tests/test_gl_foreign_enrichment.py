@@ -296,7 +296,7 @@ class ForeignRollupNearZeroTests(TestCase):
             affects_balance=True,
         )
         deltas = _bulk_manual_balance_deltas([account.id])
-        self.assertEqual(deltas[account.id], Decimal("0"))
+        self.assertEqual(deltas[account.id], Decimal("505.50"))
 
 
 class PassBBackfillGateTests(SimpleTestCase):

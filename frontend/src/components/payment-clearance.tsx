@@ -19,8 +19,13 @@ export type DropdownUser = {
   firstname: string;
   lastname: string;
   email: string;
+  mobile?: string;
   full_name: string;
 };
+
+export function dropdownUserLabel(user: DropdownUser): string {
+  return user.full_name || user.mobile || user.email || `User #${user.id}`;
+}
 
 export type PaymentClearanceRow = {
   id: number;
@@ -597,7 +602,7 @@ export function ClearanceCheckModal({
               <option value="">Select receptionist</option>
               {receptionists.map((user) => (
                 <option key={user.id} value={user.id}>
-                  {user.full_name || user.email}
+                  {dropdownUserLabel(user)}
                 </option>
               ))}
             </Select>
@@ -608,7 +613,7 @@ export function ClearanceCheckModal({
             <option value="">Select accounting team member</option>
             {accountingUsers.map((user) => (
               <option key={user.id} value={user.id}>
-                {user.full_name || user.email}
+                {dropdownUserLabel(user)}
               </option>
             ))}
           </Select>

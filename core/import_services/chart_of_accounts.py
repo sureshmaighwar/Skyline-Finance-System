@@ -221,7 +221,7 @@ def preview_rows(
         starting_balance = Decimal("0").quantize(_TWO) if options.get("import_balances", True) is not False else None
 
         csv_vs_current = ""
-        if reference_balance is not None and action in {"create", "update"}:
+        if reference_balance is not None and action == "update":
             existing = BankAccount.objects.filter(code=code).first()
             if existing:
                 from core.bank_services import compute_register_balance_delta

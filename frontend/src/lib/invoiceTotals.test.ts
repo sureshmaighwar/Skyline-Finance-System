@@ -16,6 +16,18 @@ describe("computeInvoiceLiveTotals", () => {
     expect(totals.discountAmount).toBe(1799.8);
     expect(totals.total).toBe(7199.2);
   });
+
+  it("uses qty times rate when invoice line amount is stale zero", () => {
+    const totals = computeInvoiceLiveTotals(
+      [{ qty: "2", rate: "1,250.25", amount: "0.00", tax_rate_id: null }],
+      "exclusive",
+      {},
+      "amount",
+      "0",
+    );
+    expect(totals.subtotal).toBe(2500.5);
+    expect(totals.total).toBe(2500.5);
+  });
 });
 
 describe("computeReceivePaymentTotals", () => {

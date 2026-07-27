@@ -806,7 +806,7 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             return Decimal(str(account.starting_balance or "0"))
         return Decimal(str(rows[0].get("balance") or "0"))
 
-    def test_egp_equivalent_amount_inflates_balance(self) -> None:
+    def test_egp_equivalent_amount_uses_native_foreign_balance(self) -> None:
         from core.bank_services import compute_account_balance
         from core.models import BankRegisterEntry, BankTransactionType, ImportRun
 
@@ -826,7 +826,7 @@ class ForeignAccountCumulativeBalanceTests(TestCase):
             affects_balance=True,
             source_type=BankRegisterEntry.SOURCE_MANUAL,
         )
-        self.assertEqual(compute_account_balance(self.usd_account), Decimal("-32240.00"))
+        self.assertEqual(compute_account_balance(self.usd_account), Decimal("-620.00"))
 
     def test_native_amount_cumulative_balance(self) -> None:
         from core.bank_services import compute_account_balance

@@ -6,6 +6,12 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import (
+    account_scope_codes,
+    account_scope_meta,
+    scoped_expense_ids,
+    scoped_register_source_ids,
+)
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.project_transaction_batch import collect_project_transactions_bulk
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -41,11 +47,13 @@ def _collect_orphan_customer_rows_bulk(
     from_date,
     to_date,
     search: str,
+    params: BaseReportParams,
 ) -> dict[int, list[dict[str, Any]]]:
     """Journal/expense lines tied to customer but not to a project."""
     rows_by_customer: dict[int, list[dict[str, Any]]] = {customer_id: [] for customer_id in customer_ids}
     if not customer_ids:
         return rows_by_customer
+    has_scope = bool(account_scope_codes(params))
 
     journal_qs = JournalEntryLine.objects.filter(
         customer_id__in=customer_ids,
@@ -54,6 +62,12 @@ def _collect_orphan_customer_rows_bulk(
         journal_entry__journal_date__lte=to_date,
         journal_entry__voided_at__isnull=True,
     ).select_related("journal_entry", "bank_account")
+    if has_scope:
+        scoped_journal_ids = scoped_register_source_ids(params, source_type="journal")
+        journal_qs = journal_qs.filter(bank_account__code__in=account_scope_codes(params)) | journal_qs.filter(
+            journal_entry_id__in=scoped_journal_ids
+        )
+        journal_qs = journal_qs.distinct().select_related("journal_entry", "bank_account")
     if search:
         journal_qs = journal_qs.filter(journal_entry__memo__icontains=search)
 
@@ -83,6 +97,8 @@ def _collect_orphan_customer_rows_bulk(
         expense__payment_date__gte=from_date,
         expense__payment_date__lte=to_date,
     ).select_related("expense", "chart_account")
+    if has_scope:
+        expense_line_qs = expense_line_qs.filter(expense_id__in=scoped_expense_ids(params))
     if search:
         expense_line_qs = expense_line_qs.filter(description__icontains=search)
 
@@ -134,12 +150,14 @@ def run_transaction_list_by_customer(params: BaseReportParams) -> dict[str, Any]
         date_from=date_from,
         date_to=date_to,
         ordering="date",
+        params=params,
     )
     orphan_rows_by_customer = _collect_orphan_customer_rows_bulk(
         customer_ids,
         from_date=params.from_date,
         to_date=params.to_date,
         search=search,
+        params=params,
     )
 
     rows: list[dict[str, Any]] = []
@@ -298,6 +316,7 @@ def run_transaction_list_by_customer(params: BaseReportParams) -> dict[str, Any]
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES[REPORT_ID],
             "report_id": REPORT_ID,
             "from_date": params.from_date.isoformat(),

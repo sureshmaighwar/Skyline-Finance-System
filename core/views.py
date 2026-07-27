@@ -79,6 +79,7 @@ from core.throttles import AuthRefreshThrottle, ExportThrottle, FinancialWritesT
 from core.ip_block_service import record_ip_login_failure
 from core.auth_cookies import attach_jwt_cookies, clear_jwt_cookies
 from core.login_security import clear_login_failures, is_account_locked, record_login_failure
+from core.user_identity import normalize_user_email, normalize_user_mobile
 from core.utils import fail, ok
 
 
@@ -181,13 +182,19 @@ class LoginView(APIView):
     throttle_classes = [AnonRateThrottle]
 
     def post(self, request: Request) -> Response:
-        email_raw = (request.data.get("email") or request.data.get("username") or "").strip()
-        locked, lock_msg = is_account_locked(email_raw)
+        identifier_raw = (
+            request.data.get("mobile")
+            or request.data.get("identifier")
+            or request.data.get("email")
+            or request.data.get("username")
+            or ""
+        ).strip()
+        locked, lock_msg = is_account_locked(identifier_raw)
         if locked:
             write_audit(
                 action=SecurityAuditLog.ACTION_AUTH_LOCKOUT,
                 request=request,
-                actor_label=email_raw[:254],
+                actor_label=identifier_raw[:254],
                 success=False,
                 detail="login blocked by lockout policy",
             )
@@ -195,18 +202,18 @@ class LoginView(APIView):
 
         ser = CustomTokenObtainPairSerializer(data=request.data)
         if not ser.is_valid():
-            record_login_failure(email_raw)
+            record_login_failure(identifier_raw)
             record_ip_login_failure(request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() or request.META.get("REMOTE_ADDR"), request=request)
             write_audit(
                 action=SecurityAuditLog.ACTION_AUTH_LOGIN_FAIL,
                 request=request,
-                actor_label=email_raw[:254],
+                actor_label=identifier_raw[:254],
                 success=False,
                 detail=str(ser.errors),
             )
-            return fail("unauthorized", "Incorrect email or password. Please check and try again.", status=401, details=ser.errors)
+            return fail("unauthorized", "Incorrect mobile number or password. Please check and try again.", status=401, details=ser.errors)
 
-        clear_login_failures(email_raw)
+        clear_login_failures(identifier_raw)
         user = ser.user
         ut = getattr(user, "user_type", None)
         access = ser.validated_data["access"]
@@ -216,7 +223,8 @@ class LoginView(APIView):
             "id": user.id,
             "firstname": user.firstname,
             "lastname": user.lastname,
-            "email": user.email,
+            "email": user.email or "",
+            "mobile": user.mobile or "",
             "role": user.effective_role,
             "user_type": ut.type if ut is not None else None,
         }
@@ -1549,7 +1557,13 @@ class AdminUserViewSet(ViewSet):
         is_active_q = request.query_params.get("is_active")
         qs = User.objects.select_related("user_type", "profile").all().order_by("-id")
         if search:
-            qs = qs.filter(Q(email__icontains=search) | Q(firstname__icontains=search) | Q(lastname__icontains=search))
+            qs = qs.filter(
+                Q(email__icontains=search)
+                | Q(mobile__icontains=search)
+                | Q(username__icontains=search)
+                | Q(firstname__icontains=search)
+                | Q(lastname__icontains=search)
+            )
         if user_type and user_type.isdigit():
             qs = qs.filter(user_type_id=int(user_type))
         if is_active_q is not None:
@@ -1564,8 +1578,8 @@ class AdminUserViewSet(ViewSet):
                     "id": u.id,
                     "firstname": u.firstname,
                     "lastname": u.lastname,
-                    "email": u.email,
-                    "mobile": u.mobile,
+                    "email": u.email or "",
+                    "mobile": u.mobile or "",
                     "is_active": u.is_active,
                     "user_type_id": u.user_type_id,
                     "role": prof.role if prof else None,
@@ -1578,7 +1592,15 @@ class AdminUserViewSet(ViewSet):
         if not ser.is_valid():
             return fail("validation_error", "Invalid payload", status=400, details=ser.errors)
         d = ser.validated_data
-        if User.objects.filter(email__iexact=d["email"]).exists():
+        mobile = normalize_user_mobile(d.get("mobile"))
+        email = normalize_user_email(d.get("email"))
+        if not mobile:
+            return fail("validation_error", "Mobile number is required.", status=400)
+        if User.objects.filter(mobile=mobile).exists():
+            return fail("conflict", "Mobile number already exists.", status=409)
+        if User.objects.filter(username=mobile).exists():
+            return fail("conflict", "Mobile number is already used as a username.", status=409)
+        if email and User.objects.filter(email__iexact=email).exists():
             return fail("conflict", "Email already exists.", status=409)
         try:
             ut = UserType.objects.get(pk=int(d["user_type_id"]))
@@ -1587,15 +1609,16 @@ class AdminUserViewSet(ViewSet):
         now = timezone.now()
         with db_transaction.atomic():
             u = User(
-                email=d["email"].strip().lower(),
+                email=email,
                 firstname=(d["firstname"] or "")[:100],
                 lastname=(d["lastname"] or "")[:100],
-                mobile=(d.get("mobile") or "").strip()[:20] or None,
+                mobile=mobile,
                 is_active=bool(d.get("is_active", True)),
                 is_verified=True,
-                auth_provider="email",
+                auth_provider="mobile",
                 product_announcement_opt_in=False,
                 user_type=ut,
+                username=mobile,
             )
             u.set_password(d["password"])
             u.last_login = now
@@ -1603,7 +1626,7 @@ class AdminUserViewSet(ViewSet):
             UsersProfile.objects.create(
                 user=u,
                 role=d["role"],
-                phone=(u.mobile or "+0000000000")[:20],
+                phone=mobile,
                 avatar="",
                 currency_preference="EGP",
                 language="en",
@@ -1623,31 +1646,47 @@ class AdminUserViewSet(ViewSet):
         except (ValueError, User.DoesNotExist):
             return fail("not_found", "User not found.", status=404)
         d = ser.validated_data
-        if "email" in d and d["email"]:
-            if User.objects.filter(email__iexact=d["email"]).exclude(pk=u.pk).exists():
+        next_email = normalize_user_email(d.get("email")) if "email" in d else None
+        next_mobile = normalize_user_mobile(d.get("mobile")) if "mobile" in d else None
+        if "email" in d:
+            if next_email and User.objects.filter(email__iexact=next_email).exclude(pk=u.pk).exists():
                 return fail("conflict", "Email already exists.", status=409)
+        if "mobile" in d:
+            if not next_mobile:
+                return fail("validation_error", "Mobile number is required.", status=400)
+            if User.objects.filter(mobile=next_mobile).exclude(pk=u.pk).exists():
+                return fail("conflict", "Mobile number already exists.", status=409)
+            if User.objects.filter(username=next_mobile).exclude(pk=u.pk).exists():
+                return fail("conflict", "Mobile number is already used as a username.", status=409)
         if "user_type_id" in d and d["user_type_id"] is not None:
             try:
                 u.user_type = UserType.objects.get(pk=int(d["user_type_id"]))
             except (ValueError, UserType.DoesNotExist):
                 return fail("validation_error", "Invalid user_type_id.", status=400)
-        for field in ("firstname", "lastname", "email", "is_active"):
+        for field in ("firstname", "lastname", "is_active"):
             if field in d and d[field] is not None:
                 val = d[field]
                 if field in ("firstname", "lastname"):
                     val = (str(val) or "")[:100]
                 setattr(u, field, val)
-        if "mobile" in d and d["mobile"] is not None:
-            m = str(d["mobile"]).strip()[:20]
-            u.mobile = m or None
+        if "email" in d:
+            u.email = next_email
+        if "mobile" in d:
+            u.mobile = next_mobile
+            u.username = next_mobile
         u.save()
+        if "mobile" in d and next_mobile and hasattr(u, "profile"):
+            prof = u.profile
+            prof.phone = next_mobile
+            prof.updated_at = timezone.now()
+            prof.save(update_fields=["phone", "updated_at"])
         if "role" in d and d["role"] is not None:
             now = timezone.now()
             prof, created = UsersProfile.objects.get_or_create(
                 user=u,
                 defaults={
                     "role": d["role"],
-                    "phone": (u.mobile or "+0000000000")[:20],
+                    "phone": u.mobile or "",
                     "avatar": "",
                     "currency_preference": "EGP",
                     "language": "en",

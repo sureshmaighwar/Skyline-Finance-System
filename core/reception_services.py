@@ -28,6 +28,7 @@ from core.models import (
     UsersProfile,
     UserType,
 )
+from core.user_identity import normalize_user_email, normalize_user_mobile
 
 TWO_PLACES = Decimal("0.01")
 FOUR_PLACES = Decimal("0.0001")
@@ -644,14 +645,8 @@ def create_walk_in_reservation(
     if user_type is None:
         raise ValueError("No user type configured in the database.")
 
-    mobile = _normalize_guest_mobile(phone_country_code, phone_number)
-    email = (guest_email or "").strip()[:255] or None
-    if not email:
-        token = secrets.token_hex(4)
-        email = f"walkin.{token}@skyline.local"
-        while User.objects.filter(email__iexact=email).exists():
-            token = secrets.token_hex(4)
-            email = f"walkin.{token}@skyline.local"
+    mobile = normalize_user_mobile(_normalize_guest_mobile(phone_country_code, phone_number))
+    email = normalize_user_email(guest_email)
 
     now = timezone.now()
     walk_in_platform_id = resolve_walk_in_platform_id(platform_id)
@@ -664,13 +659,17 @@ def create_walk_in_reservation(
     policy_rate = Decimal("1.00")
 
     with db_transaction.atomic():
-        guest = User.objects.filter(email__iexact=email).first()
+        guest = None
+        if mobile:
+            guest = User.objects.filter(mobile=mobile).first()
+        if guest is None and email:
+            guest = User.objects.filter(email__iexact=email).first()
         if guest is None:
             staff_role = ""
         else:
             staff_role = _staff_role_for_user(guest)
             if staff_role and staff_role not in ("guest", "customer", ""):
-                raise ValueError("This email belongs to a staff account. Use another email or leave it blank.")
+                raise ValueError("This phone or email belongs to a staff account. Use another contact.")
 
         if guest is None:
             unusable_password = make_password(secrets.token_urlsafe(32))
@@ -680,11 +679,11 @@ def create_walk_in_reservation(
                 email=email,
                 mobile=mobile,
                 user_type=user_type,
-                username=email[:150],
+                username=(mobile or f"guest{secrets.token_hex(6)}")[:150],
                 preferred_language="en",
                 is_active=True,
                 is_verified=True,
-                auth_provider="email",
+                auth_provider="mobile" if mobile else "guest",
                 product_announcement_opt_in=False,
                 password=unusable_password,
                 last_login=now,

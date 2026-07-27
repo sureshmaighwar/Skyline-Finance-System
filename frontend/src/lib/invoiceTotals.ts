@@ -1,5 +1,5 @@
 import type { ExpenseTaxMode } from "./expenses";
-import { computeLineTotals } from "./expenses";
+import { computeLineTotals, parseAmount } from "./expenses";
 
 export type InvoiceLineInput = {
   qty: string;
@@ -21,15 +21,10 @@ function quantizeMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function parseAmount(raw: string | number): number {
-  const n = Number.parseFloat(String(raw ?? 0).replace(/,/g, ""));
-  return Number.isFinite(n) ? n : 0;
-}
-
 function lineAmount(line: InvoiceLineInput): number {
-  const amount = parseAmount(line.amount);
-  if (amount > 0) return quantizeMoney(amount);
-  return quantizeMoney(parseAmount(line.qty || "1") * parseAmount(line.rate));
+  const calculated = quantizeMoney(parseAmount(line.qty || "1") * parseAmount(line.rate));
+  if (calculated > 0) return calculated;
+  return quantizeMoney(parseAmount(line.amount));
 }
 
 export function computeInvoiceLiveTotals(

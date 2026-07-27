@@ -12,6 +12,7 @@ from core.financial_reports.ledger_rows import (
     collect_ledger_rows,
     strip_ledger_sort_keys,
 )
+from core.financial_reports.account_scope import account_scope_meta
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns, validate_sort
 
@@ -53,6 +54,7 @@ def run_transaction_list_by_date(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             "company_name": getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
+            **account_scope_meta(params),
             "title": "Transaction List by Date",
             "report_id": "transaction_list_by_date",
             "from_date": params.from_date.isoformat(),

@@ -53,7 +53,7 @@ export default function AdminDashboard() {
   const [resetPassword, setResetPassword] = useState("");
   const [deactivateTarget, setDeactivateTarget] = useState<UserRow | null>(null);
   const [page, setPage] = useState(1);
-  const [sortBy, setSortBy] = useState<"id" | "name" | "email" | "role" | "status">("id");
+  const [sortBy, setSortBy] = useState<"id" | "name" | "mobile" | "email" | "role" | "status">("id");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const pageSize = 10;
   const activeFilterCount = [
@@ -85,8 +85,9 @@ export default function AdminDashboard() {
   });
 
   const createMutation = useMutation({
-    mutationFn: async () =>
-      apiDataWithMessage<{ id: number }>(
+    mutationFn: async () => {
+      if (!form.mobile.trim()) throw new Error("Mobile number is required.");
+      return apiDataWithMessage<{ id: number }>(
         await api.post("/api/admin/users/", {
           firstname: form.firstname,
           lastname: form.lastname,
@@ -97,7 +98,8 @@ export default function AdminDashboard() {
           role: form.role,
           is_active: form.is_active,
         }),
-      ),
+      );
+    },
     onSuccess: ({ message }) => {
       toast.success(message || "Employee created.");
       setDrawerOpen(false);
@@ -108,8 +110,9 @@ export default function AdminDashboard() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: async () =>
-      apiDataWithMessage<{ id: number }>(
+    mutationFn: async () => {
+      if (!form.mobile.trim()) throw new Error("Mobile number is required.");
+      return apiDataWithMessage<{ id: number }>(
         await api.put(`/api/admin/users/${editingUser?.id}/`, {
           firstname: form.firstname,
           lastname: form.lastname,
@@ -119,7 +122,8 @@ export default function AdminDashboard() {
           role: form.role,
           is_active: form.is_active,
         }),
-      ),
+      );
+    },
     onSuccess: ({ message }) => {
       toast.success(message || "Employee updated.");
       setDrawerOpen(false);
@@ -161,7 +165,9 @@ export default function AdminDashboard() {
         case "name":
           return (`${left.firstname} ${left.lastname}`).localeCompare(`${right.firstname} ${right.lastname}`) * mult;
         case "email":
-          return left.email.localeCompare(right.email) * mult;
+          return (left.email || "").localeCompare(right.email || "") * mult;
+        case "mobile":
+          return String(left.mobile || "").localeCompare(String(right.mobile || "")) * mult;
         case "role":
           return String(left.role || "").localeCompare(String(right.role || "")) * mult;
         case "status":
@@ -242,6 +248,9 @@ export default function AdminDashboard() {
     setSortDirection(next === "id" ? "desc" : "asc");
   }
 
+  const userLabel = (user: UserRow | null) =>
+    user ? `${user.firstname} ${user.lastname}`.trim() || user.mobile || user.email || `User #${user.id}` : "";
+
   return (
     <DashboardLayout
       role="admin"
@@ -307,7 +316,7 @@ export default function AdminDashboard() {
           />
           <CompactFilterBar
             searchValue={search}
-            searchPlaceholder="Search by name or email"
+            searchPlaceholder="Search by name, mobile, or email"
             onSearchChange={setSearch}
             onClear={clearUserFilters}
             onOpenFilters={() => setFilterDrawerOpen(true)}
@@ -315,7 +324,7 @@ export default function AdminDashboard() {
           />
           <div className="hidden">
             <Field label="Search">
-              <Input placeholder="Search by name or email" value={search} onChange={(event) => setSearch(event.target.value)} />
+              <Input placeholder="Search by name, mobile, or email" value={search} onChange={(event) => setSearch(event.target.value)} />
             </Field>
             <Field label="Role filter">
               <Select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
@@ -355,7 +364,8 @@ export default function AdminDashboard() {
                           <p className="font-medium text-slate-900">
                             {user.firstname} {user.lastname}
                           </p>
-                          <p className="break-all text-sm text-slate-500">{user.email}</p>
+                          <p className="break-all text-sm text-slate-500">{user.mobile || "No mobile"}</p>
+                          {user.email ? <p className="break-all text-xs text-slate-400">{user.email}</p> : null}
                         </div>
                         <Badge className={user.is_active ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}>
                           {user.is_active ? "Active" : "Inactive"}
@@ -394,6 +404,7 @@ export default function AdminDashboard() {
                     columns={[
                       <SortHeader key="id" label="ID" active={sortBy === "id"} direction={sortDirection} onClick={() => toggleSort("id")} />,
                       <SortHeader key="name" label="Name" active={sortBy === "name"} direction={sortDirection} onClick={() => toggleSort("name")} />,
+                      <SortHeader key="mobile" label="Mobile" active={sortBy === "mobile"} direction={sortDirection} onClick={() => toggleSort("mobile")} />,
                       <SortHeader key="email" label="Email" active={sortBy === "email"} direction={sortDirection} onClick={() => toggleSort("email")} />,
                       <SortHeader key="role" label="Role" active={sortBy === "role"} direction={sortDirection} onClick={() => toggleSort("role")} />,
                       <SortHeader key="status" label="Status" active={sortBy === "status"} direction={sortDirection} onClick={() => toggleSort("status")} />,
@@ -411,7 +422,8 @@ export default function AdminDashboard() {
                           </div>
                           <div className="text-xs text-slate-500">User type #{user.user_type_id ?? "—"}</div>
                         </td>
-                        <td className="px-4 py-3 text-slate-600">{user.email}</td>
+                        <td className="px-4 py-3 text-slate-600">{user.mobile || "—"}</td>
+                        <td className="px-4 py-3 text-slate-600">{user.email || <span className="text-slate-400">No email</span>}</td>
                         <td className="px-4 py-3">
                           <Badge className="border-indigo-200 bg-indigo-50 text-indigo-700">{formatRoleLabel(user.role)}</Badge>
                         </td>
@@ -495,6 +507,7 @@ export default function AdminDashboard() {
               <Select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
                 <option value="id">Created order</option>
                 <option value="name">Name</option>
+                <option value="mobile">Mobile</option>
                 <option value="email">Email</option>
                 <option value="role">Role</option>
                 <option value="status">Status</option>
@@ -533,12 +546,12 @@ export default function AdminDashboard() {
             </Field>
           </div>
 
-          <Field label="Email">
+          <Field label="Email (optional)">
             <Input type="email" value={form.email} onChange={(event) => setForm((prev) => ({ ...prev, email: event.target.value }))} />
           </Field>
 
-          <Field label="Mobile">
-            <Input value={form.mobile} onChange={(event) => setForm((prev) => ({ ...prev, mobile: event.target.value }))} />
+          <Field label="Mobile number">
+            <Input required value={form.mobile} onChange={(event) => setForm((prev) => ({ ...prev, mobile: event.target.value }))} />
           </Field>
 
           {!editingUser ? (
@@ -572,7 +585,7 @@ export default function AdminDashboard() {
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
             Separate dashboards already exist for receptionist, accounting team, accounting head, and admin. The chosen
-            role controls the post-login redirect.
+            role controls the post-login redirect. Email-only functions are skipped for users without an email.
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
@@ -610,7 +623,7 @@ export default function AdminDashboard() {
           setResetPassword("");
         }}
         title="Reset employee password"
-        description={resetTarget ? `Set a new password for ${resetTarget.email}.` : undefined}
+        description={resetTarget ? `Set a new password for ${userLabel(resetTarget)}.` : undefined}
       >
         <div className="space-y-4">
           <Field label="New password">
@@ -638,7 +651,7 @@ export default function AdminDashboard() {
         open={deactivateTarget !== null}
         onClose={() => setDeactivateTarget(null)}
         title="Deactivate employee"
-        description={deactivateTarget ? `This will set is_active=false for ${deactivateTarget.email}.` : undefined}
+        description={deactivateTarget ? `This will set is_active=false for ${userLabel(deactivateTarget)}.` : undefined}
       >
         <div className="space-y-4">
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">

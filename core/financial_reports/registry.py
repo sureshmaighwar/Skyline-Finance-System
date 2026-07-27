@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from core.financial_reports.account_scope import ACCOUNT_SCOPE_FILTER, account_scope_meta
 from core.financial_reports.account_balances import run_account_balances
 from core.financial_reports.account_list import run_account_list
 from core.financial_reports.aging import (
@@ -126,20 +127,6 @@ TRANSACTION_TYPE_FILTER_OPTIONS: list[dict[str, str]] = [
 
 # Report-specific filters that prepend to the common set in the catalog.
 REPORT_EXTRA_FILTERS: dict[str, list[dict[str, Any]]] = {
-    "profit_loss": [
-        {
-            "id": "account_scope",
-            "label": "Account",
-            "type": "select",
-            "required": True,
-            "default": "all",
-            "options": [
-                {"value": "all", "label": "All"},
-                {"value": "units", "label": "Units"},
-                {"value": "company", "label": "Company"},
-            ],
-        },
-    ],
     "transaction_detail_by_account": [
         {
             "id": "transaction_type",
@@ -224,6 +211,7 @@ FILTERED_REPORTS = frozenset(
         "expenses_by_supplier_detail",
         "project_profitability",
         "project_profitability_detail",
+        "transaction_list_by_customer_units_files",
     }
 )
 
@@ -231,7 +219,7 @@ FILTERED_REPORTS = frozenset(
 def _catalog_entry(report_id: str, *, available: bool = True) -> dict[str, Any]:
     columns = REPORT_COLUMN_DEFS.get(report_id, [])
     category = REPORT_CATEGORIES.get(report_id, "business_overview")
-    base_filters = COMMON_FILTERS if report_id in FILTERED_REPORTS else []
+    base_filters = [ACCOUNT_SCOPE_FILTER, *COMMON_FILTERS] if report_id in FILTERED_REPORTS else []
     report_filters = [*REPORT_EXTRA_FILTERS.get(report_id, []), *base_filters]
     return {
         "id": report_id,
@@ -247,7 +235,7 @@ def _catalog_entry(report_id: str, *, available: bool = True) -> dict[str, Any]:
         "default_columns": default_column_ids(report_id),
         "date_presets": DATE_PRESET_OPTIONS,
         "filters": report_filters,
-        "supports_account_filter": report_id in {"general_ledger", "transaction_detail_by_account"},
+        "supports_account_filter": report_id in {"transaction_detail_by_account"},
         "supports_pagination": report_id in TABULAR_PAGINATED,
         "supports_sort": report_id in SORTABLE_REPORTS,
     }
@@ -267,4 +255,8 @@ def run_report(params: BaseReportParams) -> dict[str, Any]:
     runner = REPORT_RUNNERS.get(params.report_id)
     if runner is None:
         raise ValueError(f"Unknown report_id: {params.report_id!r}")
-    return runner(params)
+    result = runner(params)
+    meta = result.setdefault("meta", {})
+    if isinstance(meta, dict):
+        meta.update({key: value for key, value in account_scope_meta(params).items() if key not in meta})
+    return result

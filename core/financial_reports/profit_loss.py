@@ -7,6 +7,7 @@ from typing import Any
 
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import ACCOUNT_SCOPES, account_scope_meta, selected_account_scope
 from core.financial_reports.balance_sheet import _account_type_label, _quantize, _section_for_account_type
 from core.financial_reports.hierarchy import HierarchyAccountLine
 from core.financial_reports.number_format import apply_number_format_to_rows
@@ -26,18 +27,7 @@ SECTION_LABELS = {
     PL_COGS_SECTION: "Cost of Sales",
     PL_EXPENSE_SECTION: "Expenses",
 }
-PL_ACCOUNT_SCOPES: dict[str, dict[str, Any]] = {
-    "units": {
-        "label": "Units",
-        "codes": ("11107",),
-        "direct_income_codes": ("11107",),
-    },
-    "company": {
-        "label": "Company",
-        "codes": ("11101", "11102", "11103", "11104", "11105"),
-        "direct_income_codes": (),
-    },
-}
+PL_ACCOUNT_SCOPES = ACCOUNT_SCOPES
 
 
 def _pl_bucket(account_type: str) -> str | None:
@@ -66,13 +56,7 @@ def _signed_period_amount(bucket: str, net_delta: Decimal) -> Decimal:
 
 
 def _selected_account_scope(params: BaseReportParams) -> tuple[str, dict[str, Any]] | None:
-    raw = str(params.filters.get("account_scope") or "").strip().lower()
-    if not raw or raw == "all":
-        return None
-    scope = PL_ACCOUNT_SCOPES.get(raw)
-    if scope is None:
-        return None
-    return raw, scope
+    return selected_account_scope(params)
 
 
 def _entry_date_filters(params: BaseReportParams) -> dict[str, Any]:
@@ -352,11 +336,7 @@ def run_profit_loss(params: BaseReportParams) -> dict[str, Any]:
         "to_date": params.to_date.isoformat(),
         "render_mode": "hierarchy",
     }
-    if selected_scope:
-        scope_key, scope = selected_scope
-        meta["account_scope"] = scope_key
-        meta["account_scope_label"] = scope["label"]
-        meta["account_scope_codes"] = list(scope["codes"])
+    meta.update(account_scope_meta(params))
     if total_income == Decimal("0") and total_cogs == Decimal("0") and total_expense == Decimal("0"):
         meta["zero_activity_note"] = (
             "No income or expense account activity in this period. "

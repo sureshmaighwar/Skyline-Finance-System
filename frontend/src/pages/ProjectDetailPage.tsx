@@ -11,7 +11,8 @@ import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import { QbSortableHeader } from "../components/expenses/qb/QbSortableHeader";
 import { ProjectFormDrawer } from "../components/projects/ProjectFormDrawer";
 import { fetchProject, fetchProjectSummary, fetchProjectTransactions, type ProjectTransactionRow } from "../lib/projects";
-import { formatAccountingMoney } from "../lib/utils";
+import { readSessionRole } from "../lib/roleAccess";
+import { formatAccountingMoney, type AppRole } from "../lib/utils";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { last12MonthsRange } from "../lib/expenses";
 import "../styles/quickbooks-expenses.css";
@@ -78,6 +79,7 @@ export default function ProjectDetailPage() {
   const projectId = Number(id);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const layoutRole: AppRole = readSessionRole() ?? "accounting_team";
   const defaultRange = last12MonthsRange();
 
   const [tab, setTab] = useState<"overview" | "transactions">(
@@ -147,7 +149,7 @@ export default function ProjectDetailPage() {
   );
 
   return (
-    <DashboardLayout role="accounting_team" contentWidth="wide" title={project?.name ?? "Project"} subtitle="Project detail">
+    <DashboardLayout role={layoutRole} contentWidth="wide" title={project?.name ?? "Project"} subtitle="Project detail">
       <QbBackButton fallbackPath="/dashboard/accounting-team/projects" label="All projects" />
       <QbPageShell
         title={project?.name ?? "Project"}

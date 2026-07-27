@@ -8,6 +8,7 @@ from typing import Any
 from django.db.models import Q
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.project_period_activity import collect_project_period_activity
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -42,7 +43,11 @@ def run_project_profitability_detail(params: BaseReportParams) -> dict[str, Any]
     total_costs = Decimal("0")
     detail_count = 0
     for project in qs:
-        activity = collect_project_period_activity(project, params.from_date, params.to_date)
+        activity = (
+            collect_project_period_activity(project, params.from_date, params.to_date, params=params)
+            if account_scope_codes(params)
+            else collect_project_period_activity(project, params.from_date, params.to_date)
+        )
         project_income = _quantize(sum((row["income"] for row in activity), Decimal("0")))
         project_costs = _quantize(sum((row["costs"] for row in activity), Decimal("0")))
         project_profit = _quantize(project_income - project_costs)
@@ -115,6 +120,7 @@ def run_project_profitability_detail(params: BaseReportParams) -> dict[str, Any]
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES[REPORT_ID],
             "report_id": REPORT_ID,
             "from_date": params.from_date.isoformat(),

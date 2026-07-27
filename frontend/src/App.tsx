@@ -315,9 +315,7 @@ export default function App() {
         path="/dashboard/accounting-team/projects"
         element={
           <RequireAuth>
-            <RequireRole role="accounting_team">
-              <ProjectsPage />
-            </RequireRole>
+            <ProjectsPage />
           </RequireAuth>
         }
       />
@@ -325,9 +323,7 @@ export default function App() {
         path="/dashboard/accounting-team/projects/:id"
         element={
           <RequireAuth>
-            <RequireRole role="accounting_team">
-              <ProjectDetailPage />
-            </RequireRole>
+            <ProjectDetailPage />
           </RequireAuth>
         }
       />
@@ -495,9 +491,7 @@ export default function App() {
         path="/dashboard/accounting-team/dropdown-setup"
         element={
           <RequireAuth>
-            <RequireRole role="accounting_team">
-              <DropdownSetupPage />
-            </RequireRole>
+            <DropdownSetupPage />
           </RequireAuth>
         }
       />

@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.project_period_activity import summarize_project_period
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -72,6 +73,7 @@ def run_budget_overview(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES["budget_overview"],
             "report_id": "budget_overview",
             "from_date": None,
@@ -96,7 +98,11 @@ def run_budget_vs_actual(params: BaseReportParams) -> dict[str, Any]:
     total_budget = Decimal("0")
     total_actual = Decimal("0")
     for project in _projects(params):
-        actual = summarize_project_period(project, params.from_date, params.to_date)["costs"]
+        actual = (
+            summarize_project_period(project, params.from_date, params.to_date, params=params)
+            if account_scope_codes(params)
+            else summarize_project_period(project, params.from_date, params.to_date)
+        )["costs"]
         has_budget = project.budget_amount is not None
         budget = _quantize(Decimal(str(project.budget_amount or "0")))
         remaining = _quantize(budget - actual)
@@ -121,6 +127,7 @@ def run_budget_vs_actual(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES["budget_vs_actual"],
             "report_id": "budget_vs_actual",
             "from_date": params.from_date.isoformat(),

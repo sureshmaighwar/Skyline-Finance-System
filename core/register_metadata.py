@@ -40,7 +40,7 @@ def parse_unit_label_from_import_row(row: dict[str, Any]) -> str:
         raw = str(row.get(key) or "").strip()
         if raw:
             return raw[:255]
-    for key in ("entry_name", "name"):
+    for key in ("entry_name", "name", "customer", "customer_raw", "project", "project_raw", "memo"):
         text = str(row.get(key) or "").strip()
         if not text:
             continue

@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_meta, filter_account_queryset
 from core.financial_reports.balance_sheet import (
     BALANCE_SHEET_SECTIONS,
     _account_type_label,
@@ -32,7 +33,12 @@ SECTION_LABELS = {"ASSET": "Assets", "LIABILITY": "Liabilities", "EQUITY": "Equi
 
 
 def _base_balances(params: BaseReportParams) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
-    accounts = list(BankAccount.objects.filter(is_active=True).order_by("account_type", "code"))
+    accounts = list(
+        filter_account_queryset(
+            BankAccount.objects.filter(is_active=True).order_by("account_type", "code"),
+            params,
+        )
+    )
     balances = bulk_balances_as_of([account.id for account in accounts], params.to_date)
     section_totals = {key: Decimal("0") for key in BALANCE_SHEET_SECTIONS}
     detail_rows: list[dict[str, Any]] = []
@@ -76,6 +82,7 @@ def run_balance_sheet_summary(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": "Balance Sheet Summary",
             "report_id": "balance_sheet_summary",
             "from_date": None,
@@ -101,6 +108,7 @@ def run_balance_sheet_detail(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": "Balance Sheet Detail",
             "report_id": "balance_sheet_detail",
             "from_date": None,

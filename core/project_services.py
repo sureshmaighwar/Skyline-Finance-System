@@ -85,8 +85,14 @@ def _project_search_filter(term: str) -> Q:
         token = (unit_match.group(1) if unit_match else raw).strip()
         escaped = re.escape(token)
         unit_regex = rf"(^|[^0-9A-Za-z])unit\s*#*\s*{escaped}([^0-9A-Za-z]|$)"
+        file_regex = rf"(^|[^0-9A-Za-z]){escaped}([^0-9A-Za-z]|$)"
         ref_regex = rf"^{escaped}$"
-        return Q(name__iregex=unit_regex) | Q(external_ref__iregex=ref_regex) | Q(name__iexact=token)
+        return (
+            Q(name__iregex=unit_regex)
+            | Q(name__iregex=file_regex)
+            | Q(external_ref__iregex=ref_regex)
+            | Q(name__iexact=token)
+        )
 
     return (
         Q(name__icontains=raw)
@@ -155,7 +161,20 @@ def serialize_project(row: CustomerProject, *, include_summary: bool = False) ->
             data["reference_income"] = reported["income"]
             data["reference_costs"] = reported["costs"]
             data["reference_profit"] = reported["profit"]
-            data["summary_source"] = "quickbooks_import"
+            live_is_blank = (
+                _quantize(Decimal(str(live["income"]))) == Decimal("0.00")
+                and _quantize(Decimal(str(live["costs"]))) == Decimal("0.00")
+                and _quantize(Decimal(str(live["profit"]))) == Decimal("0.00")
+            )
+            if live_is_blank:
+                data["income"] = reported["income"]
+                data["costs"] = reported["costs"]
+                data["profit"] = reported["profit"]
+                data["profit_margin_pct"] = reported["profit_margin_pct"]
+                data["computed_income"] = reported["income"]
+                data["computed_cost"] = reported["costs"]
+                data["computed_profit"] = reported["profit"]
+            data["summary_source"] = "quickbooks_import" if live_is_blank else "transactions"
         else:
             data["summary_source"] = "transactions"
             data["reference_income"] = None
@@ -839,6 +858,25 @@ def resolve_project_from_gl(
     return None
 
 
+def _extract_gl_unit_label(*values: str) -> str:
+    import re
+
+    for value in values:
+        text = (value or "").strip()
+        if not text:
+            continue
+        for pattern in (
+            r"\bunit\s*[#:]?\s*(\d+[a-zA-Z#]*)\b",
+            r"(?:Fill|فايل|file)\s*[#:]?\s*(\w+)",
+        ):
+            match = re.search(pattern, text, re.I)
+            if match:
+                token = match.group(1).rstrip("#").strip()
+                if token:
+                    return f"Unit {token}"[:255]
+    return ""
+
+
 def normalize_gl_customer_unit_label(
     *,
     name: str = "",
@@ -848,6 +886,9 @@ def normalize_gl_customer_unit_label(
     unit_col: str = "",
 ) -> str:
     """Map GL Name/Customer columns to canonical project name for invoice unit label."""
+    parsed_label = _extract_gl_unit_label(unit_col, project_col, customer_col, name, memo)
+    if parsed_label:
+        return parsed_label
     project = resolve_project_from_gl(
         name=name,
         customer_col=customer_col,

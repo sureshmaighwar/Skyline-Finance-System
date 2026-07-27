@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { DashboardLayout } from "../components/dashboard-layout";
 import { ExpenseMasterPanel, MasterStatusBadge } from "../components/expenses/ExpenseMasterPanel";
@@ -8,7 +9,8 @@ import { QbBackButton } from "../components/expenses/qb/QbBackButton";
 import { QbCard, QbPageShell } from "../components/expenses/qb/QbShell";
 import ExpenseTaxRatesPage from "./ExpenseTaxRatesPage";
 import ExpensePaymentMethodsPage from "./ExpensePaymentMethodsPage";
-import { cn } from "../lib/utils";
+import { roleCanAccess, readSessionRole } from "../lib/roleAccess";
+import { cn, type AppRole } from "../lib/utils";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
 
@@ -25,20 +27,46 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 
 export default function DropdownSetupPage() {
-  const [tab, setTab] = useState<TabId>("transaction-type");
+  const [searchParams] = useSearchParams();
+  const sessionRole = readSessionRole() ?? "accounting_team";
+  const canManageAllSetup = roleCanAccess(sessionRole, "accounting_team");
+  const accessibleTabs = useMemo(
+    () => (canManageAllSetup ? TABS : TABS.filter((item) => item.id === "customers-projects")),
+    [canManageAllSetup],
+  );
+  const requestedTab = searchParams.get("tab") as TabId | null;
+  const initialTab =
+    requestedTab && accessibleTabs.some((item) => item.id === requestedTab)
+      ? requestedTab
+      : canManageAllSetup
+        ? "transaction-type"
+        : "customers-projects";
+  const [tab, setTab] = useState<TabId>(initialTab);
+  const layoutRole: AppRole = sessionRole;
+  const fallbackPath =
+    layoutRole === "receptionist"
+      ? "/dashboard/receptionist"
+      : layoutRole === "accounting_head"
+        ? "/dashboard/accounting-head"
+        : layoutRole === "ceo"
+          ? "/dashboard/ceo"
+          : layoutRole === "admin"
+            ? "/dashboard/admin"
+            : "/dashboard/accounting-team/bank-accounts";
+  const pageTitle = canManageAllSetup ? "Dropdown Setup" : "Clients";
 
   return (
     <DashboardLayout
-      role="accounting_team"
+      role={layoutRole}
       contentWidth="wide"
-      title="Dropdown Setup"
-      subtitle="Transaction types, products, tax rates, methods, payment terms, and currencies."
+      title={pageTitle}
+      subtitle={canManageAllSetup ? "Transaction types, products, tax rates, methods, payment terms, and currencies." : "Customers and project files."}
     >
-      <QbBackButton fallbackPath="/dashboard/accounting-team/bank-accounts" />
+      <QbBackButton fallbackPath={fallbackPath} />
 
-      <QbPageShell title="Dropdown Setup" className="qb-page-compact">
+      <QbPageShell title={pageTitle} className="qb-page-compact">
         <div className="mb-4 flex flex-wrap gap-1 border-b border-[var(--qb-border)]">
-          {TABS.map((t) => (
+          {accessibleTabs.map((t) => (
             <button
               key={t.id}
               type="button"

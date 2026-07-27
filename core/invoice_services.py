@@ -713,6 +713,8 @@ def list_open_invoices(*, filters: dict[str, Any], page: int, limit: int) -> dic
         )
     if filters.get("currency_id"):
         qs = qs.filter(currency_id=filters["currency_id"])
+    if filters.get("ids") is not None:
+        qs = qs.filter(id__in=filters["ids"])
     search = (filters.get("search") or filters.get("invoice_no") or "").strip()
     if search:
         qs = qs.filter(Q(invoice_no__icontains=search) | Q(memo__icontains=search))

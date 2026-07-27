@@ -7,6 +7,7 @@ from typing import Any
 
 from django.conf import settings
 
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta, scoped_invoice_ids
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.invoice_services import list_open_invoices
@@ -48,6 +49,8 @@ def run_open_invoices(params: BaseReportParams) -> dict[str, Any]:
     filters = dict(params.filters)
     filters.setdefault("date_from", params.from_date)
     filters.setdefault("date_to", params.to_date)
+    if account_scope_codes(params):
+        filters["ids"] = scoped_invoice_ids(params)
     service_rows, total_count, page, total_pages = _collect_pages(params, filters)
 
     invoice_ids = [int(row["id"]) for row in service_rows if row.get("id")]
@@ -87,6 +90,7 @@ def run_open_invoices(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             "company_name": getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
+            **account_scope_meta(params),
             "title": "Open Invoices",
             "report_id": "open_invoices",
             "from_date": params.from_date.isoformat(),

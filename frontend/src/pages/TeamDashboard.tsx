@@ -18,6 +18,7 @@ import {
   type ClearanceStatus,
   type ClearanceTogglePayload,
   type DropdownUser,
+  dropdownUserLabel,
   formatDateTime,
   CustomRoomRangeModal,
   PaymentSummaryCards,
@@ -1060,7 +1061,7 @@ export default function TeamDashboard() {
                 <option value="">Anyone</option>
                 {(accountingUsersQuery.data || []).map((user) => (
                   <option key={user.id} value={user.id}>
-                    {user.full_name || user.email}
+                    {dropdownUserLabel(user)}
                   </option>
                 ))}
               </Select>
@@ -1327,7 +1328,7 @@ export default function TeamDashboard() {
                 <option value="">Anyone</option>
                 {(accountingUsersQuery.data || []).map((user) => (
                   <option key={user.id} value={user.id}>
-                    {user.full_name || user.email}
+                    {dropdownUserLabel(user)}
                   </option>
                 ))}
               </Select>
@@ -1514,7 +1515,7 @@ export default function TeamDashboard() {
                   <option value="">Select receptionist</option>
                   {(receptionistsQuery.data || []).map((user) => (
                     <option key={user.id} value={user.id}>
-                      {user.full_name || user.email}
+                      {dropdownUserLabel(user)}
                     </option>
                   ))}
                 </Select>
@@ -1524,7 +1525,7 @@ export default function TeamDashboard() {
                   <option value="">Select accounting team member</option>
                   {(accountingUsersQuery.data || []).map((user) => (
                     <option key={user.id} value={user.id}>
-                      {user.full_name || user.email}
+                      {dropdownUserLabel(user)}
                     </option>
                   ))}
                 </Select>

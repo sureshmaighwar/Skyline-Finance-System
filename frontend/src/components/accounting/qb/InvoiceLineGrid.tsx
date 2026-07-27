@@ -7,7 +7,7 @@ import { QbTaxSelect } from "./QbTaxSelect";
 import { QbEditableLineTable } from "./QbEditableLineTable";
 import { QbTaxModeSelect } from "./QbTaxModeSelect";
 import { QbAmountInput, QbDatePicker, QbLineActions, QbSearchableSelect } from "../../expenses/qb/QbShell";
-import type { ExpenseTaxMode } from "../../../lib/expenses";
+import { parseAmount, type ExpenseTaxMode } from "../../../lib/expenses";
 
 type InvoiceLineGridProps = {
   lines: InvoiceLine[];
@@ -21,6 +21,16 @@ type InvoiceLineGridProps = {
   onCopyLine: (index: number) => void;
   onRemoveLine: (index: number) => void;
 };
+
+function calculatedLineAmount(qty: string, rate: string): string {
+  return (parseAmount(qty || "1") * parseAmount(rate)).toFixed(2);
+}
+
+function rateFromAmount(qty: string, amount: string): string | undefined {
+  const qtyValue = parseAmount(qty || "1");
+  if (qtyValue <= 0) return undefined;
+  return (parseAmount(amount) / qtyValue).toFixed(2);
+}
 
 function InvoiceLineFields({
   line,
@@ -112,8 +122,7 @@ function InvoiceLineFields({
           value={line.qty}
           onChange={(e) => {
             const qty = e.target.value;
-            const rate = Number.parseFloat(line.rate) || 0;
-            onUpdateLine(index, { qty, amount: ((Number.parseFloat(qty) || 0) * rate).toFixed(2) });
+            onUpdateLine(index, { qty, amount: calculatedLineAmount(qty, line.rate) });
           }}
           className={`${inputClass} text-right`}
         />
@@ -127,8 +136,7 @@ function InvoiceLineFields({
           value={line.qty}
           onChange={(e) => {
             const qty = e.target.value;
-            const rate = Number.parseFloat(line.rate) || 0;
-            onUpdateLine(index, { qty, amount: ((Number.parseFloat(qty) || 0) * rate).toFixed(2) });
+            onUpdateLine(index, { qty, amount: calculatedLineAmount(qty, line.rate) });
           }}
           className={`${inputClass} text-right`}
         />
@@ -143,8 +151,7 @@ function InvoiceLineFields({
           currencyCode={currencyCode}
           onChange={(v) => {
             const rate = v;
-            const qty = Number.parseFloat(line.qty) || 0;
-            onUpdateLine(index, { rate, amount: (qty * (Number.parseFloat(rate) || 0)).toFixed(2) });
+            onUpdateLine(index, { rate, amount: calculatedLineAmount(line.qty, rate) });
           }}
         />
       </td>
@@ -156,8 +163,7 @@ function InvoiceLineFields({
           currencyCode={currencyCode}
           onChange={(v) => {
             const rate = v;
-            const qty = Number.parseFloat(line.qty) || 0;
-            onUpdateLine(index, { rate, amount: (qty * (Number.parseFloat(rate) || 0)).toFixed(2) });
+            onUpdateLine(index, { rate, amount: calculatedLineAmount(line.qty, rate) });
           }}
         />
       </div>
@@ -166,12 +172,26 @@ function InvoiceLineFields({
   const amountField =
     layout === "table" ? (
       <td className={cellClass}>
-        <QbAmountInput value={line.amount} currencyCode={currencyCode} onChange={(v) => onUpdateLine(index, { amount: v })} />
+        <QbAmountInput
+          value={line.amount}
+          currencyCode={currencyCode}
+          onChange={(amount) => {
+            const rate = rateFromAmount(line.qty, amount);
+            onUpdateLine(index, rate === undefined ? { amount } : { amount, rate });
+          }}
+        />
       </td>
     ) : (
       <div>
         <label className="mb-1 block text-xs font-medium text-slate-600">Amount ({currencyCode})</label>
-        <QbAmountInput value={line.amount} currencyCode={currencyCode} onChange={(v) => onUpdateLine(index, { amount: v })} />
+        <QbAmountInput
+          value={line.amount}
+          currencyCode={currencyCode}
+          onChange={(amount) => {
+            const rate = rateFromAmount(line.qty, amount);
+            onUpdateLine(index, rate === undefined ? { amount } : { amount, rate });
+          }}
+        />
       </div>
     );
 

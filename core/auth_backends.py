@@ -1,4 +1,4 @@
-"""Email + password authentication against legacy `users.password_hash`."""
+"""Password authentication against legacy `users.password_hash`."""
 
 from __future__ import annotations
 
@@ -9,10 +9,11 @@ from django.contrib.auth.hashers import check_password
 from django.db.models import Q
 
 from core.models import User
+from core.user_identity import normalize_user_mobile
 
 
 class CustomUserBackend(BaseBackend):
-    """Authenticate using email (case-insensitive) or username and password."""
+    """Authenticate using mobile number, email, or username and password."""
 
     def authenticate(
         self,
@@ -26,26 +27,24 @@ class CustomUserBackend(BaseBackend):
         if not identifier or not password:
             return None
         ident = identifier.strip()
-        user = (
+        mobile_ident = normalize_user_mobile(ident)
+        users = (
             User.objects.select_related("profile", "user_type")
-            .filter(Q(email__iexact=ident) | Q(username__iexact=ident))
+            .filter(Q(mobile=mobile_ident) | Q(mobile__iexact=ident) | Q(email__iexact=ident) | Q(username__iexact=ident))
+            .filter(is_active=True)
             .order_by("id")
-            .first()
         )
-        if user is None:
-            return None
-        if not user.is_active:
-            return None
-        hashed = user.password
-        if not hashed:
-            return None
-        try:
-            if check_password(password, hashed):
+        for user in users:
+            hashed = user.password
+            if not hashed:
+                continue
+            try:
+                if check_password(password, hashed):
+                    return user
+            except Exception:
+                pass
+            if hashed == password:
                 return user
-        except Exception:
-            pass
-        if hashed == password:
-            return user
         return None
 
     def get_user(self, user_id: int) -> User | None:

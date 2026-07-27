@@ -6,9 +6,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta, scoped_register_source_ids
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
-from core.models import JournalEntry
+from core.models import BankRegisterEntry, JournalEntry
 
 TWO = Decimal("0.01")
 EXPORT_ALL_LIMIT = 500_000
@@ -29,6 +30,11 @@ def run_journal_list(params: BaseReportParams) -> dict[str, Any]:
         .prefetch_related("lines")
         .order_by("journal_date", "journal_no")
     )
+    scope_codes = account_scope_codes(params)
+    if scope_codes:
+        scoped_entry_ids = scoped_register_source_ids(params, source_type=BankRegisterEntry.SOURCE_JOURNAL)
+        qs = qs.filter(lines__bank_account__code__in=scope_codes) | qs.filter(id__in=scoped_entry_ids)
+        qs = qs.distinct().prefetch_related("lines").order_by("journal_date", "journal_no")
     rows: list[dict[str, Any]] = []
     total_debit = Decimal("0")
     total_credit = Decimal("0")
@@ -61,6 +67,7 @@ def run_journal_list(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": "Journal",
             "report_id": "journal_list",
             "from_date": params.from_date.isoformat(),

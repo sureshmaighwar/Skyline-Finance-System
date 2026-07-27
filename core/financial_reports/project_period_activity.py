@@ -6,6 +6,13 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from core.financial_reports.account_scope import (
+    account_scope_codes,
+    scoped_bill_ids,
+    scoped_expense_ids,
+    scoped_invoice_ids,
+    scoped_register_source_ids,
+)
 from core.models import BillCategoryLine, BillItemLine, ExpenseLine, Invoice, JournalEntryLine
 from core.project_services import _project_invoice_label_filters
 
@@ -38,9 +45,16 @@ def _expense_line_egp(line: ExpenseLine) -> Decimal:
     )
 
 
-def collect_project_period_activity(project, from_date: date, to_date: date) -> list[dict[str, Any]]:
+def collect_project_period_activity(
+    project,
+    from_date: date,
+    to_date: date,
+    *,
+    params: Any | None = None,
+) -> list[dict[str, Any]]:
     """Collect the same linked sources as project_summary, constrained to a date range."""
     rows: list[dict[str, Any]] = []
+    has_scope = bool(account_scope_codes(params)) if params is not None else False
 
     journals = JournalEntryLine.objects.filter(
         project_id=project.id,
@@ -49,6 +63,12 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
         journal_entry__voided_at__isnull=True,
         journal_entry__is_posted=True,
     ).select_related("journal_entry", "journal_entry__currency", "bank_account")
+    if has_scope:
+        scoped_journal_ids = scoped_register_source_ids(params, source_type="journal")
+        journals = journals.filter(bank_account__code__in=account_scope_codes(params)) | journals.filter(
+            journal_entry_id__in=scoped_journal_ids
+        )
+        journals = journals.distinct().select_related("journal_entry", "journal_entry__currency", "bank_account")
     for line in journals:
         currency_code = line.journal_entry.currency.code if line.journal_entry.currency_id else "EGP"
         income = _to_egp(line.credit, currency_code, line.journal_entry.exchange_rate)
@@ -76,6 +96,8 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
         if invoice_filter
         else Invoice.objects.none()
     )
+    if has_scope:
+        invoices = invoices.filter(id__in=scoped_invoice_ids(params))
     for invoice in invoices:
         amount = sum((Decimal(str(line.amount or "0")) for line in invoice.lines.all()), Decimal("0"))
         if amount == Decimal("0"):
@@ -104,6 +126,8 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
         expense__payment_date__gte=from_date,
         expense__payment_date__lte=to_date,
     ).select_related("expense", "expense__currency", "chart_account")
+    if has_scope:
+        expenses = expenses.filter(expense_id__in=scoped_expense_ids(params))
     for line in expenses:
         rows.append(
             {
@@ -128,6 +152,8 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
             bill__bill_date__gte=from_date,
             bill__bill_date__lte=to_date,
         ).select_related("bill", "bill__currency", "bill__supplier")
+        if has_scope:
+            lines = lines.filter(bill_id__in=scoped_bill_ids(params))
         for line in lines:
             description = line.description or line.bill.memo or ""
             supplier = line.bill.supplier.display_name if line.bill.supplier_id else ""
@@ -154,8 +180,14 @@ def collect_project_period_activity(project, from_date: date, to_date: date) -> 
     return rows
 
 
-def summarize_project_period(project, from_date: date, to_date: date) -> dict[str, Decimal]:
-    rows = collect_project_period_activity(project, from_date, to_date)
+def summarize_project_period(
+    project,
+    from_date: date,
+    to_date: date,
+    *,
+    params: Any | None = None,
+) -> dict[str, Decimal]:
+    rows = collect_project_period_activity(project, from_date, to_date, params=params)
     income = _quantize(sum((row["income"] for row in rows), Decimal("0")))
     costs = _quantize(sum((row["costs"] for row in rows), Decimal("0")))
     return {

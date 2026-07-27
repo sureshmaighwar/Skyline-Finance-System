@@ -9,6 +9,7 @@ from django.conf import settings
 
 from core.bank_constants import ACCOUNT_TYPE_GROUPS
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import account_scope_meta, filter_account_queryset
 from core.financial_reports.hierarchy import HierarchyAccountLine, build_hierarchy_rows
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.report_balance_engine import bulk_balances_as_of
@@ -94,9 +95,12 @@ def run_balance_sheet(params: BaseReportParams) -> dict[str, Any]:
     as_of = params.to_date
     hide_zero = bool(params.filters.get("hide_zero_balances"))
     accounts = list(
-        BankAccount.objects.filter(is_active=True)
-        .select_related("currency", "parent")
-        .order_by("account_type", "code")
+        filter_account_queryset(
+            BankAccount.objects.filter(is_active=True)
+            .select_related("currency", "parent")
+            .order_by("account_type", "code"),
+            params,
+        )
     )
     account_ids = [account.id for account in accounts]
     balances = bulk_balances_as_of(account_ids, as_of)
@@ -175,6 +179,7 @@ def run_balance_sheet(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES["balance_sheet"],
             "report_id": "balance_sheet",
             "from_date": None,

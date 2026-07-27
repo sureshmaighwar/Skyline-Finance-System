@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.bank_constants import SIDE_CREDIT, SIDE_DEBIT
+from core.financial_reports.account_scope import account_scope_codes, filter_register_queryset
 from core.financial_reports.schemas import BaseReportParams
 from core.models import BankRegisterEntry, JournalEntryLine
 
@@ -145,6 +146,7 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
     """Merge register entries, journal lines, and supplemental receptionist activity."""
     rows: list[dict[str, Any]] = []
     account_filter = params.account_id
+    scope_codes = account_scope_codes(params)
     search = (params.filters.get("search") or "").strip().lower()
     transaction_type_filter = str(params.filters.get("transaction_type") or "").strip().lower()
     posted_receptionist_ids: set[int] = set()
@@ -159,6 +161,7 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
     )
     if account_filter:
         register_qs = register_qs.filter(bank_account_id=account_filter)
+    register_qs = filter_register_queryset(register_qs, params)
 
     for entry in register_qs:
         if entry.source_type == BankRegisterEntry.SOURCE_RECEPTIONIST and entry.source_id:
@@ -181,6 +184,8 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
     )
     if account_filter:
         journal_qs = journal_qs.filter(bank_account_id=account_filter)
+    if scope_codes:
+        journal_qs = journal_qs.filter(bank_account__code__in=scope_codes)
 
     for line in journal_qs:
         row = _journal_row(line)
@@ -190,7 +195,7 @@ def collect_ledger_rows(params: BaseReportParams) -> list[dict[str, Any]]:
             continue
         rows.append(row)
 
-    if not account_filter:
+    if not account_filter and (not scope_codes or "11107" in scope_codes):
         try:
             rows.extend(
                 row

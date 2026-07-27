@@ -436,8 +436,11 @@ def _register_entry_affects_display_balance(
 
 
 def _entry_balance_magnitude(entry: BankRegisterEntry, account: BankAccount | None) -> Decimal:
-    """Unsigned magnitude for balance rollup — always the native ``amount`` column."""
-    del account
+    """Unsigned magnitude for balance rollup in the account's native currency."""
+    if account is not None and _is_true_foreign_account(account):
+        foreign = getattr(entry, "foreign_amount", None)
+        if foreign is not None:
+            return abs(Decimal(str(foreign))).quantize(TWO)
     return abs(Decimal(str(entry.amount or "0"))).quantize(TWO)
 
 
@@ -450,8 +453,9 @@ def _ledger_signed_delta(entry: BankRegisterEntry, account: BankAccount | None) 
 
 
 def _ledger_amount_for_balance(entry: BankRegisterEntry, account: BankAccount) -> Decimal:
-    """Return unsigned magnitude used for COA cumulative balance."""
-    return _entry_balance_magnitude(entry, account)
+    """Return unsigned home-currency magnitude used for COA cumulative balance."""
+    del account
+    return abs(Decimal(str(entry.amount or "0"))).quantize(TWO)
 
 
 def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
@@ -459,21 +463,23 @@ def _bulk_manual_balance_deltas(account_ids: list[int]) -> dict[int, Decimal]:
         return {}
     accounts = {
         row.id: row
-        for row in BankAccount.objects.filter(id__in=account_ids).select_related("currency")
+        for row in BankAccount.objects.filter(id__in=account_ids)
+        .select_related("currency")
+        .only("id", "currency_id", "currency__code")
     }
     out: dict[int, Decimal] = {account_id: Decimal("0") for account_id in account_ids}
     qs = (
         BankRegisterEntry.objects.filter(bank_account_id__in=account_ids, affects_balance=True)
-        .select_related("bank_account", "bank_account__currency")
         .only(
             "bank_account_id",
             "side",
             "amount",
+            "foreign_amount",
             "affects_balance",
         )
     )
     for entry in qs.iterator(chunk_size=1000):
-        account = accounts.get(entry.bank_account_id) or entry.bank_account
+        account = accounts.get(entry.bank_account_id)
         if not _register_entry_affects_display_balance(entry, account):
             continue
         out[entry.bank_account_id] = (

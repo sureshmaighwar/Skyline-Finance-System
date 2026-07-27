@@ -6,6 +6,7 @@ from typing import Any
 
 from django.conf import settings
 
+from core.financial_reports.account_scope import account_scope_meta, filter_account_queryset
 from core.financial_reports.balance_sheet import _account_type_label, _section_for_account_type
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.models import BankAccount
@@ -22,10 +23,11 @@ DEFAULT_COLUMNS: list[dict[str, Any]] = [
 
 def run_account_list(params: BaseReportParams) -> dict[str, Any]:
     """Return active bank accounts with key identity and classification fields."""
-    accounts = (
+    accounts = filter_account_queryset(
         BankAccount.objects.filter(is_active=True)
         .select_related("currency")
-        .order_by("account_type", "code")
+        .order_by("account_type", "code"),
+        params,
     )
     rows = [
         {
@@ -43,6 +45,7 @@ def run_account_list(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             "company_name": getattr(settings, "FINANCE_COMPANY_NAME", "SkyLine Tours"),
+            **account_scope_meta(params),
             "title": "Account List",
             "report_id": "account_list",
             "from_date": params.from_date.isoformat(),

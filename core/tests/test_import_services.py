@@ -451,6 +451,8 @@ class SupplierXlsImportTests(SimpleTestCase):
 
 
 class AccountHistoryBalanceTests(SimpleTestCase):
+    databases = {"default"}
+
     @patch("core.import_services.gl_transaction_router.is_gl_import_duplicate", return_value=False)
     @patch("core.import_services.account_history.BankRegisterEntry.objects")
     @patch("core.import_services.account_history.resolve_bank_account")
@@ -564,6 +566,8 @@ class AccountHistoryBalanceTests(SimpleTestCase):
 
 
 class AccountResolveTests(SimpleTestCase):
+    databases = {"default"}
+
     @patch("core.import_services.account_resolve.BankAccount.objects")
     def test_resolve_qb_code_space_name_label(self, mock_bank) -> None:
         account = SimpleNamespace(id=4, code="11101", name="Cash on hand EGP")
@@ -998,6 +1002,8 @@ class RegisterCsvImportTests(SimpleTestCase):
 
 
 class RegisterFullRowDedupTests(SimpleTestCase):
+    databases = {"default"}
+
     """Register-page imports: full-column dedup only, never against GL data."""
 
     def _row(self, **overrides: object) -> dict:
@@ -1161,7 +1167,6 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
         self.assertEqual(create_kwargs["balance_due"], Decimal("-5130.00"))
         mock_line.create.assert_called_once()
 
-    @patch("core.import_services.suppliers.BillCategoryLine.objects")
     @patch("core.import_services.suppliers.Bill.objects")
     @patch("core.import_services.suppliers.Currency.objects")
     @patch("core.import_services.suppliers.Supplier.objects")
@@ -1170,7 +1175,6 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
         mock_supplier,
         mock_currency,
         mock_bill,
-        _mock_line,
     ) -> None:
         mock_currency.filter.return_value.first.return_value = SimpleNamespace(id=1)
         mock_supplier.filter.return_value.first.return_value = None
@@ -1223,6 +1227,7 @@ class SupplierOpeningBalanceImportTests(SimpleTestCase):
         self.assertEqual(result["opening_bills"], 0)
         mock_bill.create.assert_not_called()
         mock_obj.save.assert_called()
+    @patch("core.import_services.suppliers.BillCategoryLine.objects")
     @patch("core.import_services.suppliers.Bill.objects")
     @patch("core.import_services.suppliers.resolve_split_account")
     @patch("core.import_services.suppliers.Currency.objects")
@@ -1350,6 +1355,8 @@ class SupplierTransactionImportTests(SimpleTestCase):
 
 
 class GlLinkedImportTests(SimpleTestCase):
+    databases = {"default"}
+
     def test_prefetch_gl_import_duplicate_keys_extracts_markers(self) -> None:
         from core.import_services.gl_transaction_router import prefetch_gl_import_duplicate_keys, qb_gl_memo_marker
 
@@ -1726,11 +1733,10 @@ class GlLinkedImportTests(SimpleTestCase):
             },
             user=Mock(),
         )
-        self.assertEqual(result.status, "created")
+        self.assertEqual(result.status, "skipped")
         self.assertEqual(result.document_type, "invoice_payment")
-        mock_create_payment.assert_called_once()
-        payload = mock_create_payment.call_args[0][0]
-        self.assertEqual(payload["lines"], [])
+        self.assertEqual(result.message, "no_open_invoices")
+        mock_create_payment.assert_not_called()
 
 
 @override_settings(
@@ -1821,6 +1827,8 @@ class ImportPermissionTests(SimpleTestCase):
 
 
 class TransactionRoutingTests(SimpleTestCase):
+    databases = {"default"}
+
     def test_requires_linked_document_bill_payment(self) -> None:
         from core.import_services.gl_transaction_router import requires_linked_document
 
@@ -1912,6 +1920,8 @@ class ValidateCoaImportTests(SimpleTestCase):
 
 
 class ImportBalancePolicyTests(SimpleTestCase):
+    databases = {"default"}
+
     def test_apply_import_balance_policy_defaults_to_freeze(self) -> None:
         from core.import_services.base import apply_import_balance_policy
 
@@ -3083,6 +3093,8 @@ class GlRowSplitResolveTests(SimpleTestCase):
 
 
 class GlUpsertFingerprintTests(SimpleTestCase):
+    databases = {"default"}
+
     def test_payment_fingerprint_differs_by_customer_name(self) -> None:
         from core.import_services.gl_transaction_router import build_gl_row_fingerprint
 
@@ -3398,6 +3410,8 @@ class GlUpsertFingerprintTests(SimpleTestCase):
 
 
 class GlBackfillPathTests(SimpleTestCase):
+    databases = {"default"}
+
     def test_resolve_includes_2026_monthly_with_jan_june2025_combined(self) -> None:
         from core.import_services.gl_backfill import resolve_gl_csv_paths
 

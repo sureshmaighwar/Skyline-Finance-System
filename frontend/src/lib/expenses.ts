@@ -151,8 +151,11 @@ function quantizeMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function parseAmount(raw: string | number): number {
-  const n = Number.parseFloat(String(raw ?? 0).replace(/,/g, ""));
+export function parseAmount(raw: string | number | null | undefined): number {
+  const cleaned = String(raw ?? "")
+    .replace(/[^\d.,-]/g, "")
+    .replace(/,/g, "");
+  const n = Number.parseFloat(cleaned);
   return Number.isFinite(n) ? n : 0;
 }
 

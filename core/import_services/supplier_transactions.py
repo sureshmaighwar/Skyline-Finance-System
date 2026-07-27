@@ -241,7 +241,7 @@ def _foreign_supplier_row_amounts(
         resolve_document_amounts_for_supplier,
     )
 
-    if not is_foreign_currency_supplier(supplier):
+    if not getattr(supplier, "currency_id", None) or not is_foreign_currency_supplier(supplier):
         return amount, currency_id, None
     egp = Currency.objects.filter(code__iexact="EGP", is_active=True).first()
     if egp and currency_id == egp.id:
@@ -527,13 +527,15 @@ def preview_rows(
         1
         for p in preview
         if p.get("tx_type") == "bill_payment"
-        and p.get("action") == "create"
-        and any("will defer until the next bill" in str(w) for w in p.get("warnings") or [])
+        and any(
+            "will defer until the next bill" in str(w) or "will apply after bills" in str(w)
+            for w in p.get("warnings") or []
+        )
     )
     payment_at_risk_note = ""
     if payment_at_risk_count > 0:
         payment_at_risk_note = (
-            f"{payment_at_risk_count} payment row(s) will defer until matching bills from this import are created."
+            f"{payment_at_risk_count} payment row(s) will apply after bills from this import are created."
         )
     return {
         "entity": ENTITY,

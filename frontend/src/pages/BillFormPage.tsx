@@ -32,7 +32,7 @@ import {
   type BillCategoryLine,
   type BillItemLine,
 } from "../lib/accountingDocs";
-import { deskTodayIso, type ExpenseTaxMode } from "../lib/expenses";
+import { deskTodayIso, parseAmount, type ExpenseTaxMode } from "../lib/expenses";
 import { buildTaxRatesById, computeBillLiveTotals } from "../lib/taxTotals";
 import "../styles/quickbooks-expenses.css";
 import "../styles/quickbooks-bank.css";
@@ -165,13 +165,13 @@ export default function BillFormPage() {
 
   const parseLineAmount = (line: BillCategoryLine | BillItemLine): number => {
     if ("qty" in line && "rate" in line) {
-      const qty = Number.parseFloat(String(line.qty || "1"));
-      const rate = Number.parseFloat(String(line.rate || "0"));
-      const direct = Number.parseFloat(String(line.amount || "0").replace(/,/g, ""));
-      if (Number.isFinite(direct) && direct > 0) return direct;
+      const qty = parseAmount(line.qty || "1");
+      const rate = parseAmount(line.rate);
+      const calculated = qty * rate;
+      if (calculated > 0) return calculated;
       return qty * rate;
     }
-    return Number.parseFloat(String(line.amount || "0").replace(/,/g, ""));
+    return parseAmount(line.amount);
   };
 
   const activeCategoryLines = () =>

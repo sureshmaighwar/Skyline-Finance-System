@@ -2711,7 +2711,9 @@ def _open_bills_for_payment(
     open_bills = list(open_bills_qs.select_for_update())
     if payment_date is not None:
         open_bills = [
-            bill for bill in open_bills if not bill.bill_date or bill.bill_date <= payment_date
+            bill
+            for bill in open_bills
+            if not getattr(bill, "bill_date", None) or getattr(bill, "bill_date", None) <= payment_date
         ]
     if deferred_match and pay_amount is not None:
         exact = [bill for bill in open_bills if bill.balance_due == pay_amount]

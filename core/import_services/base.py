@@ -22,11 +22,11 @@ IDEMPOTENCY_CACHE_PREFIX = "import_commit:"
 
 _DATE_LIKE_RE = re.compile(r"^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$")
 _US_EXCEL_DATE_FORMAT_RE = re.compile(
-    r"(?:^|[^d])(m{1,2}|mm)[/.\-](d{1,2}|dd)(?:[^m]|$)|mm[/.\-]dd|m[/.\-]d(?:[/.\-]|$)",
+    r"^\s*m{1,2}[/.\-]d{1,2}(?:[/.\-]|$)",
     re.IGNORECASE,
 )
 _EU_EXCEL_DATE_FORMAT_RE = re.compile(
-    r"(?:^|[^m])(d{1,2}|dd)[/.\-](m{1,2}|mm)(?:[^d]|$)|dd[/.\-]mm|d[/.\-]m(?:[/.\-]|$)",
+    r"^\s*d{1,2}[/.\-]m{1,2}(?:[/.\-]|$)",
     re.IGNORECASE,
 )
 _DATE_ALIAS_KEYS = frozenset({"date", "transaction_date"})
@@ -149,9 +149,29 @@ def parse_import_date(raw: str, *, day_first: bool = True) -> date | None:
         except ValueError:
             pass
     if day_first:
-        formats = ("%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y", "%Y-%m-%d")
+        formats = (
+            "%d/%m/%Y",
+            "%d-%m-%Y",
+            "%d/%m/%y",
+            "%d-%m-%y",
+            "%m/%d/%Y",
+            "%m-%d-%Y",
+            "%m/%d/%y",
+            "%m-%d-%y",
+            "%Y-%m-%d",
+        )
     else:
-        formats = ("%m/%d/%Y", "%m-%d-%Y", "%d/%m/%Y", "%Y-%m-%d")
+        formats = (
+            "%m/%d/%Y",
+            "%m-%d-%Y",
+            "%m/%d/%y",
+            "%m-%d-%y",
+            "%d/%m/%Y",
+            "%d-%m-%Y",
+            "%d/%m/%y",
+            "%d-%m-%y",
+            "%Y-%m-%d",
+        )
     for fmt in formats:
         try:
             return datetime.strptime(value, fmt).date()

@@ -56,6 +56,17 @@ from core.register_metadata import register_create_kwargs_from_import_row, sync_
 
 ENTITY = "account_history"
 
+_REGISTER_SOURCE_BY_ROUTE_TARGET = {
+    "expense": BankRegisterEntry.SOURCE_EXPENSE,
+    "journal_entry": BankRegisterEntry.SOURCE_JOURNAL,
+    "bill": BankRegisterEntry.SOURCE_BILL,
+    "vendor_credit": BankRegisterEntry.SOURCE_BILL,
+    "bill_payment": BankRegisterEntry.SOURCE_BILL_PAYMENT,
+    "invoice": BankRegisterEntry.SOURCE_INVOICE,
+    "invoice_payment": BankRegisterEntry.SOURCE_INVOICE_PAYMENT,
+    "transfer": BankRegisterEntry.SOURCE_TRANSFER,
+}
+
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "entry_date": ("date", "transaction date"),
     "transaction_type": ("transaction type", "txn type"),
@@ -474,8 +485,9 @@ def _register_row_exists(
                 in existing_full_keys
             )
         return _register_dedup_key_loose(bank_account.id, entry_date, abs_amount, side) in existing_loose_keys
+    bank_account_id = getattr(bank_account, "id", bank_account)
     qs = BankRegisterEntry.objects.filter(
-        bank_account=bank_account,
+        bank_account_id=bank_account_id,
         entry_date=entry_date,
         amount=abs_amount,
         side=side,
@@ -519,6 +531,16 @@ def _preview_apply_upsert_match(
         if register_fingerprints and register_fp in register_fingerprints:
             row["action"] = "skip"
             row["skip_reason"] = "reimport_duplicate"
+        elif _register_row_exists(
+            bank_account,
+            entry_date=entry_date,
+            abs_amount=amount_raw,
+            memo=str(row.get("memo") or ""),
+            side=side,
+            split_account_id=row.get("split_account_id"),
+        ):
+            row["action"] = "skip"
+            row["skip_reason"] = "already_exists"
         return
     if fp in existing_hashes:
         if update_existing:
@@ -1179,7 +1201,7 @@ def preview_rows(
         balance_reconciliation.append(
             {
                 "account_code": account.code,
-                "account_name": account.name,
+                "account_name": getattr(account, "name", "") or str(section),
                 "qb_ending_balance": str(qb_ending.quantize(Decimal("0.01"))),
                 "skyline_ending_balance": str(skyline_ending),
                 "difference": str((skyline_ending - qb_ending).quantize(Decimal("0.01"))),
@@ -1245,6 +1267,23 @@ def _get_or_create_tx_type(name: str, user) -> BankTransactionType:
         created_by=user,
         updated_by=user,
     )
+
+
+def _fallback_register_source_type(row: dict[str, Any]) -> str:
+    target = str(row.get("target_document") or "")
+    if not target:
+        try:
+            target = str(
+                preview_route(
+                    row,
+                    update_existing=False,
+                    skip_duplicates=False,
+                ).get("target_document")
+                or ""
+            )
+        except Exception:
+            target = ""
+    return _REGISTER_SOURCE_BY_ROUTE_TARGET.get(target, BankRegisterEntry.SOURCE_MANUAL)
 
 
 def _build_balance_reconciliation(account_ids: set[int], qb_ending_by_account: dict[int, Decimal]) -> list[dict[str, str]]:
@@ -1612,7 +1651,7 @@ def commit_rows(parsed_rows: list[dict[str, Any]], options: dict[str, Any], user
             "chart_account": split_account,
             "side": side,
             "amount": abs_amount,
-            "source_type": BankRegisterEntry.SOURCE_MANUAL,
+            "source_type": _fallback_register_source_type(row),
             "created_by": user,
             **meta_kwargs,
         }

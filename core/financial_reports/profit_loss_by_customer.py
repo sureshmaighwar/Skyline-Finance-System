@@ -9,6 +9,14 @@ from typing import Any
 from django.db.models import Q
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import (
+    account_scope_codes,
+    account_scope_meta,
+    scoped_bill_ids,
+    scoped_expense_ids,
+    scoped_invoice_ids,
+    scoped_register_source_ids,
+)
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.profit_loss import PL_INCOME_SECTION, _pl_bucket
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns
@@ -69,11 +77,14 @@ def run_profit_loss_by_customer(params: BaseReportParams) -> dict[str, Any]:
     buckets: dict[int | None, dict[str, Decimal]] = defaultdict(
         lambda: {"income": Decimal("0"), "costs": Decimal("0")}
     )
+    has_scope = bool(account_scope_codes(params))
 
     invoices = Invoice.objects.filter(
         invoice_date__gte=params.from_date,
         invoice_date__lte=params.to_date,
     ).select_related("currency").prefetch_related("lines")
+    if has_scope:
+        invoices = invoices.filter(id__in=scoped_invoice_ids(params))
     for invoice in invoices.iterator(chunk_size=500):
         customer_id = room_customers.get(invoice.customer_room_id)
         if customer_id is None:
@@ -94,6 +105,8 @@ def run_profit_loss_by_customer(params: BaseReportParams) -> dict[str, Any]:
         expense__payment_date__gte=params.from_date,
         expense__payment_date__lte=params.to_date,
     ).select_related("expense__currency")
+    if has_scope:
+        expense_lines = expense_lines.filter(expense_id__in=scoped_expense_ids(params))
     for line in expense_lines.iterator(chunk_size=1000):
         customer_id = _customer_id(line.project_id, line.customer_id, project_customers)
         expense_total = Decimal(str(line.expense.total or "0"))
@@ -119,6 +132,8 @@ def run_profit_loss_by_customer(params: BaseReportParams) -> dict[str, Any]:
                 f"{date_field}__lte": params.to_date,
             },
         ).select_related("bill__currency")
+        if has_scope:
+            lines = lines.filter(bill_id__in=scoped_bill_ids(params))
         for line in lines.iterator(chunk_size=1000):
             customer_id = _customer_id(line.project_id, line.customer_id, project_customers)
             buckets[customer_id]["costs"] += _to_egp(
@@ -134,6 +149,12 @@ def run_profit_loss_by_customer(params: BaseReportParams) -> dict[str, Any]:
         journal_entry__voided_at__isnull=True,
         journal_entry__is_posted=True,
     ).select_related("journal_entry__currency", "bank_account")
+    if has_scope:
+        scoped_journal_ids = scoped_register_source_ids(params, source_type="journal")
+        journal_lines = journal_lines.filter(bank_account__code__in=account_scope_codes(params)) | journal_lines.filter(
+            journal_entry_id__in=scoped_journal_ids
+        )
+        journal_lines = journal_lines.distinct().select_related("journal_entry__currency", "bank_account")
     for line in journal_lines.iterator(chunk_size=1000):
         bucket = _pl_bucket(line.bank_account.account_type)
         if bucket is None:
@@ -187,6 +208,7 @@ def run_profit_loss_by_customer(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": REPORT_TITLES[REPORT_ID],
             "report_id": REPORT_ID,
             "from_date": params.from_date.isoformat(),

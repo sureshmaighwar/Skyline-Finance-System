@@ -59,6 +59,40 @@ describe("computeBillLiveTotals", () => {
     expect(totals.total).toBe(57);
   });
 
+  it("uses qty times rate when stale item amount disagrees", () => {
+    const itemLines: BillItemLine[] = [
+      {
+        product_service_id: 1,
+        description: "",
+        qty: "3",
+        rate: "1,200.50",
+        amount: "0.00",
+        tax_rate_id: null,
+        billable: false,
+        customer_id: null,
+      },
+    ];
+    const totals = computeBillLiveTotals([], itemLines, "exclusive", taxRatesById);
+    expect(totals.subtotal).toBe(3601.5);
+    expect(totals.total).toBe(3601.5);
+  });
+
+  it("parses formatted category amounts consistently", () => {
+    const categoryLines: BillCategoryLine[] = [
+      {
+        category_id: 1,
+        description: "",
+        amount: "EGP 1,200.50",
+        tax_rate_id: null,
+        billable: false,
+        customer_id: null,
+      },
+    ];
+    const totals = computeBillLiveTotals(categoryLines, [], "exclusive", taxRatesById);
+    expect(totals.subtotal).toBe(1200.5);
+    expect(totals.total).toBe(1200.5);
+  });
+
   it("ignores tax when bill mode is out_of_scope", () => {
     const categoryLines: BillCategoryLine[] = [
       {

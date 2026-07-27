@@ -753,7 +753,7 @@ class PayBillsSummaryView(APIView):
 
 
 class ProjectListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    permission_classes = [IsAuthenticated]
     throttle_classes = [FinancialWritesThrottle]
 
     def get(self, request: Request) -> Response:
@@ -782,7 +782,7 @@ class ProjectListCreateView(APIView):
 
 
 class ProjectDropdownView(APIView):
-    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
         from core import project_services
@@ -792,7 +792,7 @@ class ProjectDropdownView(APIView):
 
 
 class ProjectDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    permission_classes = [IsAuthenticated]
     throttle_classes = [FinancialWritesThrottle]
 
     def get(self, request: Request, project_id: int) -> Response:
@@ -830,7 +830,7 @@ class ProjectDetailView(APIView):
 
 
 class ProjectSummaryView(APIView):
-    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request: Request, project_id: int) -> Response:
         from core import project_services
@@ -842,7 +842,7 @@ class ProjectSummaryView(APIView):
 
 
 class ProjectTransactionsView(APIView):
-    permission_classes = [IsAuthenticated, IsAccountingTeamOrAbove]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request: Request, project_id: int) -> Response:
         from core import project_services

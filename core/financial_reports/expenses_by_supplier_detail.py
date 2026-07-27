@@ -6,6 +6,12 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from core.company_profile import letterhead_meta_dict
+from core.financial_reports.account_scope import (
+    account_scope_codes,
+    account_scope_meta,
+    scoped_bill_ids,
+    scoped_expense_ids,
+)
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import BaseReportParams, resolve_columns
 from core.models import BillCategoryLine, ExpenseLine
@@ -31,6 +37,7 @@ def run_expenses_by_supplier_detail(params: BaseReportParams) -> dict[str, Any]:
     search = (params.filters.get("search") or "").strip()
     rows: list[dict[str, Any]] = []
     total_amount = Decimal("0")
+    has_scope = bool(account_scope_codes(params))
 
     bill_lines = (
         BillCategoryLine.objects.filter(
@@ -40,6 +47,8 @@ def run_expenses_by_supplier_detail(params: BaseReportParams) -> dict[str, Any]:
         .select_related("bill__supplier", "chart_account")
         .order_by("bill__supplier__display_name", "bill__bill_date", "id")
     )
+    if has_scope:
+        bill_lines = bill_lines.filter(bill_id__in=scoped_bill_ids(params))
     if search:
         bill_lines = bill_lines.filter(bill__supplier__display_name__icontains=search)
 
@@ -68,6 +77,8 @@ def run_expenses_by_supplier_detail(params: BaseReportParams) -> dict[str, Any]:
         .select_related("expense__supplier", "chart_account")
         .order_by("expense__supplier__display_name", "expense__payment_date", "id")
     )
+    if has_scope:
+        expense_lines = expense_lines.filter(expense_id__in=scoped_expense_ids(params))
     if search:
         expense_lines = expense_lines.filter(expense__supplier__display_name__icontains=search)
 
@@ -94,6 +105,7 @@ def run_expenses_by_supplier_detail(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             **letterhead_meta_dict(),
+            **account_scope_meta(params),
             "title": "Expenses by Supplier Detail",
             "report_id": "expenses_by_supplier_detail",
             "from_date": params.from_date.isoformat(),

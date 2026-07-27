@@ -8,9 +8,10 @@ from typing import Any
 from django.conf import settings
 
 from core.accounting_docs_services import calc_supplier_open_balance
+from core.financial_reports.account_scope import account_scope_codes, account_scope_meta, scoped_bill_ids
 from core.financial_reports.number_format import apply_number_format_to_rows
 from core.financial_reports.schemas import REPORT_TITLES, BaseReportParams, resolve_columns, validate_sort
-from core.models import Supplier
+from core.models import Bill, Supplier
 
 TWO = Decimal("0.01")
 
@@ -24,6 +25,10 @@ def run_vendor_balances(params: BaseReportParams) -> dict[str, Any]:
     search = (params.filters.get("search") or "").strip().lower()
     sort_by, sort_dir = validate_sort("vendor_balances", params.sort_by, params.sort_dir)
     qs = Supplier.objects.filter(is_active=True).select_related("currency").order_by("display_name")
+    has_scope = bool(account_scope_codes(params))
+    scoped_bills = scoped_bill_ids(params) if has_scope else set()
+    if has_scope:
+        qs = qs.filter(bills__id__in=scoped_bills).distinct() if scoped_bills else qs.none()
 
     rows: list[dict[str, Any]] = []
     total_balance = Decimal("0")
@@ -31,7 +36,23 @@ def run_vendor_balances(params: BaseReportParams) -> dict[str, Any]:
     for supplier in qs:
         if search and search not in supplier.display_name.lower():
             continue
-        balance = calc_supplier_open_balance(supplier.id)
+        if has_scope:
+            balance = _quantize(
+                sum(
+                    (
+                        Decimal(str(value or "0"))
+                        for value in Bill.objects.filter(
+                            id__in=scoped_bills,
+                            supplier_id=supplier.id,
+                            status__in=[Bill.STATUS_OPEN, Bill.STATUS_PARTIAL],
+                            balance_due__gt=0,
+                        ).values_list("balance_due", flat=True)
+                    ),
+                    Decimal("0"),
+                )
+            )
+        else:
+            balance = calc_supplier_open_balance(supplier.id)
         if balance == Decimal("0") and params.filters.get("hide_zero_balances"):
             continue
         total_balance = _quantize(total_balance + balance)
@@ -60,6 +81,7 @@ def run_vendor_balances(params: BaseReportParams) -> dict[str, Any]:
     return {
         "meta": {
             "company_name": company_name,
+            **account_scope_meta(params),
             "title": REPORT_TITLES["vendor_balances"],
             "report_id": "vendor_balances",
             "from_date": params.from_date.isoformat(),
